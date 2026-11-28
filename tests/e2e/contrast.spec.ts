@@ -185,23 +185,35 @@ async function descartarInvitado(page: Page) {
  * Espera a que la UI deje de animar antes de medir: una transición a medias
  * devuelve colores intermedios. Las animaciones infinitas se ignoran, porque
  * con el cursor que parpadea el poll no terminaría nunca.
+ *
+ * Pide las dos cosas a la vez: varios frames seguidos sin animaciones finitas
+ * y una ventana mínima de silencio. Sólo con los frames, una transición que
+ * arranca un par de frames después del montaje (o de un cambio de estado) no
+ * existe todavía cuando el contador se cumple, y se mediría el color de antes.
  */
-async function esperarQuieto(page: Page, framesSeguidos = 4, limiteMs = 10000) {
+async function esperarQuieto(page: Page, framesSeguidos = 4, limiteMs = 10000, asentadoMs = 500) {
   await page.evaluate(
-    ({ frames, limite }) =>
+    ({ frames, limite, asentado }) =>
       new Promise<void>((resolve, reject) => {
         // Las animaciones infinitas (el cursor que parpadea) quedan fuera del
         // conteo: con ellas el contador no subiría nunca.
         const finita = (a: Animation) => a.effect?.getTiming().iterations !== Infinity;
         const arranque = performance.now();
         let seguidos = 0;
+        let ultimaAnimacion = arranque;
         const paso = () => {
+          const ahora = performance.now();
           const animando = document
             .getAnimations()
             .some((a) => finita(a) && a.playState === 'running');
-          seguidos = animando ? 0 : seguidos + 1;
-          if (seguidos >= frames) return resolve();
-          if (performance.now() - arranque > limite) {
+          if (animando) {
+            ultimaAnimacion = ahora;
+            seguidos = 0;
+          } else {
+            seguidos += 1;
+          }
+          if (seguidos >= frames && ahora - ultimaAnimacion >= asentado) return resolve();
+          if (ahora - arranque > limite) {
             return reject(
               new Error(`la UI no quedó quieta ${frames} frames seguidos en ${limite} ms`)
             );
@@ -210,7 +222,7 @@ async function esperarQuieto(page: Page, framesSeguidos = 4, limiteMs = 10000) {
         };
         requestAnimationFrame(paso);
       }),
-    { frames: framesSeguidos, limite: limiteMs }
+    { frames: framesSeguidos, limite: limiteMs, asentado: asentadoMs }
   );
 }
 
@@ -309,6 +321,11 @@ test.describe('Contraste de los temas', () => {
   // esperar dejaba el modal en su color final. Este caso monta una transición
   // de color real sobre el modal, toma una muestra con la transición a medias y
   // comprueba que lo que termina midiendo es el color final.
+  //
+  // Ojo: cubre esa propiedad, no la de la transición tardía. Este caso pasa
+  // también con un helper de sólo frames: la transición arranca 100 ms después
+  // y cualquier criterio que siga observando la ve. El que falla cuando el
+  // criterio deja de observar es el de más abajo.
   test('no da el modal por quieto antes de que arranque su transición', async ({ page }) => {
     await abrirApp(page, 'norton');
 
@@ -333,9 +350,7 @@ test.describe('Contraste de los temas', () => {
     );
 
     // La espera arranca con el modal todavía en rojo; el cambio de color llega
-    // 100 ms después, ya con el contador de frames quietos en marcha. Ese hueco
-    // es justo el que se comía el preámbulo fijo de dos frames: el poll lo veía
-    // vacío, daba el modal por quieto y se medía el rojo.
+    // 100 ms después, ya con el contador de frames quietos en marcha.
     const FRAMES = 24;
     const espera = esperarQuieto(page, FRAMES);
 
@@ -373,5 +388,73 @@ test.describe('Contraste de los temas', () => {
     );
     expect(final.animando).toBe(0);
     expect(transcurrido, 'volvió antes de que la transición terminara').toBeGreaterThan(1200);
+  });
+
+  // Análogo al test del chunk lento: la transición no existe todavía cuando la
+  // espera arranca, así que un criterio de unos pocos frames quietos devolvería
+  // el modal por terminado y se mediría el color de antes.
+  //
+  // Qué garantiza: que la espera no vuelve antes de que la transición tardía
+  // termine. Con el helper viejo (preámbulo de dos frames y un `waitForFunction`)
+  // o con el bucle de frames sin ventana de asentado, la espera vuelve a los
+  // ~35-65 ms, la muestra de los 700 ms todavía no existe y este caso falla.
+  //
+  // Lo que no distingue —y no se puede sin instrumentar el helper— es un
+  // preámbulo de dos frames delante de un bucle que sigue observando: la espera
+  // devuelve lo mismo que sin preámbulo, así que no hay regresión que detectar.
+  test('espera una transición que arranca después del primer silencio', async ({ page }) => {
+    await abrirApp(page, 'norton');
+
+    await page.keyboard.press('Control+/');
+    const modal = page.locator('.nc-panel').filter({ hasText: 'Atajos' }).first();
+    await expect(modal).toBeVisible({ timeout: 30000 });
+    await esperarQuieto(page);
+
+    await modal.evaluate((el) => {
+      const panel = el as HTMLElement;
+      panel.dataset.e2eTarde = '';
+      panel.style.setProperty('transition', 'none', 'important');
+      panel.style.setProperty('color', 'rgb(255, 0, 0)', 'important');
+    });
+    await expect(modal).toHaveCSS('color', 'rgb(255, 0, 0)');
+    await modal.evaluate((el) =>
+      (el as HTMLElement).style.setProperty('transition', 'color 1200ms linear', 'important')
+    );
+
+    // El cambio de color se programa antes de llamar a la espera y llega a los
+    // 300 ms: cuando cualquier criterio de frames quietos ya se habría cumplido
+    // varias veces y todavía no existe ninguna animación que ver.
+    const arranque = Date.now();
+    await page.evaluate(() => {
+      const panel = document.querySelector('[data-e2e-tarde]') as HTMLElement;
+      const marca = window as unknown as { __tarde?: string };
+      setTimeout(() => panel.style.setProperty('color', 'rgb(0, 255, 0)', 'important'), 300);
+      setTimeout(() => {
+        marca.__tarde = getComputedStyle(panel).color;
+      }, 700);
+    });
+
+    await esperarQuieto(page);
+    const transcurrido = Date.now() - arranque;
+
+    const final = await page.evaluate(() => {
+      const panel = document.querySelector('[data-e2e-tarde]') as HTMLElement;
+      return {
+        color: getComputedStyle(panel).color,
+        intermedio: (window as unknown as { __tarde?: string }).__tarde,
+        animando: document.getAnimations().filter(
+          (a) => a.effect?.getTiming().iterations !== Infinity && a.playState === 'running'
+        ).length,
+      };
+    });
+
+    expect(final.intermedio, 'la transición tardía no llegó a verse a medias').toBeTruthy();
+    expect(final.intermedio).not.toBe('rgb(255, 0, 0)');
+    expect(final.intermedio).not.toBe('rgb(0, 255, 0)');
+    expect(final.color, 'dio por terminada una transición que aún no había empezado').toBe(
+      'rgb(0, 255, 0)'
+    );
+    expect(final.animando).toBe(0);
+    expect(transcurrido, 'volvió sin esperar la transición tardía').toBeGreaterThan(1200);
   });
 });
