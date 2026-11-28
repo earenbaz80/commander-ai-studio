@@ -394,14 +394,20 @@ test.describe('Contraste de los temas', () => {
   // espera arranca, así que un criterio de unos pocos frames quietos devolvería
   // el modal por terminado y se mediría el color de antes.
   //
-  // Qué garantiza: que la espera no vuelve antes de que la transición tardía
-  // termine. Con el helper viejo (preámbulo de dos frames y un `waitForFunction`)
-  // o con el bucle de frames sin ventana de asentado, la espera vuelve a los
-  // ~35-65 ms, la muestra de los 700 ms todavía no existe y este caso falla.
+  // Qué cubre: que la espera no vuelve antes de que termine una transición que
+  // arranca 300 ms después de llamarla, y que después se mide el color final con
+  // la muestra intermedia de los 700 ms ya tomada.
   //
-  // Lo que no distingue —y no se puede sin instrumentar el helper— es un
-  // preámbulo de dos frames delante de un bucle que sigue observando: la espera
-  // devuelve lo mismo que sin preámbulo, así que no hay regresión que detectar.
+  // Por qué discrimina: la transición va sobre una sonda hoja y la corrida
+  // espera a que no quede ninguna animación ajena. Sin eso, el `waitForFunction`
+  // del helper viejo se entretiene con las transiciones que dispara el tema al
+  // cambiar el color del panel y a veces llega a ver la tardía: pasaba sin
+  // probar nada. Con la página quieta, el preámbulo de dos frames vuelve a los
+  // ~35 ms, la muestra todavía no existe y el caso falla.
+  //
+  // Qué no cubre: un preámbulo de dos frames delante de un bucle que sigue
+  // observando. Devuelve lo mismo que sin preámbulo, así que no hay diferencia
+  // observable que exigir sin instrumentar el helper.
   test('espera una transición que arranca después del primer silencio', async ({ page }) => {
     await abrirApp(page, 'norton');
 
@@ -410,16 +416,43 @@ test.describe('Contraste de los temas', () => {
     await expect(modal).toBeVisible({ timeout: 30000 });
     await esperarQuieto(page);
 
+    // La transición va sobre una sonda hoja: cambiar el color del panel entero
+    // lo propaga a sus hijos y dispara las transiciones de cada uno, que un
+    // helper con poll puede confundir con la que hay que esperar.
+    const sonda = modal.locator('[data-e2e-tarde]');
     await modal.evaluate((el) => {
       const panel = el as HTMLElement;
-      panel.dataset.e2eTarde = '';
-      panel.style.setProperty('transition', 'none', 'important');
-      panel.style.setProperty('color', 'rgb(255, 0, 0)', 'important');
+      const span = document.createElement('span');
+      span.dataset.e2eTarde = '';
+      span.textContent = 'sonda';
+      span.style.setProperty('transition', 'none', 'important');
+      span.style.setProperty('color', 'rgb(255, 0, 0)', 'important');
+      panel.appendChild(span);
     });
-    await expect(modal).toHaveCSS('color', 'rgb(255, 0, 0)');
-    await modal.evaluate((el) =>
+    await expect(sonda).toHaveCSS('color', 'rgb(255, 0, 0)');
+    await sonda.evaluate((el) =>
       (el as HTMLElement).style.setProperty('transition', 'color 1200ms linear', 'important')
     );
+
+    // Sin animaciones ajenas la corrida discrimina: un helper con preámbulo fijo
+    // vuelve enseguida. Con animaciones propias de la app, su poll se entretiene
+    // con ellas y puede llegar a ver la transición tardía, con lo que el caso
+    // pasaría sin probar nada.
+    await expect
+      .poll(
+        () =>
+          page.evaluate(
+            () =>
+              document
+                .getAnimations()
+                .filter(
+                  (a) =>
+                    a.effect?.getTiming().iterations !== Infinity && a.playState === 'running'
+                ).length
+          ),
+        { timeout: 10000, message: 'quedaron animaciones ajenas antes de arrancar la espera' }
+      )
+      .toBe(0);
 
     // El cambio de color se programa antes de llamar a la espera y llega a los
     // 300 ms: cuando cualquier criterio de frames quietos ya se habría cumplido
