@@ -47,7 +47,6 @@ import {
 const APP_EXE =
   process.env.COMMANDER_ELECTRON_APP?.trim() ||
   path.join('release', 'win-unpacked', 'Commander AI Studio.exe');
-const SERVER_PORT = 3001;
 const DB_NAME = 'commander-artifacts';
 const STORE = 'artifacts';
 
@@ -60,15 +59,6 @@ function freePort(): Promise<number> {
       const port = typeof address === 'object' && address ? address.port : 0;
       server.close(() => resolve(port));
     });
-  });
-}
-
-function portIsFree(port: number): Promise<boolean> {
-  return new Promise((resolve) => {
-    const server = net.createServer();
-    server.once('error', () => resolve(false));
-    server.once('listening', () => server.close(() => resolve(true)));
-    server.listen(port, '127.0.0.1');
   });
 }
 
@@ -161,13 +151,11 @@ test.describe('Artifacts en Electron empaquetado', () => {
       `no existe ${APP_EXE}: construí el paquete con \`npm run build:electron -- --dir\` ` +
         'o apuntá COMMANDER_ELECTRON_APP al .exe instalado'
     );
-    test.skip(
-      !(await portIsFree(SERVER_PORT)),
-      `el puerto ${SERVER_PORT} está ocupado (otra instancia de Commander): cerrala y reintentá`
-    );
-
     const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-electron-e2e-'));
     const cdpPort = await freePort();
+    // Puerto propio por ejecución: con más de un worker hay varias instancias
+    // del paquete a la vez y un 3001 fijo hacía que una pisara a la otra.
+    const serverPort = await freePort();
     const errors: string[] = [];
     let child: ChildProcess | null = null;
     let browser: Browser | null = null;
@@ -177,6 +165,10 @@ test.describe('Artifacts en Electron empaquetado', () => {
         exe,
         [
           `--remote-debugging-port=${cdpPort}`,
+          // Con varias instancias a la vez, sin este flag la caché de disco del
+          // renderer no se crea ('Gpu Cache Creation failed') y la siembra de
+          // IndexedDB muere con 'UnknownError: Internal error'.
+          `--user-data-dir=${path.join(profile, "chromium")}`,
           '--no-sandbox',
           '--disable-gpu',
         ],
@@ -195,6 +187,8 @@ test.describe('Artifacts en Electron empaquetado', () => {
             COMMANDER_TENANT_STORAGE_DIR: path.join(profile, 'tenant-storage'),
             COMMANDER_AGENT_SESSIONS_DIR: path.join(profile, 'agent-sessions'),
             COMMANDER_PUBLISH_DIR: path.join(profile, 'publish'),
+            // El paquete lo lee en main.cjs para el server embebido.
+            COMMANDER_ELECTRON_PORT: String(serverPort),
           },
           stdio: ['ignore', 'pipe', 'pipe'],
         }
@@ -213,12 +207,12 @@ test.describe('Artifacts en Electron empaquetado', () => {
         }
       );
       expect(String(version['User-Agent'])).toContain('Electron/');
-      await waitForJson(`http://127.0.0.1:${SERVER_PORT}/api/health`, 60_000);
+      await waitForJson(`http://127.0.0.1:${serverPort}/api/health`, 60_000);
 
       browser = await chromium.connectOverCDP(`http://127.0.0.1:${cdpPort}`);
       const context = browser.contexts()[0];
       const page =
-        context.pages().find((item) => item.url().startsWith(`http://localhost:${SERVER_PORT}`)) ??
+        context.pages().find((item) => item.url().startsWith(`http://localhost:${serverPort}`)) ??
         (await context.waitForEvent('page', { timeout: 30_000 }));
       page.on('pageerror', (error) => errors.push(error.message));
       await page.waitForLoadState('domcontentloaded');
@@ -230,7 +224,7 @@ test.describe('Artifacts en Electron empaquetado', () => {
         origin: location.origin,
       }));
       expect(env.userAgent).toContain('Electron/');
-      expect(env.origin).toBe(`http://localhost:${SERVER_PORT}`);
+      expect(env.origin).toBe(`http://localhost:${serverPort}`);
 
       const fixture = buildVerificationArtifactFixture();
       await seedArtifacts(page, [fixture.verification, fixture.recording]);

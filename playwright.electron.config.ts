@@ -5,7 +5,7 @@
  * preview) y tres proyectos de navegador, y esta prueba no necesita ninguno de
  * los dos. Lanza el ejecutable de `release/win-unpacked` con su server embebido,
  * en serie y sin reintentos: un arranque de escritorio no debe repetirse a
- * ciegas, porque el puerto del server es fijo (`3001`).
+ * ciegas: arranca un proceso de escritorio completo y un fallo suele ser real.
  */
 import { defineConfig } from '@playwright/test';
 

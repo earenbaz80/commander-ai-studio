@@ -36,7 +36,10 @@ const {
 
 let mainWindow = null;
 let tray = null;
-const SERVER_PORT = 3001;
+// El puerto del servidor embebido se puede pisar por entorno: la suite E2E
+// lanza una instancia del paquete por worker y el 3001 fijo se peleaba entre
+// ellas (ERR_CONNECTION_REFUSED). Sin la variable sigue siendo 3001.
+const SERVER_PORT = Number(process.env.COMMANDER_ELECTRON_PORT) || 3001;
 
 // Versión con una sola fuente: package.json la escribe `npm version` y
 // electron-builder la reescribe dentro del paquete. Antes estaba copiada a mano
