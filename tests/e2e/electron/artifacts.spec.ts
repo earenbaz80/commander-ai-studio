@@ -107,7 +107,7 @@ async function waitForApp(page: Page): Promise<void> {
   const guest = page.locator('button:has-text("ENTRAR COMO INVITADO")');
   if (await guest.isVisible({ timeout: 3_000 }).catch(() => false)) {
     await guest.click();
-    await page.waitForTimeout(500);
+    await expect(guest).toBeHidden();
   }
 }
 
