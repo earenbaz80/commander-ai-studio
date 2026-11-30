@@ -6,7 +6,8 @@ diagnóstico del run **#292** (`Verify merged Playwright report` en rojo, mensaj
 ilegible) y quedó resuelto por la vía que se describe acá. No hay que volver a
 buscarla desde cero.
 
-Repositorio: `earenbaz80/commander-ai-studio` · workflow: `.github/workflows/tests.yml`.
+Repositorio: `earenbaz80/commander-ai-studio` · workflows: `.github/workflows/tests.yml` (CI) y
+`.github/workflows/pages.yml` (publicación de `docs/`).
 
 ## 1. Qué no sirve
 
@@ -110,4 +111,45 @@ Dónde está aplicada, para que no vuelva a colarse un `expect` con el margen po
 
 No hace falta creerle a la simulación manual: `app.spec.ts` → `debe cubrir un chunk de AgentMode lento con el margen del panel` retrasa el chunk real con `page.route('**/assets/AgentMode-*.js', …)` 7 s y comprueba que el panel llega con los 30 s. Con la espera corta falla a los 5 000 ms (`element(s) not found`), que es la firma del #292. Dos guardas evitan que pase en vacío: el route tiene que haber interceptado el chunk y el panel tiene que aparecer después del retraso.
 
-Moraleja del episodio: sin sesión, el camino es **integración → log del job → artifact → gate local**, y el artefacto de Playwright basta para nombrar el test y el motivo aunque el log sea inaccesible.
+## 6. Caso de referencia: Pages #18 — carrera entre el upload y el deploy
+
+No es un fallo de contenido: el run publicaba `docs/` y el job `Publicar docs/` quedó en rojo con
+`deploy-pages` y `upload-pages-artifact` en verde.
+
+- Run `46413616672` (#18), job `141830597320`, commit `31d97c5`. El upload terminó a las
+  11:55:01.226 (`Artifact github-pages successfully finalized. Artifact ID 15374673763`) y
+  `deploy-pages` arrancó a las 11:55:01.244: **18 ms después**.
+- `deploy-pages` consulta la lista de artifacts del run una sola vez y no reintenta esa consulta.
+  Si la API todavía no ve el que acaba de subirse, el paso muere con `Found 0 artifact(s)`.
+
+**Cómo se lee en el log** (el job, no el sitio):
+
+```text
+Fetching artifact metadata for "github-pages" in this workflow run
+Found 0 artifact(s)
+##[error]Fetching artifact metadata failed. Is githubstatus.com reporting issues with API requests, Pages, or Actions? Please re-run the deployment at a later time.
+##[error]Error: No artifacts named "github-pages" were found for this workflow run.
+```
+
+La firma es esa pareja: **`Found 0 artifact(s)` en `deploy-pages` con el paso del upload en verde**
+(y, en el mismo job, `Artifact github-pages successfully finalized` unos milisegundos antes). Si el
+upload está en rojo, el problema es otro; el workflow deja el contenido en el artifact (en #18,
+330.661 B), así que un `Found 0` no dice nada del roadmap ni de los `.md`.
+
+**Qué lo cubre ahora** (`936cf8e`). Entre subir y publicar hay un paso,
+`Esperar a que el artifact esté visible`, que consulta la misma API que usa `deploy-pages`
+(`/actions/runs/<run_id>/artifacts?name=github-pages`) con `gh api` y `GH_TOKEN`, hasta 20 intentos
+de 2 s. En el camino feliz cuesta medio segundo y deja `artifact github-pages visible en el intento
+1`; el deploy siguiente lee `Found 1 artifact(s)`. Si no aparece en 40 s no publica a ciegas: escribe
+`::error::el artifact github-pages no apareció en 40 s` y sale 1. `tests/workflows.test.ts` fija la
+posición del paso, el nombre del artifact, la consulta autenticada y el tope.
+
+**Cómo distinguir los dos rojos de Pages** sin volver a diagnosticar:
+
+| Log | Qué es | Qué hacer |
+| --- | --- | --- |
+| `deploy-pages` con `Found 0 artifact(s)` y el upload en verde | la carrera de #18 | ya está cubierta; si reaparece, revisar que el paso de espera exista en el run |
+| el paso de espera en rojo con `no apareció en 40 s` | el artifact nunca se hizo visible (no es una carrera de milisegundos) | mirar `githubstatus.com` (Actions/Pages) y re-ejecutar el job |
+| `configure-pages` en 404 | Pages no está habilitado | el workflow ya usa `enablement: true`; revisar los permisos del repo |
+
+Moraleja del episodio: sin sesión, el camino es **integración → log del job → artifact → gate local**, y el artefacto de Playwright basta para nombrar el test y el motivo aunque el log sea inaccesible. Para Pages, el log del job alcanza: la causa está en una línea (`Found 0 artifact(s)`) y no hace falta abrir el sitio.
