@@ -2,13 +2,16 @@
 
 **Fase:** F4 (4A) · **Criterios:** 5 · **Estado del código:** los cinco implementados
 (`vscode-extension/src`, ver [`../vscode-extension-f4a.md`](../vscode-extension-f4a.md)) ·
-**Estado de las casillas:** 0/5, porque el ROADMAP exige evidencia ejecutada, no código.
+**Estado de las casillas:** **1/5 medida** al 2026-11-30 — C5, sostenido por el test de frontera
+y la auditoría de greps del [recibo parcial](receipts/F4A-VSCODE-2026-11-30.md); C1–C4 siguen
+`[ ]` porque el ROADMAP exige evidencia ejecutada, no código.
 
-Este guion cierra las cinco casillas de 4A y, con ellas, la fase F4 completa (6/11 → 11/11).
-Se ejecuta **una vez, a mano, con clave de modelo real**; lo que salga se guarda en
-[`receipts/F4A-VSCODE-2026-11-25.md`](receipts/F4A-VSCODE-2026-11-25.md) y recién entonces
-se marcan los `[x]` (§2.1 del ROADMAP: cada fase se cierra con la evidencia de sus propios
-criterios).
+Completar las cinco casillas de 4A cierra la fase F4: de **7/11** (con C5 medido) a **11/11**.
+Hoy hay **1/5**: marcar C5 sale de §2.1 —cada criterio pasa a hecho con su propia evidencia— y
+**no** cierra 4A ni la fase. El resto se ejecuta **una vez, a mano, con clave de modelo real**;
+lo que salga se guarda en [`receipts/F4A-VSCODE-2026-11-30.md`](receipts/F4A-VSCODE-2026-11-30.md),
+hoy parcial, y recién entonces se marcan los `[x]` (§2.1 del ROADMAP: cada fase se cierra con la evidencia de
+sus propios criterios).
 
 ## 0 · Artefacto que se prueba
 
@@ -172,7 +175,7 @@ Capturar: la salida de los cuatro comandos y el `git rev-parse HEAD` usado.
 
 ## 7 · Recibo y cierre
 
-1. Crear `docs/parity/receipts/F4A-VSCODE-2026-11-25.md` con: commit, VSIX (tamaño/hash
+1. Crear `docs/parity/receipts/F4A-VSCODE-2026-11-30.md` con: commit, VSIX (tamaño/hash
    `sha256sum`), versión de VS Code, SO/arquitectura, y una tabla criterio → evidencia
    (captura o salida pegada) → veredicto. Sin claves, tokens ni rutas de usuario completas.
 2. Solo si **los cinco** tienen evidencia, actualizar el ROADMAP (abajo). Si alguno no se
@@ -185,11 +188,25 @@ Capturar: la salida de los cuatro comandos y el `git rev-parse HEAD` usado.
 | Archivo | Qué cambia |
 | --- | --- |
 | `docs/parity/f4a-evidence-runbook.md` | Este guion: agregar al final «Ejecutado: <fecha>, recibo en …» |
-| `docs/parity/receipts/F4A-VSCODE-2026-11-25.md` | Nuevo: el recibo con la evidencia |
+| `docs/parity/receipts/F4A-VSCODE-2026-11-30.md` | Recibo: hoy parcial (C5 medido); se completa con la evidencia de C1–C4 |
 | `docs/vscode-extension-f4a.md` | Estado final: los cinco criterios verificados en VS Code limpio, enlace al recibo; reemplazar «Evidencia que falta» y la nota de «no se ejecutaron las tres tareas» |
-| `ROADMAP.md` §3 · F4 | Encabezado `6/11` → `11/11` y «Parcial» → «Hecho y verificado en VS Code»; las cinco casillas de 4A pasan a `[x]` |
-| `ROADMAP.md` §1 | Paridad `33/47` → `38/47`; total `67/95 (71 %)` → `72/95 (76 %)`; «4 fases cerradas» → «5 fases cerradas» (F0, PL0, UX 1.0, F2, F4); «7 parciales» → «6 parciales», de donde sale F4 |
+| `ROADMAP.md` §3 · F4 | Encabezado `7/11` → `11/11` y «Parcial» → «Hecho y verificado en VS Code»; las casillas C1–C4 de 4A pasan a `[x]` (C5 ya está) |
+| `ROADMAP.md` §1 | Paridad `36/47` → `40/47`; total `70/95 (74 %)` → `74/95 (78 %)`; «4 fases cerradas» → «5 fases cerradas» (F0, PL0, UX 1.0, F2, F4); «7 parciales» → «6 parciales», de donde sale F4 |
 | `ROADMAP.md` §10 | «Ahora»: F4A deja de figurar como pendiente de evidencia; queda sólo F3 (tras G2), PL3/G3 y G1 |
 
 Si además se decide el punto abierto de PL5 (`repo` vs `public_repo`), eso va en su propio
 commit: no se mezcla con el cierre de F4.
+
+## Estado al 2026-11-30
+
+C5 está **medido y marcado** en `ROADMAP.md` §3: `tests/vscodeExtensionBoundary.test.ts` (8/8,
+corre dentro de `npm run test:node` y de CI) más los tres greps de §6, con su salida en el
+[recibo parcial](receipts/F4A-VSCODE-2026-11-30.md). C1–C4 siguen `[ ]`: la corrida se cortó
+por falta de clave de modelo y porque esa parte exige manejar la ventana de VS Code. Por §2.1,
+esto no cierra 4A ni la fase: 4A queda **1/5** y F4 **7/11**, **Parcial**.
+
+La tabla de «Archivos a actualizar» arranca de las cifras de hoy (`7/11`, `36/47`, `70/95`) y sus
+cifras de llegada (`11/11`, `40/47`, `74/95`) sólo aplican cuando C1–C4 tengan su evidencia. Antes
+de tocar §1, recalcularlo desde las casillas y volver a correr
+`tests/unit/roadmapFigures.test.ts`: el guard exige que la fila del total sea la suma de los
+frentes y que el porcentaje se derive de ella.

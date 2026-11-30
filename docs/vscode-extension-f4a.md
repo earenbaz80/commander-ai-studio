@@ -1,6 +1,12 @@
 # F4A · Extensión de VS Code — alcance mínimo y estado
 
-**Fecha:** 2026-11-24 · **Fase:** F4 (4A) · **Criterios:** 5
+**Fecha:** 2026-11-24 · **Revisión:** 2026-11-30 · **Fase:** F4 (4A) · **Criterios:** 5 · **Medidos: 1/5** (C5)
+
+**Estado medido (2026-11-30).** C5 tiene evidencia ejecutada: el test de frontera (8/8) más la
+auditoría de greps del [recibo parcial](parity/receipts/F4A-VSCODE-2026-11-30.md). C1–C4 siguen
+`[ ]` en `ROADMAP.md` §3 porque exigen una corrida manual con clave de modelo en un VS Code real.
+Marcar C5 sale de la regla de cierre de §2.1 —cada criterio pasa a hecho con su propia
+evidencia— y **no** cierra 4A ni la fase: 4A queda **1/5** y F4 **7/11**, **Parcial**.
 
 Regla de arquitectura para los cinco: la extensión es un **cliente fino** del
 CLI y del servidor reales. No hay bucle de agente, motor de permisos, parser de
@@ -151,10 +157,31 @@ Resultado esperado: el primer comando devuelve sólo `server.ts:2` (import de
 tercero, los tres `while` citados. Cualquier otro resultado rompe el invariante
 y es un hallazgo de revisión, no una variante aceptable.
 
-## Evidencia que falta para cerrar los criterios 1 y 2
+**Medición del 2026-11-30 (commit `a72e1a5`).** VSIX reconstruido desde HEAD e
+instalado en un perfil limpio de VS Code 1.146.0 (win32-x64):
+`npx tsx --test tests/vscodeExtensionBoundary.test.ts` dio **8/8** y los tres
+greps devolvieron exactamente lo esperado (`server.ts:2` y `server.ts:129`;
+segundo vacío; tres `while` en `chatPanel.ts:235`, `server.ts:148` y
+`session.ts:287`). Por eso la casilla de C5 está `[x]` en `ROADMAP.md` §3. El
+hash del VSIX, el perfil limpio y las salidas están en el
+[recibo parcial](parity/receipts/F4A-VSCODE-2026-11-30.md).
+
+## Evidencia que falta para cerrar C1–C4
 
 Protocolo completo, paso a paso y con lo que hay que capturar en cada criterio:
-[`parity/f4a-evidence-runbook.md`](parity/f4a-evidence-runbook.md).
+[`parity/f4a-evidence-runbook.md`](parity/f4a-evidence-runbook.md). Lo ya medido y lo pendiente
+con su motivo está en el [recibo parcial del 2026-11-30](parity/receipts/F4A-VSCODE-2026-11-30.md).
+
+| # | Criterio | Qué falta | Por qué no se ejecutó el 2026-11-30 |
+| --- | --- | --- | --- |
+| 1 | Tres tareas reales (leer, editar, revisar) | Correr las tres tareas y guardar ids, capturas y `git status` | Sin clave de modelo en `SecretStorage` y requiere abrir archivos y disparar comandos en la ventana de VS Code |
+| 2 | Aprobación aplica el diff y el editor lo refleja | Denegar y permitir el diff, y ver el archivo abierto cambiado | Requiere pulsar Permitir/Denegar en el webview sobre una corrida real |
+| 3 | «Ir a la definición» desde un resultado | Click en una ref y anotar `Ln N, Col M` | Requiere click en el panel con una sesión que produzca refs |
+| 4 | Misma sesión en el escritorio con el mismo id | Cerrar y reabrir el panel y comparar el id con `GET /api/agent/sessions` | Requiere la interacción con el panel |
+
+El agente no conduce la ventana real de VS Code (mouse/teclado del sistema) ni lee capturas de
+apps nativas, y la clave la configura el usuario en el almacén seguro; por eso C1–C4 quedan para
+la corrida manual. La instalación en perfil limpio **sí** está medida (ver el recibo).
 
 1. Instalar el `.vsix` en un VS Code limpio (sin `commander` global ni `npx`).
 2. Configurar clave y modelo, y correr **leer**, **editar** y **revisar**.
@@ -164,8 +191,10 @@ Protocolo completo, paso a paso y con lo que hay que capturar en cada criterio:
    y comprobar que permitir escribe el archivo y abrirlo lo muestra cambiado.
 
 En esta máquina se construyó y verificó el contenido del VSIX (win32-x64) y el
-servidor empaquetado (health/UI 200), pero **no** se ejecutaron las tres tareas
-ni una aprobación real: no hay clave de proveedor disponible en esta sesión.
+servidor empaquetado (health/UI 200), y el 2026-11-30 se instaló en un perfil limpio de VS Code
+1.146.0 con C5 medido (recibo parcial), pero **no** se ejecutaron las tres tareas ni una
+aprobación real: no hay clave de proveedor disponible en esta sesión y esa parte pide la ventana
+de VS Code.
 
 ### Comprobación manual de C4
 
@@ -181,6 +210,8 @@ ni una aprobación real: no hay clave de proveedor disponible en esta sesión.
 - Marketplace, LSP propio, JetBrains/Zed/Xcode, VSIX multiplataforma (hoy se
   empaqueta el prebuild de `node-pty` de la máquina que empaqueta).
 
-Los cinco criterios quedaron implementados. Lo único pendiente es la evidencia
-manual en un VS Code limpio con clave real (tres tareas, aprobación, refs y
-reopen), que requiere que la ejecute el usuario.
+Los cinco criterios están implementados y **uno medido**: C5, sostenido por
+`tests/vscodeExtensionBoundary.test.ts` (8/8) y los greps del recibo parcial. Lo único pendiente
+es la evidencia manual de C1–C4 en un VS Code limpio con clave real (tres tareas, aprobación,
+refs y reopen), que requiere que la ejecute el usuario. Marcar C5 no cierra 4A (1/5) ni la fase
+F4 (7/11, Parcial): cierra el criterio, y nada más.
