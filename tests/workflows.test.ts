@@ -521,6 +521,27 @@ test('Pages: publica docs/ con los permisos mínimos', () => {
 
   assert.ok(configura < sube && sube < publica, 'configura, sube y publica en ese orden');
   assert.match(pasos[sube], /path: docs/, 'sube docs/');
+
+  // #18: `deploy-pages` consultó el artifact 18 ms después de que el upload lo
+  // finalizara y la API todavía no lo veía ("Found 0 artifact(s)"). El deploy
+  // no reintenta esa consulta, así que el run queda en rojo y el sitio sirve la
+  // versión anterior. La espera consulta la misma API antes de publicar.
+  const espera = pasos.findIndex((p) => p.includes('/artifacts') && p.includes('github.run_id'));
+  assert.ok(espera >= 0, 'falta el paso que espera al artifact antes de publicar');
+  assert.ok(espera > sube && espera < publica, 'la espera va entre subir y publicar');
+
+  const esperando = pasos[espera];
+  assert.match(esperando, /name=github-pages/, 'busca el artifact que sube upload-pages-artifact');
+  assert.ok(
+    !/^ {8}name:/m.test(pasos[sube]),
+    'el upload conserva el nombre por defecto (`github-pages`): si lo renombra, la espera mira otro artifact'
+  );
+  assert.ok(esperando.includes('GH_TOKEN'), 'la consulta va autenticada');
+  assert.match(esperando, /for i in \$\(seq 1 \d+\); do/, 'la espera es acotada, no un sleep fijo');
+  assert.ok(esperando.includes('sleep 2'), 'reintenta sin martillar la API');
+  assert.match(esperando, /exit 0/, 'sale en cuanto lo ve');
+  assert.match(esperando, /::error::/, 'si no aparece, deja el motivo en el log');
+  assert.match(esperando, /exit 1\s*$/m, 'y corta en rojo en vez de publicar a ciegas');
   // La primera corrida tiene que poder habilitar Pages: sin esto devuelve 404.
   assert.match(pasos[configura], /enablement: true/, 'habilita Pages si no lo está');
   assert.match(job, /url: \$\{\{ steps\.deployment\.outputs\.page_url \}\}/, 'el job expone la URL publicada');

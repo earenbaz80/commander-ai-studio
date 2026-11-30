@@ -43,5 +43,27 @@ jobs:
         with:
           path: docs
 
+      # El run #18 quedó en rojo sin tocar el contenido: `deploy-pages` consultó
+      # el artifact 18 ms después de que el upload lo finalizara y la API de
+      # artifacts todavía no lo veía ("Found 0 artifact(s)"). El deploy no
+      # reintenta esa consulta y el sitio se queda con la versión anterior. Se
+      # espera a que aparezca —misma API, con tope— antes de publicar. El nombre
+      # por defecto de upload-pages-artifact es `github-pages`: si se cambia, se
+      # cambia en los dos sitios.
+      - name: Esperar a que el artifact esté visible
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 1 20); do
+            if gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts?name=github-pages" --jq '.artifacts | length' | grep -qx 1; then
+              echo "artifact github-pages visible en el intento $i"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::el artifact github-pages no apareció en 40 s; no se publica a ciegas"
+          exit 1
+
       - id: deployment
         uses: actions/deploy-pages@v5
