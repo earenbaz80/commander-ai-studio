@@ -352,6 +352,17 @@ test('la huella de una llamada no depende del orden de las claves', () => {
   );
   assert.notEqual(callSignature('fs.read', { path: 'a.ts' }), callSignature('fs.read', { path: 'b.ts' }));
   assert.notEqual(callSignature('fs.read', { path: 'a.ts' }), callSignature('fs.grep', { path: 'a.ts' }));
+
+  // La misma ruta en forma relativa y absoluta es una sola llamada: el modelo
+  // alternaba las dos y redescubría el archivo una y otra vez (T2, 2026-11-30).
+  assert.equal(
+    callSignature('fs.read', { path: 'a.ts' }, '/workspace/demo'),
+    callSignature('fs.read', { path: '/workspace/demo/a.ts' }, '/workspace/demo')
+  );
+  assert.notEqual(
+    callSignature('fs.read', { path: 'a.ts' }, '/workspace/demo'),
+    callSignature('fs.read', { path: 'b.ts' }, '/workspace/demo')
+  );
 });
 
 test('RepeatGuard avisa a partir de la segunda llamada idéntica y perdona tras editar', () => {
@@ -387,6 +398,57 @@ test('AgentLoop registra un aviso cuando el modelo repite la misma llamada', asy
     assert.ok(warned, 'el bucle debe avisar de la relectura en vez de dejarla pasar');
     const step = steps.find((s) => s.title === 'Llamada repetida');
     assert.match(String(step?.content), /fs\.read/);
+  } finally {
+    loop.stop();
+  }
+});
+
+test('los avisos de repetición no consumen maxSteps', async () => {
+  const { orchestrator, steps, getState } = createMockOrchestrator(process.cwd());
+  let turns = 0;
+  const client: AgentLLMClient = {
+    callJson: async () => ({ finish: true, answer: 'no debería usarse' }),
+    callTools: async () => {
+      turns += 1;
+      if (turns === 1) {
+        return { thought: 'leo', calls: [{ name: 'fs_read', args: { path: 'package.json' } }] };
+      }
+      // La segunda pide el mismo archivo por otra forma de la ruta: es una
+      // repetición, no una lectura nueva.
+      if (turns === 2) {
+        return { thought: 'releo', calls: [{ name: 'fs_read', args: { path: './package.json' } }] };
+      }
+      if (turns === 3) {
+        // `oldString` inexistente: la edición falla, pero el bucle tiene que
+        // llegar a despacharla — eso es lo que mide el presupuesto.
+        return {
+          thought: 'edito',
+          calls: [
+            { name: 'fs_edit', args: { path: 'package.json', oldString: '<<no existe>>', newString: 'x' } },
+          ],
+        };
+      }
+      return { thought: 'listo', calls: [] };
+    },
+  };
+  const loop = new AgentLoop(orchestrator, 'gemini-2.0-flash', client);
+
+  // 12 pasos: inicio + pensamiento + call + result + «Tools con fallo» del
+  // turno 1 (las tools fallan sin servidor), lo mismo del turno 2 y su aviso,
+  // más el pensamiento del turno 3. Contando el aviso como paso, el edit del
+  // turno 3 ya no cabría en el presupuesto; libre, sí se despacha.
+  await loop.start({ id: 'repeat-budget-1', goal: 'Test goal', cwd: process.cwd(), maxSteps: 12 });
+  try {
+    const edited = await waitFor(
+      () => steps.some((step) => step.type === 'tool_call' && (step as any).toolId === 'fs.edit')
+    );
+    assert.ok(edited, 'el aviso de repetición no debe comerse el paso del edit');
+    assert.equal(
+      steps.some((step) => /Se agotó el presupuesto/.test(String((step as any).content ?? ''))),
+      false,
+      'el bucle no corta por presupuesto'
+    );
+    assert.ok(getState().steps.some((step) => step.title === 'Llamada repetida'));
   } finally {
     loop.stop();
   }

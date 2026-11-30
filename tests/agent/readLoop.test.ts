@@ -81,4 +81,36 @@ describe('bucle del servidor: lecturas idénticas', () => {
     });
     assert.ok(steps.some((step) => step.title === 'Bucle de tool detectado'));
   }, 30_000);
+
+  test('la ruta relativa y la absoluta del mismo archivo son una sola lectura', async () => {
+    const provider: FakeProvider = await startScriptedProvider([
+      { tool: 'fs.read', args: { path: 'faro.txt' } },
+      { tool: 'fs.read', args: { path: './faro.txt' } },
+      { text: 'Listo.' },
+    ]);
+    const created = await createApprovalSession(srv, provider, { run: false, maxSteps: 24 });
+    resources.push(async () => {
+      await provider.close();
+      cleanupDir(created.cwd);
+    });
+    fs.writeFileSync(path.join(created.cwd, 'faro.txt'), 'hola\n');
+
+    const started = await srv.request(
+      'POST',
+      `/api/agent/sessions/${created.id}/message`,
+      { text: 'empieza' }
+    );
+    assert.equal(started.status, 202, started.raw);
+
+    const state = await waitForState(srv, created.id, ['completed', 'failed', 'error']);
+    // Con la clave resuelta contra el cwd, `faro.txt` y `./faro.txt` son la
+    // misma lectura: la segunda se contesta sin ejecutar la tool y no corta.
+    const reads = (state.steps as any[]).filter(
+      (step) => step.type === 'tool_result' && step.toolId === 'fs.read'
+    );
+    assert.equal(reads.length, 2, 'la segunda llamada se contesta desde el contexto');
+    assert.match(String(reads[1].content), /Ya pediste el mismo input a fs\.read/);
+    assert.equal(state.status, 'completed');
+    assert.equal(state.loopCut, undefined, 'reconocer la repetición no corta la sesión');
+  }, 30_000);
 });

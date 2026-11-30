@@ -30,6 +30,7 @@ export type FakeScenario =
   | 'tool-edit-same-three'
   | 'tool-edit-same-six'
   | 'read-loop'
+  | 'read-same-file-paths'
   | 'read-after-edit'
   | 'rerun-same-command'
   | 'read-after-subagent'
@@ -148,6 +149,7 @@ const SCENARIOS: FakeScenario[] = [
   'tool-edit-same-three',
   'tool-edit-same-six',
   'read-loop',
+  'read-same-file-paths',
   'read-after-edit',
   'rerun-same-command',
   'read-after-subagent',
@@ -303,6 +305,30 @@ function turnFor(scenario: FakeScenario, turn: number): ModelTurn {
       return turn <= READ_LOOP_CALLS.length
         ? { text: `Leo (${turn}).`, functionCalls: [READ_LOOP_CALLS[turn - 1]] }
         : { text: FINAL_TEXT, functionCalls: [] };
+    case 'read-same-file-paths':
+      // El mismo archivo pedido una vez con ruta relativa y otra absoluta: con
+      // la clave resuelta contra el workspace es una sola lectura, así que la
+      // segunda no se reejecuta y no gasta pasos (T2, 2026-11-30).
+      return turn === 1
+        ? { text: 'Leo slug.mjs.', functionCalls: [READ_CALL] }
+        : turn === 2
+          ? {
+              text: 'Lo leo por su ruta absoluta.',
+              functionCalls: [{ name: 'fs_read', args: { path: '/workspace/demo/README.md' } }],
+            }
+          : turn === 3
+            ? {
+                text: 'Edito.',
+                functionCalls: [
+                  { name: 'fs_edit', args: { path: 'slug.mjs', oldString: 'a', newString: 'b' } },
+                ],
+              }
+            : turn === 4
+              ? {
+                  text: 'Verifico.',
+                  functionCalls: [{ name: 'shell_run', args: { command: 'node --test slug.test.mjs' } }],
+                }
+              : { text: FINAL_TEXT, functionCalls: [] };
     case 'read-after-edit':
       // Leer, releer (aviso), verificar con shell.run —eso vacía la ventana— y
       // volver a leer: no es un bucle y la sesión termina bien.

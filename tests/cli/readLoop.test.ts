@@ -94,6 +94,40 @@ describe('bucle de lecturas en el CLI (G1-T2-READ-LOOP)', () => {
     );
   });
 
+  test('la ruta absoluta del workspace es la misma lectura que la relativa', async (t) => {
+    const fake = await startFakeAgentServer();
+    t.after(() => fake.close());
+    const events: CliEventV2[] = [];
+
+    const result = await runAgent({
+      serverUrl: fake.baseUrl,
+      task: 'SCENARIO:read-same-file-paths Implementa maxLength en slug.mjs.',
+      cwd: '/workspace/demo',
+      model: 'gemini-2.5-flash',
+      maxSteps: 24,
+      stream: false,
+      sessionId: 'sess_read_same_file_paths',
+      requestApproval: async () => 'allow',
+      onEvent: (event) => events.push(event),
+    });
+
+    // Turno 1 pide `slug.mjs`; turno 2 el mismo archivo por su ruta absoluta.
+    // Con la clave resuelta contra el cwd es una sola lectura: la segunda se
+    // contesta desde el contexto y no se vuelve a pedir al servidor.
+    assert.equal(
+      runToolRequests(fake, 'fs.read').length,
+      1,
+      'la ruta absoluta no reabre la lectura del mismo archivo'
+    );
+    assert.equal(result.answer, 'Listo: el faro funciona.');
+    assert.equal(
+      events.some((event) => event.type === 'error' && /Bucle de lectura/.test(event.text)),
+      false,
+      'reconocer la repetición no corta: la corrida sigue y edita'
+    );
+    assert.equal(runToolRequests(fake, 'fs.edit').length, 1);
+  });
+
   test('una mutación aplicada entre lecturas vacía la ventana y no corta', async (t) => {
     const fake = await startFakeAgentServer();
     t.after(() => fake.close());
