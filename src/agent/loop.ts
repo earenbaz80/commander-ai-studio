@@ -279,7 +279,9 @@ export class AgentLoop {
    * esta continuación, o el bucle moriría en el primer turno.
    */
   async resume(task: AgentTask) {
-    const used = this.orchestrator.getState().steps.length;
+    // Mismo criterio que el resto del bucle: los avisos de repetición no
+    // consumen maxSteps, así que tampoco alargan el presupuesto al reanudar.
+    const used = this.budgetedStepCount();
     this.task = { ...task, maxSteps: (task.maxSteps ?? 40) + used };
     this.running = true;
     this.turns = [];
@@ -542,7 +544,6 @@ export class AgentLoop {
       .steps.filter((step) => !REPEAT_NOTICE_TITLES.has(String((step as any)?.title ?? ''))).length;
   }
 
-  /** addThought que nunca rompe el invariante steps.length <= maxSteps. */
   /** Aviso al modelo: repetir la misma lectura no aporta y gasta pasos. */
   private warnRepeats(repeated: Array<{ tool: string; times: number }>) {
     if (repeated.length === 0) return;
@@ -555,6 +556,11 @@ export class AgentLoop {
     );
   }
 
+  /**
+   * addThought que nunca rompe el invariante de pasos facturables: los avisos
+   * de repetición cuentan en `steps` pero no en `budgetedStepCount`, que es el
+   * número que se compara con `maxSteps` aquí, en `toolBudget` y al reanudar.
+   */
   private addThoughtCapped(title: string, content: string) {
     const max = this.task?.maxSteps ?? Infinity;
     if (this.budgetedStepCount() < max) {
