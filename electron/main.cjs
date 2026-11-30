@@ -1,7 +1,7 @@
 // Electron Main Process for Commander AI Studio
 // Author: Edel Arencibia Baez (October 2, 2026)
 
-const { app, BrowserWindow, ipcMain, shell, Menu, Tray, session, dialog, webContents } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, Menu, Tray, session, dialog, webContents, utilityProcess } = require('electron');
 const path = require('path');
 const fs = require('fs');
 // El asar del paquete excluye node_modules, así que electron-updater viaja
@@ -36,10 +36,13 @@ const {
 
 let mainWindow = null;
 let tray = null;
-// El puerto del servidor embebido se puede pisar por entorno: la suite E2E
-// lanza una instancia del paquete por worker y el 3001 fijo se peleaba entre
-// ellas (ERR_CONNECTION_REFUSED). Sin la variable sigue siendo 3001.
-const SERVER_PORT = Number(process.env.COMMANDER_ELECTRON_PORT) || 3001;
+// El server embebido corre en un proceso hijo (utilityProcess) que elige su
+// propio puerto. Con el 3001 fijo dos instancias del paquete se peleaban el
+// puerto (ERR_CONNECTION_REFUSED) y el proceso principal sólo se enteraba del
+// número por una línea de log. Ahora el hijo anuncia el puerto real por
+// `process.parentPort` y la ventana se crea con ese.
+let serverPort = 0;
+let serverProcess = null;
 
 // Versión con una sola fuente: package.json la escribe `npm version` y
 // electron-builder la reescribe dentro del paquete. Antes estaba copiada a mano
@@ -51,49 +54,138 @@ try {
   /* sin package.json legible: se queda el valor por defecto */
 }
 
-async function startEmbeddedServer() {
-  if (app.isPackaged || !process.env.ELECTRON_START_URL) {
-    // Log de arranque best-effort: vive en userData, que Electron ya creó.
-    // Si igual falla (permisos, disco), el servidor embebido sigue igual.
-    const debugLog = (message, truncate = false) => {
-      try {
-        const logFile = path.join(app.getPath('userData'), 'electron-debug.log');
-        fs.mkdirSync(path.dirname(logFile), { recursive: true });
-        if (truncate) fs.writeFileSync(logFile, message);
-        else fs.appendFileSync(logFile, message);
-      } catch {
-        /* sin log de debug, la app sigue */
-      }
-    };
-    try {
-      process.env.PORT = String(SERVER_PORT);
-      process.env.NODE_ENV = 'production';
-      const base = app.isPackaged
-        ? (fs.existsSync(path.join(__dirname, 'server.cjs')) ? __dirname : (fs.existsSync(path.join(process.resourcesPath, 'server.cjs')) ? process.resourcesPath : __dirname))
-        : __dirname;
-      debugLog('isPackaged: ' + app.isPackaged + '\n__dirname: ' + __dirname + '\nbase: ' + base + '\nserver.cjs exists: ' + fs.existsSync(path.join(base, 'server.cjs')) + '\n', true);
-      const cjsScript = path.join(base, 'server.cjs');
-      const mjsScript = path.join(base, 'server.mjs');
-      if (fs.existsSync(cjsScript)) {
-        try {
-          require(cjsScript);
-          debugLog('Server loaded OK\n');
-        } catch (reqErr) {
-          debugLog('require error: ' + reqErr.message + '\n' + reqErr.stack + '\n');
-        }
-      } else if (fs.existsSync(mjsScript)) {
-        await import(`file://${mjsScript.replace(/\\/g, '/')}`);
-        debugLog('Server loaded MJS OK\n');
-      } else {
-        debugLog('No server.cjs or server.mjs found\n');
-      }
-    } catch (err) {
-      debugLog('ERROR: ' + err.message + '\n' + err.stack + '\n');
-      console.error('[Electron] Fallo arrancando el servidor embebido:', err);
-    }
+// Log de arranque best-effort: vive en userData, que Electron ya creó. Si
+// igual falla (permisos, disco), el servidor embebido sigue igual.
+function debugLog(message, truncate = false) {
+  try {
+    const logFile = path.join(app.getPath('userData'), 'electron-debug.log');
+    fs.mkdirSync(path.dirname(logFile), { recursive: true });
+    if (truncate) fs.writeFileSync(logFile, message);
+    else fs.appendFileSync(logFile, message);
+  } catch {
+    /* sin log de debug, la app sigue */
   }
 }
 
+// El origen del renderer (`http://localhost:N`) es lo que identifica su
+// IndexedDB: con un puerto distinto en cada arranque los artifacts guardados
+// quedarían en otro origen, invisibles. Por eso se persiste el último puerto
+// usado y se intenta primero.
+const PORT_FILE = 'server-port.json';
+
+function readPreferredServerPort() {
+  try {
+    const saved = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), PORT_FILE), 'utf8'));
+    const port = Number(saved && saved.port);
+    if (Number.isInteger(port) && port > 1023 && port < 65536) return port;
+  } catch {
+    /* primera ejecución, o archivo ilegible: queda el 3001 */
+  }
+  return 3001;
+}
+
+function savePreferredServerPort(port) {
+  try {
+    fs.writeFileSync(path.join(app.getPath('userData'), PORT_FILE), JSON.stringify({ port }));
+  } catch {
+    /* sin persistencia: el próximo arranque vuelve a intentar el 3001 */
+  }
+}
+
+// server.cjs viaja en extraResources (fuera del asar) con node-pty al lado; en
+// el repo está en electron/. Se prueban las dos rutas en vez de asumir una.
+function embeddedServerScript() {
+  const base = app.isPackaged
+    ? (fs.existsSync(path.join(__dirname, 'server.cjs')) ? __dirname : (fs.existsSync(path.join(process.resourcesPath, 'server.cjs')) ? process.resourcesPath : __dirname))
+    : __dirname;
+  return path.join(base, 'server.cjs');
+}
+
+function launchServerProcess(script, port) {
+  const child = utilityProcess.fork(script, [], {
+    serviceName: 'Commander AI Studio server',
+    stdio: 'pipe',
+    // PORT=0 deja que el SO elija uno libre; si no, se pide el preferido.
+    env: { ...process.env, PORT: String(port), NODE_ENV: 'production' },
+  });
+  child.stdout?.on('data', (chunk) => debugLog(String(chunk)));
+  child.stderr?.on('data', (chunk) => debugLog(String(chunk)));
+  serverProcess = child;
+  return child;
+}
+
+// Espera el `{ type: 'server-ready', port }` de server.ts. Si el puerto estaba
+// ocupado el server no llega a escuchar y el anuncio nunca viene: el silencio
+// también resuelve, para poder relanzar en un puerto libre.
+function waitForServerPort(script, port, timeoutMs) {
+  return new Promise((resolve) => {
+    const child = launchServerProcess(script, port);
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (!value) {
+        try {
+          child.kill();
+        } catch {
+          /* ya terminó */
+        }
+      }
+      resolve(value);
+    };
+    const timer = setTimeout(() => finish(0), timeoutMs);
+    // Si el puerto preferido está tomado el server lo dice de inmediato: no
+    // hace falta esperar el timeout entero para relanzarlo en uno libre.
+    const onOutput = (chunk) => {
+      if (/listen EADDRINUSE/.test(String(chunk))) finish(0);
+    };
+    child.stdout?.on('data', onOutput);
+    child.stderr?.on('data', onOutput);
+    child.on('message', (message) => {
+      const announced = Number(message && message.port);
+      if (message && message.type === 'server-ready' && announced > 0) finish(announced);
+    });
+    child.once('exit', (code) => {
+      debugLog('server hijo terminó (código ' + code + ')\n');
+      finish(0);
+    });
+  });
+}
+
+async function startEmbeddedServer() {
+  // En desarrollo con ELECTRON_START_URL no hay server embebido: la ventana
+  // apunta al Vite de `npm run electron:dev`.
+  if (!app.isPackaged && process.env.ELECTRON_START_URL) return 0;
+  const script = embeddedServerScript();
+  debugLog('server.cjs: ' + script + '\nisPackaged: ' + app.isPackaged + '\n', true);
+  if (!fs.existsSync(script)) {
+    debugLog('No server.cjs found\n');
+    return 0;
+  }
+  const preferred = readPreferredServerPort();
+  const first = await waitForServerPort(script, preferred, 15_000);
+  if (first > 0) {
+    savePreferredServerPort(first);
+    debugLog('server listo en el puerto ' + first + '\n');
+    return first;
+  }
+  debugLog('sin respuesta en el puerto ' + preferred + ': arranco en uno libre\n');
+  const fallback = await waitForServerPort(script, 0, 30_000);
+  if (fallback > 0) savePreferredServerPort(fallback);
+  debugLog(fallback > 0 ? 'server listo en el puerto ' + fallback + '\n' : 'el server no arrancó\n');
+  return fallback;
+}
+
+function stopEmbeddedServer() {
+  if (!serverProcess) return;
+  try {
+    serverProcess.kill();
+  } catch {
+    /* ya terminó */
+  }
+  serverProcess = null;
+}
 
 function createWindow() {
   const iconPath = app.isPackaged
@@ -119,10 +211,7 @@ function createWindow() {
     },
   });
 
-  const base = app.isPackaged
-    ? (fs.existsSync(path.join(__dirname, 'server.cjs')) ? __dirname : (fs.existsSync(path.join(process.resourcesPath, 'server.cjs')) ? process.resourcesPath : __dirname))
-    : __dirname;
-  const hasEmbeddedServer = fs.existsSync(path.join(base, 'server.cjs')) || fs.existsSync(path.join(base, 'server.mjs'));
+  const hasEmbeddedServer = serverPort > 0;
 
   let loadAttempts = 0;
   const maxAttempts = 25;
@@ -135,8 +224,8 @@ function createWindow() {
       console.log('[Electron] Intentando cargar URL de desarrollo:', targetUrl);
       mainWindow.loadURL(targetUrl);
     } else if (hasEmbeddedServer) {
-      console.log('[Electron] Cargando servidor embebido en puerto:', SERVER_PORT);
-      mainWindow.loadURL(`http://localhost:${SERVER_PORT}`);
+      console.log('[Electron] Cargando servidor embebido en puerto:', serverPort);
+      mainWindow.loadURL(`http://localhost:${serverPort}`);
     } else {
       console.log('[Electron] Cargando dist/index.html directo');
       mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
@@ -471,7 +560,7 @@ app.whenReady().then(async () => {
     console.warn('[Electron] Error configuring session permissions:', e);
   }
 
-  await startEmbeddedServer();
+  serverPort = await startEmbeddedServer();
   createWindow();
   // Después de crear la ventana: los eventos del updater avisan al renderer.
   initAutoUpdater();
@@ -487,4 +576,10 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
     app.quit();
   }
+});
+
+// El server embebido es un utilityProcess: no muere con el proceso principal
+// por sí solo, asi que cerrar la app tiene que levantarle el pie.
+app.on('before-quit', () => {
+  stopEmbeddedServer();
 });

@@ -153,9 +153,9 @@ test.describe('Artifacts en Electron empaquetado', () => {
     );
     const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-electron-e2e-'));
     const cdpPort = await freePort();
-    // Puerto propio por ejecución: con más de un worker hay varias instancias
-    // del paquete a la vez y un 3001 fijo hacía que una pisara a la otra.
-    const serverPort = await freePort();
+    // El paquete elige su propio puerto (el preferido guardado en userData, o
+    // uno libre si está ocupado). El test no lo impone: lo descubre de la URL
+    // con la que el propio proceso abre la ventana.
     const errors: string[] = [];
     let child: ChildProcess | null = null;
     let browser: Browser | null = null;
@@ -187,8 +187,6 @@ test.describe('Artifacts en Electron empaquetado', () => {
             COMMANDER_TENANT_STORAGE_DIR: path.join(profile, 'tenant-storage'),
             COMMANDER_AGENT_SESSIONS_DIR: path.join(profile, 'agent-sessions'),
             COMMANDER_PUBLISH_DIR: path.join(profile, 'publish'),
-            // El paquete lo lee en main.cjs para el server embebido.
-            COMMANDER_ELECTRON_PORT: String(serverPort),
           },
           stdio: ['ignore', 'pipe', 'pipe'],
         }
@@ -207,14 +205,18 @@ test.describe('Artifacts en Electron empaquetado', () => {
         }
       );
       expect(String(version['User-Agent'])).toContain('Electron/');
-      await waitForJson(`http://127.0.0.1:${serverPort}/api/health`, 60_000);
 
       browser = await chromium.connectOverCDP(`http://127.0.0.1:${cdpPort}`);
       const context = browser.contexts()[0];
-      const page =
-        context.pages().find((item) => item.url().startsWith(`http://localhost:${serverPort}`)) ??
-        (await context.waitForEvent('page', { timeout: 30_000 }));
+      const page = context.pages()[0] ?? (await context.waitForEvent('page', { timeout: 30_000 }));
       page.on('pageerror', (error) => errors.push(error.message));
+      // El paquete elige el puerto: se toma de la URL con la que abrió la
+      // ventana, no de una variable de entorno.
+      await page.waitForURL(/^http:\/\/localhost:\d+/, { timeout: 60_000 }).catch((error) => {
+        throw new Error(`${error.message}\nurl: ${page.url()}\n--- app ---\n${log.slice(-1500)}`);
+      });
+      const origin = new URL(page.url()).origin;
+      await waitForJson(`${origin}/api/health`, 60_000);
       await page.waitForLoadState('domcontentloaded');
       await waitForApp(page);
 
@@ -224,7 +226,9 @@ test.describe('Artifacts en Electron empaquetado', () => {
         origin: location.origin,
       }));
       expect(env.userAgent).toContain('Electron/');
-      expect(env.origin).toBe(`http://localhost:${serverPort}`);
+      expect(env.origin).toBe(origin);
+      // El origen tiene que ser loopback: nunca un archivo local ni otro host.
+      expect(origin).toMatch(/^http:\/\/localhost:\d+$/);
 
       const fixture = buildVerificationArtifactFixture();
       await seedArtifacts(page, [fixture.verification, fixture.recording]);

@@ -7096,6 +7096,11 @@ server.listen(PORT, HOST, () => {
     const addr = server.address();
     const port = typeof addr === 'object' && addr ? addr.port : PORT;
     setServerBaseUrl(`http://${HOST}:${port}`);
+    // Empaquetado en Electron el server corre en un utilityProcess: el padre
+    // necesita el puerto real para crear la ventana. Fuera del paquete no hay
+    // parentPort y el anuncio no hace nada.
+    const parentPort = (process as unknown as { parentPort?: { postMessage: (message: unknown) => void } }).parentPort;
+    parentPort?.postMessage({ type: 'server-ready', port });
     console.log(`🚀 Commander AI Studio server running on port ${port}`);
     console.log(`   Health: http://${HOST}:${port}/api/health`);
     console.log(`   API Proxy: http://${HOST}:${port}/api/providers -> registered routes`);
