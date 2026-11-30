@@ -192,7 +192,8 @@ jobs:
   # recompilarlo con node-gyp y el build falló sin que ningún test lo notara.
   package:
     name: Package (Electron, --dir)
-    # ~10x lo medido (1m30s): electron-builder es el que puede quedarse esperando.
+    # ~10x lo medido (1m30s de empaquetado, más el e2e del paquete): el que
+    # puede quedarse esperando es electron-builder.
     timeout-minutes: 15
     needs: lint-and-test
     if: github.event_name != 'pull_request' || github.base_ref == 'main'
@@ -230,6 +231,14 @@ jobs:
       # node_modules) y server.cjs tiene que quedar al lado.
       - name: Contenido del paquete (node-pty y server.cjs)
         run: npm run check:electron-package
+
+      # El e2e del paquete corre contra este mismo --dir, recién empaquetado:
+      # el reuso del puerto preferido y la caída a uno libre dejan de depender
+      # de una corrida local. Los specs se saltan solos si falta el .exe y
+      # Playwright sale 0 cuando todo se salta, así que el paso no se pone
+      # rojo por un paquete ausente.
+      - name: E2E del paquete (Electron empaquetado)
+        run: npm run test:electron
 
   e2e:
     name: E2E Tests (Playwright)

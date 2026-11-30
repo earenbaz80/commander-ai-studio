@@ -473,6 +473,13 @@ test('CI: el paquete de Electron se arma y se revisa su contenido', () => {
   assert.ok(revisa >= 0, 'falta el paso que revisa el contenido del paquete');
   assert.ok(revisa > empaqueta, 'el contenido se revisa después de empaquetar');
 
+  // El e2e del paquete mide el arranque real (puerto preferido reusado y
+  // caída a uno libre): sin este paso sólo se ejercita en una máquina de
+  // desarrollo, que es justo lo que el puerto propio vino a dejar de depender.
+  const e2ePaquete = pasos.findIndex((p) => esRun(p, 'npm run test:electron'));
+  assert.ok(e2ePaquete >= 0, 'falta el paso que corre `npm run test:electron`');
+  assert.ok(e2ePaquete > revisa, 'el e2e del paquete corre después de empaquetar');
+
   // Sin estas rutas el script queda verde mirando cualquier cosa.
   const guion = leer('scripts/check-electron-package.mjs');
   assert.match(guion, /node-pty/, 'exige node-pty en extraResources');
