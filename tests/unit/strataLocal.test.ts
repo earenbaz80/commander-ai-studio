@@ -6,11 +6,14 @@ import {
   parseStrataLocalModels,
   parseStrataLocalStatus,
   probeStrataLocal,
+  probeStrataLocalWithTimeoutRetry,
+  strataProbeTimedOut,
   strataLocalEndpointInfo,
   strataLocalModelId,
   strataLocalModelName,
   STRATA_LOCAL_DEFAULT_BASE_URL,
 } from '../../src/lib/strataLocal';
+import { classifyStrataFailure } from '../../src/lib/strataErrors';
 import { PROVIDER_SPECS, describeProvider } from '../../src/providers/registry';
 import { detectProvider, resolveEndpoint } from '../../src/lib/aiProviders';
 import { resolveChatRoute } from '../../src/lib/aiRouting';
@@ -355,6 +358,98 @@ describe('sonda de Strata local', () => {
     expect(probe.ok).toBe(false);
     expect(probe.status).toBe('incompatible');
     expect(probe.httpStatus).toBe(503);
+  });
+});
+
+/**
+ * El preflight del turno usa `probeStrataLocalWithTimeoutRetry`: un sondeo que
+ * agotó el plazo se repite una vez, y cualquier otra respuesta del host se da
+ * por definitiva. Así una pausa puntual del motor no mata el turno con 504 y un
+ * host apagado sigue fallando en el segundo intento.
+ */
+describe('sondeo del preflight con un reintento por plazo', () => {
+  const timeoutError = () =>
+    Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' });
+
+  function json(body: unknown, status = 200): Response {
+    return new Response(JSON.stringify(body), {
+      status,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+
+  function stubFetcher(handler: (url: string) => Response): { fetcher: typeof fetch; calls: string[] } {
+    const calls: string[] = [];
+    const fetcher = (async (input: unknown) => {
+      const url = String(input);
+      calls.push(url);
+      return handler(url);
+    }) as unknown as typeof fetch;
+    return { fetcher, calls };
+  }
+
+  test('si el primero agota el plazo, el segundo sondeo responde y el turno sigue', async () => {
+    let modelsCalls = 0;
+    const { fetcher } = stubFetcher((url) => {
+      if (!url.endsWith('/models')) return json({}, 404);
+      modelsCalls += 1;
+      if (modelsCalls === 1) throw timeoutError();
+      return json({
+        object: 'list',
+        data: [{ id: 'strata-1', status: { value: 'loaded' }, meta: { n_ctx: 32768 } }],
+      });
+    });
+
+    const probe = await probeStrataLocalWithTimeoutRetry('http://127.0.0.1:8080/v1', undefined, {
+      timeoutMs: 2_500,
+      fetcher,
+    });
+
+    expect(modelsCalls).toBe(2);
+    expect(probe.ok).toBe(true);
+    expect(probe.status).toBe('ok');
+    expect(probe.models).toEqual(['strata-1']);
+    expect(probe.model).toBe('strata-1');
+  });
+
+  test('si ambos sondeos agotan el plazo, queda STRATA_TIMEOUT', async () => {
+    let modelsCalls = 0;
+    const { fetcher } = stubFetcher((url) => {
+      if (!url.endsWith('/models')) return json({}, 404);
+      modelsCalls += 1;
+      throw timeoutError();
+    });
+
+    const probe = await probeStrataLocalWithTimeoutRetry('http://127.0.0.1:8080/v1', 'clave-local', {
+      timeoutMs: 2_500,
+      fetcher,
+    });
+
+    expect(modelsCalls).toBe(2);
+    expect(probe.ok).toBe(false);
+    expect(probe.status).toBe('unreachable');
+    expect(probe.error).toBe('sin respuesta en 3 s');
+    expect(strataProbeTimedOut(probe)).toBe(true);
+    const failure = classifyStrataFailure({ message: probe.error, timedOut: true, secret: 'clave-local' });
+    expect(failure.code).toBe('STRATA_TIMEOUT');
+    expect(failure.httpStatus).toBe(504);
+  });
+
+  test('una clave rechazada no se reintenta', async () => {
+    let modelsCalls = 0;
+    const { fetcher } = stubFetcher((url) => {
+      if (!url.endsWith('/models')) return json({}, 404);
+      modelsCalls += 1;
+      return json({ error: { message: 'Invalid API key' } }, 401);
+    });
+
+    const probe = await probeStrataLocalWithTimeoutRetry('http://127.0.0.1:8080/v1', 'clave-incorrecta', {
+      timeoutMs: 2_500,
+      fetcher,
+    });
+
+    expect(modelsCalls).toBe(1);
+    expect(probe.status).toBe('auth');
   });
 });
 

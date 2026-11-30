@@ -703,3 +703,27 @@ export async function probeStrataLocal(
     };
   }
 }
+
+/**
+ * Un sondeo que agotó el plazo no distingue un host apagado de uno ocupado:
+ * bajo carga el proceso puede tardar más que el margen del preflight. El resto
+ * de los estados ya es una respuesta del host y no se reintenta.
+ */
+export function strataProbeTimedOut(probe: StrataLocalProbe): boolean {
+  return probe.status === 'unreachable' && /sin respuesta|timeout|tiempo/i.test(String(probe.error || ''));
+}
+
+/**
+ * Sonda del preflight: repite una vez el sondeo cuando el primero agotó el
+ * plazo. Así un turno no se pierde por una pausa puntual del motor, y un host
+ * realmente apagado sigue fallando tras el segundo intento.
+ */
+export async function probeStrataLocalWithTimeoutRetry(
+  baseUrl: string,
+  apiKey?: string,
+  options: { timeoutMs?: number; fetcher?: typeof fetch } = {}
+): Promise<StrataLocalProbe> {
+  const first = await probeStrataLocal(baseUrl, apiKey, options);
+  if (!strataProbeTimedOut(first)) return first;
+  return probeStrataLocal(baseUrl, apiKey, options);
+}

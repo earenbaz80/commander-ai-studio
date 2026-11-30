@@ -90,6 +90,7 @@ import { probeLocalProvider } from './src/providers/localProbe';
 import {
   normalizeStrataLocalBaseUrl,
   probeStrataLocal,
+  probeStrataLocalWithTimeoutRetry,
   strataLocalEndpointInfo,
   strataLocalModelId,
   strataLocalModelName,
@@ -2241,7 +2242,9 @@ async function strataLocalPreflight(
   apiKey?: string
 ): Promise<StrataPreflightResult> {
   try {
-    const probe = await probeStrataLocal(baseUrl, apiKey, { timeoutMs: 2_500 });
+    // Un motor ocupado puede pasar del plazo del preflight; se repite una vez
+    // antes de matar el turno con STRATA_TIMEOUT.
+    const probe = await probeStrataLocalWithTimeoutRetry(baseUrl, apiKey, { timeoutMs: 2_500 });
     if (probe.status === 'auth') {
       return {
         failure: strataError('STRATA_INVALID_API_KEY', {
