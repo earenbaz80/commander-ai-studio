@@ -11,6 +11,7 @@ import * as serverPersistence from './persistence';
 import { TOOL_REGISTRY } from './registry';
 import { loadMCPServers, mcpListTools, listRegistryServers, listRegistryServerTools } from './mcp';
 import { RESULT_TURN_CHARS, TURN_CHARS, TURNS_BUDGET_CHARS, clipMiddle, compactTurns, serializeResults, createReadIndex, recordRead, ReadIndex } from './contextBudget';
+import { resolveToolPath } from './identicalCalls';
 
 /**
  * Tools que este bucle acepta ejecutar.
@@ -27,7 +28,14 @@ const ALLOWED_TOOLS = Object.keys(TOOL_REGISTRY);
  * Huella estable de una toolCall: misma tool y mismos argumentos (el orden de
  * las claves no cuenta).
  */
-export function callSignature(tool: string, input: unknown): string {
+export function callSignature(tool: string, input: unknown, root?: string): string {
+  // La misma ruta en forma relativa y absoluta es una sola llamada: sin esto
+  // el modelo "descubre" dos veces el mismo archivo y gasta pasos (T2).
+  const normalized =
+    tool.startsWith('fs.') && input && typeof input === 'object' &&
+    typeof (input as any).path === 'string'
+      ? { ...(input as any), path: resolveToolPath((input as any).path, root) }
+      : input;
   const stable = (value: any): any => {
     if (Array.isArray(value)) return value.map(stable);
     if (value && typeof value === 'object') {
@@ -37,8 +45,15 @@ export function callSignature(tool: string, input: unknown): string {
     }
     return value;
   };
-  return `${tool} ${JSON.stringify(stable(input ?? {}))}`;
+  return `${tool} ${JSON.stringify(stable(normalized ?? {}))}`;
 }
+
+/**
+ * Pasos de aviso de repetición: llevan el mensaje al modelo y a la UI, pero no
+ * consumen `maxSteps`. Contarlos era gastar el presupuesto que la propia guardia
+ * intenta ahorrar (T2, 2026-11-30: 4 de 32 pasos eran avisos).
+ */
+const REPEAT_NOTICE_TITLES = new Set(['Llamada repetida', 'Lectura repetida']);
 
 /**
  * Veces que se tolera repetir una llamada idéntica. A la tercera el bucle deja
@@ -64,15 +79,20 @@ export class RepeatGuard {
    * veces: el resultado ya está en contexto y repetirla no aporta nada.
    * Se consulta después de `track`, que es quien cuenta.
    */
-  exhausted(call: { tool: string; input: unknown }): boolean {
-    return (this.counts.get(callSignature(call.tool, call.input)) ?? 0) >= BLOCK_AFTER_REPEATS;
+  exhausted(call: { tool: string; input: unknown }, root?: string): boolean {
+    return (
+      (this.counts.get(callSignature(call.tool, call.input, root)) ?? 0) >= BLOCK_AFTER_REPEATS
+    );
   }
 
   /** Cuenta las llamadas y devuelve las que repiten una firma ya vista. */
-  track(calls: Array<{ tool: string; input: unknown }>): Array<{ tool: string; times: number }> {
+  track(
+    calls: Array<{ tool: string; input: unknown }>,
+    root?: string
+  ): Array<{ tool: string; times: number }> {
     const repeated: Array<{ tool: string; times: number }> = [];
     for (const call of calls) {
-      const key = callSignature(call.tool, call.input);
+      const key = callSignature(call.tool, call.input, root);
       const times = (this.counts.get(key) ?? 0) + 1;
       this.counts.set(key, times);
       if (times > 1) repeated.push({ tool: call.tool, times });
@@ -487,7 +507,7 @@ export class AgentLoop {
    * o termine, en vez de dejarlo gastar otro paso releyendo lo mismo.
    */
   private dropExhausted(calls: Array<{ tool: string; input: unknown }>) {
-    const blocked = calls.filter((call) => this.repeats.exhausted(call));
+    const blocked = calls.filter((call) => this.repeats.exhausted(call, this.task?.cwd));
     if (blocked.length === 0) return calls;
     const tools = blocked.map((call) => call.tool).join(', ');
     this.addThoughtCapped('Lectura repetida', `No se reejecutó ${tools}: el resultado ya está en contexto`);
@@ -497,14 +517,29 @@ export class AgentLoop {
         'Releerlo no añade nada: si te falta un dato, lee OTRO rango u otro fichero; ' +
         'si ya lo sabes, haz la edición con fs.edit o termina con una respuesta.'
     );
-    return calls.filter((call) => !this.repeats.exhausted(call));
+    return calls.filter((call) => !this.repeats.exhausted(call, this.task?.cwd));
   }
 
-  /** ToolCalls ejecutables con el presupuesto restante (cada call consume 2 steps: llamada + resultado). */
+  /**
+   * ToolCalls ejecutables con el presupuesto restante (cada call consume 2
+   * steps: llamada + resultado). Los avisos de repetición no cuentan: informan
+   * al modelo por el turno, pero no son progreso ni deben comerse el
+   * presupuesto que la guardia intenta ahorrar (T2, 2026-11-30).
+   */
   private toolBudget(): number {
     const max = this.task?.maxSteps ?? 0;
-    const used = this.orchestrator.getState().steps.length;
-    return Math.floor((max - used) / 2);
+    return Math.floor((max - this.budgetedStepCount()) / 2);
+  }
+
+  /**
+   * Pasos que consumen `maxSteps`. Los avisos de repetición se registran para
+   * que el modelo y la UI los vean, pero no gastan presupuesto: contarlos era
+   * comerse justo lo que la guardia intenta ahorrar (T2, 2026-11-30).
+   */
+  private budgetedStepCount(): number {
+    return this.orchestrator
+      .getState()
+      .steps.filter((step) => !REPEAT_NOTICE_TITLES.has(String((step as any)?.title ?? ''))).length;
   }
 
   /** addThought que nunca rompe el invariante steps.length <= maxSteps. */
@@ -522,7 +557,7 @@ export class AgentLoop {
 
   private addThoughtCapped(title: string, content: string) {
     const max = this.task?.maxSteps ?? Infinity;
-    if (this.orchestrator.getState().steps.length < max) {
+    if (this.budgetedStepCount() < max) {
       this.orchestrator.addThought(title, content);
     }
   }
@@ -569,7 +604,7 @@ export class AgentLoop {
     // Una intención de cierre de un turno que fue bloqueado no sobrevive al
     // siguiente: el gate de verificación puede devolver el control al modelo.
     this.lifecycleClosing = null;
-    if (this.orchestrator.getState().steps.length >= this.task.maxSteps) {
+    if (this.budgetedStepCount() >= this.task.maxSteps) {
       this.lifecycleClosing = {
         kind: 'error',
         error: `Se alcanzó el límite de ${this.task.maxSteps} pasos sin respuesta final.`,
@@ -705,7 +740,7 @@ export class AgentLoop {
     }
 
     this.pushTurn('model', `${native.thought || ''}\nCalls: ${executable.map((m) => m.tool).join(', ')}`.slice(0, 2000));
-    const repeated = this.repeats.track(executable);
+    const repeated = this.repeats.track(executable, this.task?.cwd);
     const results = await this.runParallel(this.dropExhausted(executable));
     this.recordReads(executable, results);
     this.noteVerification(executable, results);
@@ -787,7 +822,7 @@ export class AgentLoop {
     }
 
     if (executable.length > 0) {
-      const repeated = this.repeats.track(executable);
+      const repeated = this.repeats.track(executable, this.task?.cwd);
       const results = await this.runParallel(this.dropExhausted(executable));
       this.recordReads(executable, results);
       this.noteVerification(executable, results);

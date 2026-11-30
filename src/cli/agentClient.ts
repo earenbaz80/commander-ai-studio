@@ -1480,7 +1480,9 @@ export async function runAgent(opts: RunAgentOptions): Promise<RunAgentResult> {
       const shellRunKey = mapped.tool === 'shell.run' ? shellRunFingerprint(input) : undefined;
       // `repeatOf` es la ejecución previa: su presencia ya marca la repetición.
       const repeatOf = shellRunKey ? executedShellRuns.get(shellRunKey) : undefined;
-      const repeat = loopGuard.repeat(mapped.tool, input);
+      // La ruta se resuelve contra el workspace: `slug.mjs` y su ruta absoluta
+      // son la misma lectura y no deben contar como dos claves distintas.
+      const repeat = loopGuard.repeat(mapped.tool, input, opts.cwd);
       if (repeat) {
         if (repeat.action === 'cut') {
           const text = repeat.message;
@@ -1875,7 +1877,7 @@ export async function runAgent(opts: RunAgentOptions): Promise<RunAgentResult> {
       const summary = result.ok ? summarize(result.data) : failure;
       const historyText = result.ok ? historyResult(result.data) : failure;
       if (result.ok) {
-        loopGuard.succeeded(mapped.tool, input);
+        loopGuard.succeeded(mapped.tool, input, opts.cwd);
         rememberProposal(state, mapped.tool, result.data);
         if ((mapped.tool === 'fs.edit' || mapped.tool === 'fs.write') && isTestPath(input.path)) {
           testEditStep = steps;

@@ -1492,7 +1492,9 @@ export class AgentSession {
   private async runOne(call: { tool: string; input: any }): Promise<ToolCallResult> {
     // Antes de aprobar o ejecutar: repetir una edición ya aplicada no avanza y
     // cada llamada gasta un paso del presupuesto de la sesión.
-    const repeat = this.loopGuard.repeat(call.tool, call.input);
+    // Clave por ruta resuelta: relativa y absoluta del mismo archivo son una
+    // sola lectura (T2, 2026-11-30).
+    const repeat = this.loopGuard.repeat(call.tool, call.input, this.cfg.cwd);
     if (repeat) {
       if (repeat.action === 'cut') {
         return {
@@ -1605,7 +1607,7 @@ export class AgentSession {
       );
       // Sólo un resultado bueno marca el input: una edición fallida se puede
       // reintentar con el mismo texto sin que eso sea un bucle.
-      if (result.ok) this.loopGuard.succeeded(call.tool, call.input);
+      if (result.ok) this.loopGuard.succeeded(call.tool, call.input, this.cfg.cwd);
       return {
         tool: call.tool,
         ok: result.ok,

@@ -9,8 +9,13 @@
  * escalada son los mismos.
  *
  * La clave ordena las claves del input porque el proveedor reordena argumentos
- * entre turnos; sin eso, la misma llamada parecería distinta.
+ * entre turnos; sin eso, la misma llamada parecería distinta. La ruta de las
+ * tools de archivos se resuelve contra el workspace: `slug.mjs`,
+ * `.\\slug.mjs` y la ruta absoluta del mismo archivo son una sola lectura (T2,
+ * 2026-11-30: el modelo alternaba las dos formas y gastaba pasos redescubriendo
+ * lo que ya tenía).
  */
+import path from 'node:path';
 
 /** Repeticiones de una escritura ya aplicada antes de cortar. */
 const MAX_IDENTICAL_MUTATIONS = 4;
@@ -77,8 +82,27 @@ function stableInput(value: unknown): string {
   return JSON.stringify(value) ?? 'null';
 }
 
-function callKeyFor(tool: string, input: unknown): string {
-  return `${tool}\u0000${stableInput(input)}`;
+/**
+ * Ruta resuelta de una tool de archivos, para que las formas relativas y
+ * absolutas del mismo archivo cuenten como la misma lectura. En Windows además
+ * se normaliza a minúsculas: el filesystem no distingue mayúsculas.
+ */
+export function resolveToolPath(value: string, root?: string): string {
+  const resolved = path.resolve(root ?? process.cwd(), value);
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
+
+/** Copia del input con `path` resuelto; sólo toca tools `fs.*` con `path`. */
+function normalizedInput(tool: string, input: unknown, root?: string): unknown {
+  if (!tool.startsWith('fs.')) return input;
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return input;
+  const record = input as Record<string, unknown>;
+  if (typeof record.path !== 'string') return input;
+  return { ...record, path: resolveToolPath(record.path, root) };
+}
+
+function callKeyFor(tool: string, input: unknown, root?: string): string {
+  return `${tool}\u0000${stableInput(normalizedInput(tool, input, root))}`;
 }
 
 /**
@@ -150,17 +174,20 @@ export class LoopGuard {
   /** Lecturas → llamadas vistas desde el último progreso. */
   private readonly reads = new Map<string, number>();
 
-  /** Veredicto para esta llamada, o `null` si hay que ejecutarla. */
-  repeat(tool: string, input: unknown): LoopVerdict | null {
+  /**
+   * Veredicto para esta llamada, o `null` si hay que ejecutarla. `root` es el
+   * workspace: sin él una ruta relativa no se puede comparar con la absoluta.
+   */
+  repeat(tool: string, input: unknown, root?: string): LoopVerdict | null {
     if (IDENTICAL_MUTATION_TOOLS.has(tool)) {
-      const key = callKeyFor(tool, input);
+      const key = callKeyFor(tool, input, root);
       const seen = this.applied.get(key);
       if (seen === undefined) return null;
       this.applied.set(key, seen + 1);
       return verdict('mutations', tool, seen + 1, MAX_IDENTICAL_MUTATIONS, MUTATION_MESSAGES);
     }
     if (!IDENTICAL_READ_TOOLS.has(tool)) return null;
-    const key = callKeyFor(tool, input);
+    const key = callKeyFor(tool, input, root);
     const attempts = (this.reads.get(key) ?? 0) + 1;
     this.reads.set(key, attempts);
     return attempts === 1
@@ -169,8 +196,8 @@ export class LoopGuard {
   }
 
   /** La tool terminó bien: marca la escritura y vacía la ventana de lecturas. */
-  succeeded(tool: string, input: unknown): void {
-    if (IDENTICAL_MUTATION_TOOLS.has(tool)) this.applied.set(callKeyFor(tool, input), 1);
+  succeeded(tool: string, input: unknown, root?: string): void {
+    if (IDENTICAL_MUTATION_TOOLS.has(tool)) this.applied.set(callKeyFor(tool, input, root), 1);
     if (WORKSPACE_WRITE_TOOLS.has(tool)) this.reads.clear();
   }
 }
