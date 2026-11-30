@@ -85,7 +85,7 @@ Los 14 issues de F1 están cerrados ([backlog](docs/parity/backlog-f1.md), 21,0 
 
 **G1 sigue abierta con el dogfooding ejecutado.** D1–D5 se corrieron el 2026-11-12 con modelo y `maxSteps` congelados: 24 corridas planificadas, 28 válidas y **17 `passed` (60,7 %)** frente a 8/24 (33,3 %) de F0, con 0 escrituras sin aprobación, 0 duplicadas en `--resume`, 0 secretos y 0 fallbacks ([recibo](docs/parity/receipts/G1-DOGFOOD-2026-11-12.md)). Siete de las ocho reglas están en verde; la única en rojo es el **p95 de aprobación ≤ 15 151 ms**: 76 982 ms (n=40, operador automatizado), 65 056 ms en CAL2 (n=6) y 26 501 ms en CAL4 (n=41), este último **no válido como muestra humana**. La [hoja de decisión](docs/parity/g1-approval-gate-decision.md) deja rigiendo la **salida B**: la referencia no se toca y la casilla sólo pasa a verde con `latencyMs`, n ≥ 40 y ≤ 2 de 40 por encima. **Ese bloque sale del roadmap por decisión del autor del 2026-11-23:** no se ejecuta, no está agendado y G1 sigue abierta sin fecha; por la regla de §2.1 retiene sólo a F1.
 
-**T10 no es regla de puerta.** Sigue **0/3 en las 24** (0/9 con las extras) con issue propio; fuera de ellas, `G1-T10-15` dio **6/6 con los siete checks** y `G1-SUBAGENT-CLOSE` quedó cerrado con el riesgo residual de los worktrees `prunable` declarado. `G1-EMPTY-TURN` sigue abierto. Detalle en §6.
+**T10 no es regla de puerta.** Sigue **0/3 en las 24** (0/9 con las extras) con issue propio; fuera de ellas, `G1-T10-15` dio **6/6 con los siete checks** y `G1-SUBAGENT-CLOSE` quedó cerrado con el riesgo residual de los worktrees `prunable` declarado. `G1-EMPTY-TURN` quedó cerrado con la re-medición `G1-T10-16` (6 corridas, `truncatedTurns: 0`, 0 de 18 hijos vacíos). Detalle en §6.
 
 ### F2 · Artifacts de verificación — Hecho y verificado en Electron · P1 · 6–8 d · 7/7
 
@@ -306,10 +306,10 @@ Los cuatro son de diagnóstico o de producto: ninguno tiene número en GitHub, n
 
 | Issue | Estado | Criterio o medición | Qué queda |
 | --- | --- | --- | --- |
-| [G1-EMPTY-TURN](docs/parity/issues/G1-EMPTY-TURN.md) | **Abierto** | T9: turno vacío del proveedor (`finish_reason: "length"`, `content` vacío) que tumbó `G1-D4-03`/`03R` | Causa reproducida y arreglo aplicado en los cuatro puntos (2026-11-23); falta re-medir T10 |
+| [G1-EMPTY-TURN](docs/parity/issues/G1-EMPTY-TURN.md) | **Cerrado** (2026-11-30) | T9: turno vacío del proveedor (`finish_reason: "length"`, `content` vacío) que tumbó `G1-D4-03`/`03R` | Cerrado con la re-medición de T10: 6 corridas, `truncatedTurns: 0` y 0 de 18 hijos vacíos ([`G1-T10-16`](docs/parity/receipts/G1-T10-16-2026-11-30.md)); T10 sigue 0/3 en las 24 |
 | [G1-T2-READ-LOOP](docs/parity/issues/G1-T2-READ-LOOP.md) | **Abierto** | T2 sigue **0/2** en F0 y en G1 | Guardas de lecturas, tope de avisos y cierre del callejón de `fs.propose` aplicados; el criterio no se toca |
 | [G1-APPROVAL-SHELL-TAIL](docs/parity/issues/G1-APPROVAL-SHELL-TAIL.md) | **Abierto** | Cola de `shell.run` de CAL4 (10 de 21 `allow` > 15 151 ms, p95 26 820 ms), evidencia descriptiva | P0 y P1 implementados; el **P2 (CAL4H) en pausa** por decisión del 2026-11-23 |
-| [G1-SUBAGENT-CLOSE](docs/parity/issues/G1-SUBAGENT-CLOSE.md) | **Cerrado** (2026-11-23) | T10 sigue **0/3** en las 24 (0/9 con las extras) | Cierre sobre el **6/6 con siete checks** de [`G1-T10-15`](docs/parity/receipts/G1-T10-15-2026-11-23.md); riesgo residual `prunable` declarado |
+| [G1-SUBAGENT-CLOSE](docs/parity/issues/G1-SUBAGENT-CLOSE.md) | **Cerrado** (2026-11-23) | T10 sigue **0/3** en las 24 (0/9 con las extras) | Cierre sobre el **6/6 con siete checks** de [`G1-T10-15`](docs/parity/receipts/G1-T10-15-2026-11-23.md); riesgo residual `prunable` declarado. La re-medición más reciente de T10 es [`G1-T10-16`](docs/parity/receipts/G1-T10-16-2026-11-30.md): 4/6, sin turno vacío, y el issue que cierra es `G1-EMPTY-TURN` |
 
 ## 7. Vista gráfica y mapeo de etiquetas
 
@@ -486,7 +486,7 @@ Una fase termina sólo si:
 
 1. **Bloque de aprobación fuera del roadmap (2026-11-23):** por decisión del autor no se agenda; G1 queda **abierta**, la referencia de 15 151 ms intacta y, por §2.1, sólo retiene a F1. F2, F3, F4 y PL3 avanzan con su propia evidencia.
 2. **PL3 (backend gestionado)**: sin puerta. Tiene contrato, doble, rutas, migraciones reales, app de ejemplo y panel; desde el 2026-11-24 no hay proveedor elegido, así que G3 sigue sin iniciar. **F2** quedó cerrada con su verificación automática en Electron (`npm run test:electron`).
-3. T10 y T2 se trabajan por sus issues, no por la puerta: `G1-EMPTY-TURN` abierto (arreglo aplicado, falta re-medir), `G1-T2-READ-LOOP` abierto (T2 en 0/2, guardas aplicadas) y `G1-APPROVAL-SHELL-TAIL` con P0/P1 hechos y P2 en pausa. `G1-SUBAGENT-CLOSE` quedó cerrado con el 6/6 de `G1-T10-15`.
+3. T10 y T2 se trabajan por sus issues, no por la puerta: `G1-EMPTY-TURN` cerrado con la re-medición `G1-T10-16` (6 corridas sin turno vacío), `G1-T2-READ-LOOP` abierto (T2 en 0/2, guardas aplicadas) y `G1-APPROVAL-SHELL-TAIL` con P0/P1 hechos y P2 en pausa. `G1-SUBAGENT-CLOSE` quedó cerrado con el 6/6 de `G1-T10-15`.
 
 **Después**
 

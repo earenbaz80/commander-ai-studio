@@ -2,7 +2,7 @@
 >
 > Issue de paridad de G1, sin número en GitHub: no forma parte del backlog F1 y **no** cambia el criterio de T9 ni los enunciados de dogfooding. Es el diagnóstico del turno vacío que tumbó `G1-D4-03` y `G1-D4-03R`.
 
-**Estado:** Abierto — causa identificada y reproducida; arreglo aplicado en los cuatro puntos (2026-11-23); falta re-medir T10 para cerrarlo.
+**Estado:** **Cerrado** (2026-11-30) — causa identificada y reproducida; arreglo aplicado en los cuatro puntos (2026-11-23) y **re-medido en T10** sin un solo turno vacío: 6 corridas, 18 hijos, `truncatedTurns: 0` ([recibo `G1-T10-16`](../receipts/G1-T10-16-2026-11-30.md)). T10 sigue **0/3 en las 24** y no es regla de puerta; G1 sigue abierta por el p95.
 
 **Por qué.** Dos corridas seguidas de T9 (`sess_b1d94644`, `sess_b62e39c7`) terminaron con `answer: "(el modelo no devolvió respuesta)"` y el CLI en exit 1 justo en el turno de reanudación, después de que el hito ya estuviera escrito y leído. El texto sintético no dice nada: no había ni rastro de la respuesta del proveedor. Sin saber si el modelo se quedó callado, se truncó o el servidor se comió algo, T9 quedaba como «el modelo no responde al reanudar», que es lo que decía la hoja de D4 y era falso.
 
@@ -94,6 +94,17 @@ Seis hijos de tres `spawn_agents` en la sesión `sess_218d4b05` (`sess_6f475cb2`
 ## Con los dos arreglos en vivo (`G1-D5-09`)
 
 Ocho hijos de cuatro `spawn_agents` en `sess_252fc601` (`HEAD` `4d87952`, `:3285`): **ninguno** cerró con `Turno vacío` ni dejó el paso `Respuesta truncada`, así que ni el turno vacío ni el corte por presupuesto reaparecieron con 4 096 tokens ([hoja de D5 §4.2](../dogfooding-g1-d5.md#42-hijos-uno-por-fila)). Los hijos ya hacen turnos reales —siete de los ocho llaman tools— y fracasan por otra puerta: `Tool-use falló` en el primer turno de todos, «El subagente terminó sin respuesta final» después, dos límites de 120 s y un `LLM HTTP 500`. Sólo B2 cerró con `Finalizado`. Lo que esta corrida sí destapó fue un fallo de la guarda del padre, arreglado después: leía los resultados en una forma que en producción no llega (ver [`G1-SUBAGENT-CLOSE`](G1-SUBAGENT-CLOSE.md)).
+
+## Cierre (2026-11-30)
+
+La re-medición que faltaba está hecha: `G1-T10-16`, dos tandas de tres corridas de `T10` sobre `16c1de7` con el modelo congelado ([recibo](../receipts/G1-T10-16-2026-11-30.md)).
+
+- **El turno vacío no reapareció.** `truncatedTurns: 0` en las seis corridas; ningún paso `Turno vacío` ni `Respuesta truncada`; **0 de 18 hijos** cerrado por turno vacío (en `G1-D5-08` fueron 6 de 6).
+- **Tampoco se dispararon las redes de seguridad**, que es la otra mitad de la prueba: el servidor no tuvo que devolver `respuesta truncada por max_tokens`, el hijo no tuvo que reintentar y el padre no cerró con el texto sintético. No hicieron falta porque el presupuesto de 8 192 dejó margen.
+- **T10 no cambió de veredicto:** 4/6 (2/3 por tanda) con los siete checks intactos, y sigue **0/3 en las 24**. Los dos rojos son de otra causa: un hijo que agota sus 240 s con la guarda de bucle del padre detrás (`A/T10-1`) y un padre que cierra sin dar la cuenta (`B/T10-1`).
+- **Muestra:** el defecto era intermitente (4 de 7 reanudaciones vacías), así que seis corridas sin un caso acotan el riesgo, no lo anulan. Si vuelve, el paso y el error lo nombran en la primera corrida en vez de disfrazarlo de respuesta final.
+
+Queda fuera de este issue el p95 de aprobación (`CAL4H` en pausa) y el resto de G1.
 
 ## Evidencia
 
