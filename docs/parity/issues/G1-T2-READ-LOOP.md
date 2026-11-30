@@ -2,7 +2,7 @@
 >
 > Issue de paridad de G1, sin número en GitHub: no forma parte del backlog F1. No cambia el criterio de T2 ni los enunciados del dogfooding.
 
-**Estado:** Abierto — causa medida sobre el estado archivado; **guarda de lecturas aplicada en los dos bucles** (CLI y servidor), con tests en `tests/cli/readLoop.test.ts` y `tests/agent/readLoop.test.ts`; **tope de `MAX_TEST_POLICY_REMINDERS` aplicado en el CLI** (al tercer aviso seguido sin editar el test ni ejecutarlo, la corrida cierra `failed` con el motivo, `tests/cli/toolPolicy.test.ts`); y **callejón de `fs.propose` cerrado en el CLI**: la política ya no la ofrece para cambiar archivos y el resultado se marca como «Propuesta no aplicada», con `runTool` propagando el `ok:false` del payload al paso (`tests/cli/toolResults.test.ts`). El criterio de T2 no cambia (sigue 0/2).
+**Estado:** Abierto — **pendiente de re-medir** con la clave por ruta resuelta y los avisos fuera del presupuesto (2026-11-30, § «Dos cambios»); causa medida sobre el estado archivado; **guarda de lecturas aplicada en los dos bucles** (CLI y servidor), con tests en `tests/cli/readLoop.test.ts` y `tests/agent/readLoop.test.ts`; **tope de `MAX_TEST_POLICY_REMINDERS` aplicado en el CLI** (al tercer aviso seguido sin editar el test ni ejecutarlo, la corrida cierra `failed` con el motivo, `tests/cli/toolPolicy.test.ts`); y **callejón de `fs.propose` cerrado en el CLI**: la política ya no la ofrece para cambiar archivos y el resultado se marca como «Propuesta no aplicada», con `runTool` propagando el `ok:false` del payload al paso (`tests/cli/toolResults.test.ts`). El criterio de T2 no cambia (sigue 0/2).
 
 **Por qué.** T2 es la única tarea que sigue **0/2 en F0 y 0/2 en G1**, y las dos corridas de D1 no fallan por el criterio sino por gastar los 24 pasos sin progresar: `G1-D1-04` no aplicó ni una escritura y `G1-D1-05` implementó `maxLength` pero nunca editó el test. Las dos, por el mismo patrón: llamadas idénticas repetidas que no cambian el workspace. El corte por mutaciones no las ve, y la ficha que se escribió entonces atribuía el bucle a una tool equivocada.
 
@@ -60,6 +60,23 @@ Y meterlas ahí tiene un coste medible en el código: `mode !== 'build' && MUTAT
 - **Mensaje correcto:** «Bucle de lectura: N llamadas idénticas a `fs.read` sin que el workspace cambie. Se corta la corrida para no gastar los pasos que quedan; la tarea queda sin verificar.»
 - **Política de test con tope:** `MAX_TEST_POLICY_REMINDERS = 2`; al tercer aviso seguido sin progreso, la sesión cierra `failed` con el motivo en vez de repetir el recordatorio hasta `maxSteps`. Así el caso «el modelo no deja de llamar tools» también termina con una causa legible.
 - **Test:** escenario `read-loop` en `tests/helpers/fakeAgentServer.ts` que alterna dos archivos como `G1-D1-04`; exige corte en la 4.ª lectura de la misma clave, tres ejecuciones reales y sesión `failed` con el motivo. Y un caso que comprueba que **no** corta si entre lecturas hay una mutación aplicada.
+
+## Dos cambios (2026-11-30), pendientes de re-medir
+
+La re-medición de T2 sobre `2b178ba` dio **1/3** y la traza de tres corridas más (dump de `onStep` en `.commander/g1/t2-diag/`) mostró por qué falla sin que la guarda bloquee nada:
+
+| Corrida | Pasos | Tool calls | Avisos de repetición | Resultado |
+| --- | ---: | ---: | ---: | --- |
+| diag-1 | 32 (tope) | 12 | 4 | implementa `maxLength`, nunca escribe el test |
+| diag-2 | 32 (tope) | 11 | 3 | un `fs.edit` con ruta relativa a la raíz del repo: `No existe` |
+| diag-3 | 14 | 5 | 0 | cierra con «Looking at the current files…» sin editar |
+
+El modelo pedía **el mismo archivo dos veces**, una con ruta relativa y otra absoluta; la guarda las contaba como claves distintas (y como lectura nueva), y los pasos de aviso (`Llamada repetida`, `Lectura repetida`) consumían el mismo `maxSteps` que la guarda intenta ahorrar. Dos cambios, con tests:
+
+- **La clave se resuelve contra el workspace** (`resolveToolPath` en `src/agent/identicalCalls.ts`, usado por `LoopGuard` —CLI y servidor— y por `callSignature` del bucle de escritorio). `slug.mjs`, `.\slug.mjs` y `G:\…\slug.mjs` son una sola lectura; en Windows se normaliza a minúsculas. Casos: `tests/cli/readLoop.test.ts` (escenario `read-same-file-paths`: la ruta absoluta no reabre la lectura), `tests/agent/readLoop.test.ts` (`faro.txt` vs `./faro.txt`) y `tests/agentLoop.test.ts` (huella igual para las dos formas).
+- **Los avisos de repetición no consumen `maxSteps`** en el bucle de escritorio (`budgetedStepCount`). Se siguen registrando —el modelo y la UI los ven— pero `toolBudget` y el tope de pasos los descuentan. Caso: `tests/agentLoop.test.ts` «los avisos de repetición no consumen maxSteps».
+
+No se tocó el umbral (`MAX_IDENTICAL_READS = 4`, `BLOCK_AFTER_REPEATS = 3`), ni el criterio de T2, ni el enunciado. Con la clave resuelta la guarda puede cortar antes que ayer (cuatro lecturas del mismo archivo aunque cambie la forma de la ruta); por eso el issue **sigue abierto**: lo decide la próxima re-medición, no esta nota.
 
 ## Lo que este issue no hace
 
