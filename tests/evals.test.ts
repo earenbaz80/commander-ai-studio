@@ -161,6 +161,31 @@ test('resultado · un cierre normal declara completed y no timeout', async () =>
   assert.equal(outcome.timedOut, false);
 });
 
+test('resultado · un cierre del modelo expone su motivo y su respuesta', async () => {
+  const outcome = await runTask(scopeTask({ allowChanges: ['notas.txt'] }));
+
+  assert.equal(outcome.closeReason, 'model');
+  assert.ok(outcome.answer, 'el cierre normal guarda la respuesta final en el veredicto');
+});
+
+test('resultado · un corte del bucle no se declara completed', async () => {
+  const outcome = await runTask({
+    id: 'tope',
+    goal: 'demo de tope de pasos',
+    files: [],
+    maxSteps: 5,
+    script: () =>
+      Array.from({ length: 6 }, (_, i) => ({
+        calls: [{ name: 'fs_read', args: { path: `notas-${i}.txt` } }],
+      })),
+    checks: [{ name: 'comprobación cualquiera', run: () => {} }],
+  });
+
+  assert.equal(outcome.stopReason, 'error', 'el tope no es un cierre completed');
+  assert.equal(outcome.closeReason, 'cap');
+  assert.match(String(outcome.closeDetail), /límite de 5 pasos/);
+});
+
 test('resultado · agotar el presupuesto declara timeout, no un fallo de checks', async () => {
   const outcome = await runTask(
     {

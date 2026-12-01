@@ -26,6 +26,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { AgentCloseReason } from '../src/agent/loop.js';
 import { type EvalOutcome, type EvalSpawnBatch, type EvalStopReason } from './harness.js';
 import {
   ISOLATED_SCENARIOS,
@@ -62,6 +63,11 @@ interface BaselineRecord {
   checks: Array<{ name: string; error?: string }>;
   stopReason: EvalStopReason;
   timedOut: boolean;
+  /** Motivo que expone el bucle; `model` es el único cierre normal. */
+  closeReason?: AgentCloseReason;
+  closeDetail?: string;
+  /** Respuesta final del modelo, que antes no se guardaba en la fila. */
+  answer?: string;
   /** Corrida descartada por cuota, mock o un fallo externo. */
   invalid?: string;
   outOfScope?: Array<{ path: string; status: string }>;
@@ -202,6 +208,9 @@ for (const id of selected) {
       checks: result.checks,
       stopReason: result.stopReason ?? (result.error ? 'error' : 'completed'),
       timedOut: result.timedOut === true,
+      ...(result.answer || answer ? { answer: result.answer || answer } : {}),
+      ...(result.closeReason ? { closeReason: result.closeReason } : {}),
+      ...(result.closeDetail ? { closeDetail: result.closeDetail } : {}),
       ...(result.outOfScope?.length ? { outOfScope: result.outOfScope } : {}),
       ...(result.modelFallback ? { modelFallback: result.modelFallback } : {}),
       ...(result.answeredModels?.length ? { answeredModels: result.answeredModels } : {}),

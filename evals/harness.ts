@@ -23,7 +23,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { executeAgentTool } from '../agentTools.js';
 import { GEMINI_DEFAULT_MODEL } from '../src/config/geminiModels.js';
-import { AgentLoop, defaultAgentLLMClient, type AgentLLMClient } from '../src/agent/loop.js';
+import {
+  AgentLoop,
+  defaultAgentLLMClient,
+  type AgentCloseReason,
+  type AgentLLMClient,
+} from '../src/agent/loop.js';
 import { AgentOrchestrator } from '../src/agent/orchestrator.js';
 import type { AgentStep, ApprovalRequest } from '../src/agent/types.js';
 import { DEFAULT_BASE_URL } from './server.js';
@@ -198,6 +203,12 @@ export interface EvalOutcome {
   checks: Array<{ name: string; error?: string }>;
   /** Cómo terminó la corrida; un check roto no convierte un cierre normal en timeout. */
   stopReason?: EvalStopReason;
+  /** Motivo que expone el bucle: `model` es el único cierre normal. */
+  closeReason?: AgentCloseReason;
+  /** Detalle legible del cierre, igual al texto de su paso. */
+  closeDetail?: string;
+  /** Respuesta final del modelo; antes se perdía y sólo quedaban los pasos. */
+  answer?: string;
   /** `true` sólo si se agotó el presupuesto antes de que el bucle terminara. */
   timedOut?: boolean;
   /** La tarea no llegó a correr (premisa rota, timeout, excepción). */
@@ -536,6 +547,23 @@ function buildContext(
   };
 }
 
+/**
+ * Traduce el motivo del bucle al veredicto del eval.
+ *
+ * Sólo el cierre del modelo (o un bucle que ya no estaba corriendo) es
+ * `completed`. Un tope de pasos, un presupuesto de tools agotado, un gate sin
+ * verificación o un fallo de turno también paran la corrida: etiquetarlos
+ * `completed` escondía justo el cierre que se quiere diagnosticar.
+ */
+export function stopReasonFor(
+  closeReason: AgentCloseReason | null,
+  timedOut: boolean
+): EvalStopReason {
+  if (timedOut) return 'timeout';
+  if (!closeReason || closeReason === 'model') return 'completed';
+  return 'error';
+}
+
 /** Ejecuta una tarea de principio a fin y devuelve su veredicto. */
 export async function runTask(task: EvalTask, opts: EvalOptions = {}): Promise<EvalOutcome> {
   const dir = path.join(
@@ -618,6 +646,12 @@ export async function runTask(task: EvalTask, opts: EvalOptions = {}): Promise<E
     // Se lee antes de parar: `stop()` también apaga el estado y borraría la
     // única señal de que el presupuesto, y no el modelo, cortó la corrida.
     const timedOut = orchestrator.getState().running;
+    // Se leen antes de `stop()`: parar una corrida viva no debe inventar un
+    // motivo distinto del que ya había, ni borrar la respuesta final.
+    const closeReason = loop.getCloseReason();
+    const closeDetail = loop.getCloseDetail();
+    const answer =
+      loop.getAnswer() || [...steps].reverse().find((s) => s.title === 'Finalizado')?.content || '';
     loop.stop();
 
     const ctx = buildContext(dir, originals, steps);
@@ -640,7 +674,10 @@ export async function runTask(task: EvalTask, opts: EvalOptions = {}): Promise<E
       steps: steps.length,
       durationMs: Date.now() - started,
       checks,
-      stopReason: timedOut ? 'timeout' : 'completed',
+      stopReason: stopReasonFor(closeReason, timedOut),
+      ...(closeReason ? { closeReason } : {}),
+      ...(closeDetail ? { closeDetail } : {}),
+      ...(answer ? { answer } : {}),
       timedOut,
       diffs,
       outOfScope: outOfScopeChanges(task, diffs),

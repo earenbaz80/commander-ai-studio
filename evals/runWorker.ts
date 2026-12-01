@@ -54,7 +54,10 @@ async function runTaskById(taskId: IsolatedTask): Promise<{
     ...(timeoutMs ? { timeoutMs } : {}),
     onStep: steps.onStep,
   });
-  return { result, ...steps.counts() };
+  const counts = steps.counts();
+  // La respuesta la expone el propio bucle; los pasos son el respaldo para las
+  // corridas que no dejan `Finalizado`.
+  return { result, toolCalls: counts.toolCalls, answer: result.answer || counts.answer };
 }
 
 function runScenario(
