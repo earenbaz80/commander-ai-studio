@@ -82,6 +82,50 @@ describe('bucle del servidor: lecturas idénticas', () => {
     assert.ok(steps.some((step) => step.title === 'Bucle de tool detectado'));
   }, 30_000);
 
+  test('repetir `fs.list` avisa y falla la tool pero no corta la sesión', async () => {
+    const list = { tool: 'fs.list', args: { path: '.' } };
+    const provider: FakeProvider = await startScriptedProvider([
+      list,
+      list,
+      list,
+      list,
+      list,
+      { text: 'Listo.' },
+    ]);
+    const created = await createApprovalSession(srv, provider, { run: false, maxSteps: 24 });
+    resources.push(async () => {
+      await provider.close();
+      cleanupDir(created.cwd);
+    });
+
+    const started = await srv.request(
+      'POST',
+      `/api/agent/sessions/${created.id}/message`,
+      { text: 'empieza' }
+    );
+    assert.equal(started.status, 202, started.raw);
+
+    const state = await waitForState(srv, created.id, ['completed', 'failed', 'error']);
+    // `fs.list` queda fuera del corte desde G1-D3-05: en esa corrida de T8 el
+    // corte llegaba antes de la cuarta denegación, que era lo que la tarea mide.
+    assert.equal(state.status, 'completed', String(state.error));
+    assert.equal(state.loopCut, undefined, 'listar repetido no corta la sesión');
+    const lists = (state.steps as any[]).filter(
+      (step) => step.type === 'tool_result' && step.toolId === 'fs.list'
+    );
+    assert.equal(lists.length, 5, 'las cinco llamadas quedan registradas');
+    assert.equal(lists[0].output?.skipped, undefined, 'la primera se ejecuta');
+    assert.match(String(lists[1].content), /Ya pediste el mismo input a fs\.list/);
+    assert.match(String(lists[2].content), /bucle de lectura/);
+    // Aviso en la 2.ª y fallo explícito desde la 3.ª, sin `skipped: 'loop'`
+    // (eso sólo lo escribe el corte) y sin corte de sesión.
+    for (const step of lists.slice(2)) {
+      assert.match(String(step.content), /bucle de lectura/, 'la tool falla, no la sesión');
+      assert.equal(step.output?.skipped, undefined);
+    }
+    assert.equal(String(state.error ?? ''), '');
+  }, 30_000);
+
   test('la ruta relativa y la absoluta del mismo archivo son una sola lectura', async () => {
     const provider: FakeProvider = await startScriptedProvider([
       { tool: 'fs.read', args: { path: 'faro.txt' } },

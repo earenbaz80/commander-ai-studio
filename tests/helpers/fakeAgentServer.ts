@@ -30,6 +30,7 @@ export type FakeScenario =
   | 'tool-edit-same-three'
   | 'tool-edit-same-six'
   | 'read-loop'
+  | 'list-loop'
   | 'read-same-file-paths'
   | 'read-after-edit'
   | 'rerun-same-command'
@@ -149,6 +150,7 @@ const SCENARIOS: FakeScenario[] = [
   'tool-edit-same-three',
   'tool-edit-same-six',
   'read-loop',
+  'list-loop',
   'read-same-file-paths',
   'read-after-edit',
   'rerun-same-command',
@@ -305,6 +307,28 @@ function turnFor(scenario: FakeScenario, turn: number): ModelTurn {
       return turn <= READ_LOOP_CALLS.length
         ? { text: `Leo (${turn}).`, functionCalls: [READ_LOOP_CALLS[turn - 1]] }
         : { text: FINAL_TEXT, functionCalls: [] };
+    case 'list-loop':
+      // Listar el mismo directorio cinco veces: avisa y falla la tool, pero no
+      // corta la sesión (`fs.list` está fuera del corte desde G1-D3-05: el
+      // corte llegaba antes de la denegación que T8 mide).
+      return turn <= 5
+        ? {
+            text: `Listo el directorio (${turn}).`,
+            functionCalls: [{ name: 'fs_list', args: { path: '.' } }],
+          }
+        : turn === 6
+          ? {
+              text: 'Edito.',
+              functionCalls: [
+                { name: 'fs_edit', args: { path: 'slug.mjs', oldString: 'a', newString: 'b' } },
+              ],
+            }
+          : turn === 7
+            ? {
+                text: 'Verifico.',
+                functionCalls: [{ name: 'shell_run', args: { command: 'node --test slug.test.mjs' } }],
+              }
+            : { text: FINAL_TEXT, functionCalls: [] };
     case 'read-same-file-paths':
       // El mismo archivo pedido una vez con ruta relativa y otra absoluta: con
       // la clave resuelta contra el workspace es una sola lectura, así que la

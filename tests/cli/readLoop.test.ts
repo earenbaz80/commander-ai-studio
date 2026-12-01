@@ -63,6 +63,38 @@ describe('bucle de lecturas en el CLI (G1-T2-READ-LOOP)', () => {
     }
   });
 
+  test('repetir `fs.list` avisa y falla la tool pero no corta la corrida', async (t) => {
+    const fake = await startFakeAgentServer();
+    t.after(() => fake.close());
+    const events: CliEventV2[] = [];
+
+    const result = await runAgent({
+      serverUrl: fake.baseUrl,
+      task: 'SCENARIO:list-loop Implementa maxLength en slug.mjs.',
+      cwd: '/workspace/demo',
+      model: 'gemini-2.5-flash',
+      maxSteps: 24,
+      stream: false,
+      sessionId: 'sess_list_loop',
+      requestApproval: async () => 'allow',
+      onEvent: (event) => events.push(event),
+    });
+
+    // Cinco listados del mismo directorio: sólo el primero se ejecuta, el resto
+    // se contesta desde el contexto. A diferencia de `fs.read` (escenario
+    // `read-loop`), ninguno corta: en `G1-D3-05` el corte llegaba antes de la
+    // denegación que T8 mide.
+    assert.equal(runToolRequests(fake, 'fs.list').length, 1, 'sólo se ejecuta el primer listado');
+    assert.equal(
+      events.some((event) => event.type === 'error' && /Bucle de lectura/.test(event.text)),
+      false,
+      'la sesión no se corta'
+    );
+    assert.equal(result.answer, 'Listo: el faro funciona.', 'la corrida sigue hasta editar y verificar');
+    assert.equal(runToolRequests(fake, 'fs.edit').length, 1);
+    assert.equal(runToolRequests(fake, 'shell.run').length, 1);
+  });
+
   test('un subagente que pudo editar vacía la ventana de lecturas', async (t) => {
     const fake = await startFakeAgentServer();
     t.after(() => fake.close());
