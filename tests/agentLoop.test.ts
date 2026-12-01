@@ -42,7 +42,10 @@ function createFakeLLM() {
   return { client, invoked };
 }
 
-function createMockOrchestrator(cwd = '.') {
+function createMockOrchestrator(
+  cwd = '.',
+  overrides: { runTool?: (tool: string, input: unknown) => Promise<{ ok: boolean; data?: unknown; error?: string }> } = {}
+) {
   const steps: AgentStep[] = [];
   let state: AgentState = {
     task: null,
@@ -59,6 +62,9 @@ function createMockOrchestrator(cwd = '.') {
     onStateChange: (s) => { state = s; },
     approve: async ({}) => ({ approved: true }),
   });
+  // Sin servidor, las tools fallan: los tests que necesitan un `ok` sustituyen
+  // el límite de la tool, no el estado del bucle.
+  if (overrides.runTool) (orchestrator as any).runTool = overrides.runTool;
 
   return { orchestrator, steps, getState: () => state };
 }
@@ -407,24 +413,36 @@ test('RepeatGuard recuerda los archivos que la sesion escribio', () => {
 });
 
 test('AgentLoop avisa con el archivo escrito cuando el modelo lo relee', async () => {
-  const { orchestrator, steps } = createMockOrchestrator();
+  const edits: string[] = [];
+  const { orchestrator, steps } = createMockOrchestrator('.', {
+    runTool: async (tool, input) => {
+      if (tool === 'fs.edit') {
+        edits.push(String((input as { path?: string })?.path));
+        return { ok: true, data: { ok: true } };
+      }
+      return { ok: false, error: 'sin server' };
+    },
+  });
   let turns = 0;
-  let loop: AgentLoop;
   const client: AgentLLMClient = {
     callJson: async () => ({ finish: true, answer: 'no debería usarse' }),
     callTools: async () => {
       turns += 1;
-      if (turns > 3) return { thought: 'listo', calls: [] };
-      // La edición ya se aplicó en esta sesión: sin servidor el mock no la
-      // ejecuta, así que se registra como lo haría `noteWrites` tras un `ok`.
-      if (turns === 1) (loop as any).repeats.noteWrite('fs.edit', { path: 'src/a.ts' }, '.');
+      if (turns === 1) {
+        return {
+          thought: 'edito el archivo',
+          calls: [{ name: 'fs_edit', args: { path: 'src/a.ts', oldString: 'x', newString: 'y' } }],
+        };
+      }
+      if (turns > 4) return { thought: 'listo', calls: [] };
       return { thought: 'releo lo que acabo de editar', calls: [{ name: 'fs_read', args: { path: 'src/a.ts' } }] };
     },
   };
-  loop = new AgentLoop(orchestrator, 'gemini-2.0-flash', client);
+  const loop = new AgentLoop(orchestrator, 'gemini-2.0-flash', client);
 
   await loop.start({ id: 'rep-2', goal: 'Test goal', cwd: '.', maxSteps: 20 });
   try {
+    assert.deepEqual(edits, ['src/a.ts'], 'la edición se ejecutó de verdad en el paso 1');
     const warned = await waitFor(() => steps.some((step) => step.title === 'Lectura repetida'));
     assert.ok(warned, 'el bucle debe bloquear la relectura del archivo editado');
     const step = steps.find((s) => s.title === 'Lectura repetida');
