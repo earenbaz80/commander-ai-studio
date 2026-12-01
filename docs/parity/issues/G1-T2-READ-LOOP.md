@@ -2,7 +2,7 @@
 >
 > Issue de paridad de G1, sin número en GitHub: no forma parte del backlog F1. No cambia el criterio de T2 ni los enunciados del dogfooding.
 
-**Estado:** Abierto — **re-medido el 2026-11-30 sobre `89880d8`: 0/3** ([recibo `G1-T2-01`](../receipts/G1-T2-01-2026-11-30.md)), sin corte de guarda y sin tope de pasos; el fallo que queda es un cierre sin editar. Antes de la re-medición: clave por ruta resuelta y avisos fuera del presupuesto (2026-11-30, § «Dos cambios»); causa medida sobre el estado archivado; **guarda de lecturas aplicada en los dos bucles** (CLI y servidor), con tests en `tests/cli/readLoop.test.ts` y `tests/agent/readLoop.test.ts`; **tope de `MAX_TEST_POLICY_REMINDERS` aplicado en el CLI** (al tercer aviso seguido sin editar el test ni ejecutarlo, la corrida cierra `failed` con el motivo, `tests/cli/toolPolicy.test.ts`); y **callejón de `fs.propose` cerrado en el CLI**: la política ya no la ofrece para cambiar archivos y el resultado se marca como «Propuesta no aplicada», con `runTool` propagando el `ok:false` del payload al paso (`tests/cli/toolResults.test.ts`). El criterio de T2 no cambia (sigue 0/2).
+**Estado:** Abierto — **re-medido el 2026-11-30 sobre `89880d8`: 0/3** ([recibo `G1-T2-01`](../receipts/G1-T2-01-2026-11-30.md)), sin corte de guarda y sin tope de pasos; el fallo que queda es un cierre sin editar. Antes de la re-medición: clave por ruta resuelta y avisos fuera del presupuesto (2026-11-30, § «Dos cambios»); causa medida sobre el estado archivado; **guarda de lecturas aplicada en los dos bucles** (CLI y servidor), con tests en `tests/cli/readLoop.test.ts` y `tests/agent/readLoop.test.ts`; **tope de `MAX_TEST_POLICY_REMINDERS` aplicado en el CLI** (al tercer aviso seguido sin editar el test ni ejecutarlo, la corrida cierra `failed` con el motivo, `tests/cli/toolPolicy.test.ts`); y **callejón de `fs.propose` cerrado en el CLI**: la política ya no la ofrece para cambiar archivos y el resultado se marca como «Propuesta no aplicada», con `runTool` propagando el `ok:false` del payload al paso (`tests/cli/toolResults.test.ts`). El criterio de T2 no cambia (sigue 0/2). **`audit:loop-guard --strict` sale 0** desde el 2026-12-01 con una lista de cortes tardíos aceptados (`G1-D2-04` como único miembro, con su razón); cualquier otro corte sobre una corrida `passed` sigue fallando.
 
 **Por qué.** T2 es la única tarea que sigue **0/2 en F0 y 0/2 en G1**, y las dos corridas de D1 no fallan por el criterio sino por gastar los 24 pasos sin progresar: `G1-D1-04` no aplicó ni una escritura y `G1-D1-05` implementó `maxLength` pero nunca editó el test. Las dos, por el mismo patrón: llamadas idénticas repetidas que no cambian el workspace. El corte por mutaciones no las ve, y la ficha que se escribió entonces atribuía el bucle a una tool equivocada.
 
@@ -92,7 +92,7 @@ Las tres dejan `slug.mjs` y `slug.test.mjs` intactos: `maxLength` no existe en e
 
 **Consecuencia para el issue:** sigue abierto porque el criterio no se cumple, y su trabajo restante ya no es la guarda de lecturas sino el cierre sin editar. Abrirlo como ficha aparte es una decisión de producto: este issue no la toma.
 
-### `audit:loop-guard --strict` sigue en 1 (2026-11-30): el corte cae antes de la acción decisiva
+### El corte de `G1-D2-04` en `audit:loop-guard --strict` (medido el 2026-11-30)
 
 Con el código de `89880d8` el audit recorre 24 de las 28 corridas y da **97/161 lecturas ahorradas (60 %)** y **99/212 llamadas (47 %)**. `--strict` sigue saliendo **1** porque dos corridas archivadas `passed` habrían sido cortadas:
 
@@ -115,11 +115,59 @@ Opciones medidas contra ese corpus, sin implementar ninguna todavía:
 
 **Implementado (2026-11-30): opción 2.** `fs.list` queda en `NO_CUT_READ_TOOLS` (`src/agent/identicalCalls.ts`): la segunda llamada avisa, la tercera y siguientes fallan la tool, y la sesión **no** se corta. `fs.read`, `fs.propose.edit` y `fs.propose.write` siguen cortando en la cuarta. Tests: escenario `list-loop` en `tests/helpers/fakeAgentServer.ts` con su caso en `tests/cli/readLoop.test.ts` (cinco listados, una sola ejecución, la corrida sigue hasta editar y verificar) y caso nuevo en `tests/agent/readLoop.test.ts` (cinco listados: aviso en la segunda, fallo explícito desde la tercera, `status: completed` y sin `loopCut`).
 
-Efecto medido con el audit del mismo día: los cortes de `G1-D1-04` (#9) y `G1-D1-05` (#12) siguen ahí, `G1-D3-05` ya no se corta y el ahorro queda en **97/161 lecturas (60 %)** y **98/212 llamadas (46 %)**. `--strict` sigue saliendo **1**: la única corrida `passed` con corte es `G1-D2-04`.
+Efecto medido con el audit del mismo día: los cortes de `G1-D1-04` (#9) y `G1-D1-05` (#12) siguen ahí, `G1-D3-05` ya no se corta y el ahorro queda en **97/161 lecturas (60 %)** y **98/212 llamadas (46 %)**. `--strict` sale **0** desde el 2026-12-01: el único corte sobre una corrida `passed` es `G1-D2-04` y está aceptado.
 
-El criterio de `--strict` no cambia: **cualquier corte sobre una corrida `passed` falla**. Se probó a distinguir el corte tardío (posterior al último cambio aplicado, que no anula trabajo) y se revirtió el 2026-12-01: el audit vuelve a tratar `G1-D2-04` como rojo, sin excepción.
+El criterio de `--strict` no cambia: **cualquier corte sobre una corrida `passed` falla salvo que esté en `ACCEPTED_LATE_CUTS`**. La lista es explícita (corrida, llamada y tool, con su razón) y hoy tiene un solo miembro: `G1-D2-04` en la #9 `fs.read`, porque su `fs.edit` fue la #5. Se compara por posición exacta, así que si la guardia mueve o quita ese corte la excepción deja de aplicar y `--strict` vuelve a fallar; una entrada sin corte que la respalde se imprime como «excepción sin efecto». Verificado con dos corpus sintéticos: el estado de `G1-D2-04` archivado como otra corrida `passed` (mismo corte en la #9) y el corte movido a la #13 intercalando un `shell.run`; los dos salen 1.
 
-**Conclusión de esta ficha:** con `fs.list` fuera del corte, el único rojo de `--strict` es `G1-D2-04`, y no es una pausa: tras el `fs.edit` de la #5 leyó **18 veces seguidas** el mismo `discount.test.mjs` (#6–#23), verificó una vez con `shell.run` (#24) y volvió a leer (#25 y #26) hasta agotar `maxSteps`; la hoja lo dio `passed` porque el disco quedó bien. Ninguna de las tres opciones lo apaga: subir el umbral sólo desplaza el corte (la racha idéntica es de 18) y la opción 3 también cortaría ahí, porque desde la #5 no hay clave nueva, ni mutación `ok`, ni prompt de aprobación. Lo único que lo resuelve es una **excepción documentada en el corpus** —una lista de cortes tardíos aceptados donde `G1-D2-04` es el único miembro y cualquier otro corte `passed` sigue fallando— o corregir el bucle de relecturas y re-correr T4; ninguna de las dos está implementada.
+**Conclusión de esta ficha:** con `fs.list` fuera del corte, el único rojo de `--strict` es `G1-D2-04`, y no es una pausa: tras el `fs.edit` de la #5 leyó **18 veces seguidas** el mismo `discount.test.mjs` (#6–#23), verificó una vez con `shell.run` (#24) y volvió a leer (#25 y #26) hasta agotar `maxSteps`; la hoja lo dio `passed` porque el disco quedó bien. Ninguna de las tres opciones de la lista anterior lo apaga: subir el umbral sólo desplaza el corte (la racha idéntica es de 18) y la opción 3 también cortaría ahí, porque desde la #5 no hay clave nueva, ni mutación `ok`, ni prompt de aprobación. Lo que lo resuelve sin cambiar el criterio es una **excepción documentada en el corpus** —implementada el 2026-12-01 como `ACCEPTED_LATE_CUTS`, con `G1-D2-04` como único miembro— o corregir el bucle de relecturas y re-correr T4. La excepción no se hereda: cualquier otro corte sobre una corrida `passed`, o el mismo en otra posición, sigue fallando.
+
+### Decisión (2026-12-01): lista de cortes tardíos aceptados, con `G1-D2-04` como único miembro
+
+Se elige **la excepción documentada**: no dejar el rojo ni relajar el criterio.
+
+| Opción | Qué hace | Por qué no / por qué sí |
+| --- | --- | --- |
+| Dejar `--strict` en 1 | cualquier corte sobre una corrida `passed` falla | el rojo deja de ser señal: `G1-D2-04` no cambia con ninguna mejora de la guardia, así que el audit queda rojo para siempre y nadie lo mira |
+| Relajar el criterio | tolerar los cortes posteriores al último cambio aplicado | se probó el 2026-11-30 y se revirtió: esconde `G1-D2-04` y también cualquier corte tardío futuro, sin nombre ni razón |
+| **Lista de cortes tardíos aceptados** | `ACCEPTED_LATE_CUTS` en `scripts/audit-loop-guard.ts`: corrida + llamada + tool + razón; hoy sólo `G1-D2-04` en la #9 `fs.read` | deja el criterio intacto (cualquier otro corte sobre una corrida `passed` falla), la excepción tiene nombre y motivo, y se compara por posición exacta: si la guardia mueve el corte, deja de aplicar |
+
+La razón para aceptar `G1-D2-04`: no es una pausa antes de actuar sino un bucle real —tras el `fs.edit` de la #5 leyó 18 veces seguidas el mismo `discount.test.mjs`, 18 126 bytes byte-idénticos, y siguió hasta agotar `maxSteps`—, el corte no anula trabajo (el test ya estaba como lo evaluó la hoja) y la corrida archivada es anterior a la guardia, así que su `failed` por `maxSteps` no describe el código de hoy. Ningún umbral apaga ese bucle sin apagar la guardia: su racha idéntica es de 18 y los bucles de `G1-D1-04` (41 repeticiones) seguirían cortándose igual.
+
+Consecuencia: `--strict` sale **0** con el corpus actual. Un miembro nuevo exige la misma prueba (corte posterior al cambio de archivo que hizo pasar la tarea) y su razón escrita; una entrada cuyo corte ya no ocurra se imprime como «excepción sin efecto» y no falla, para que no quede deuda invisible. Verificación de que la excepción no se hereda: con el estado de `G1-D2-04` archivado como otra corrida `passed` (corte en la #9) y con su corte movido a la #13 intercalando un `shell.run`, `--strict` sale 1 en los dos casos.
+
+### Investigación: el bucle de relecturas de `G1-D2-04` (2026-12-01)
+
+El corte de `G1-D2-04` no es una pausa: es un bucle real. Tras el `fs.edit` de la #5 (que devolvió `replaced: 1, edits: 1`) la corrida hizo 26 llamadas, 24 de ellas lecturas; 19 son repeticiones de la misma clave y **18 son byte-idénticas y consecutivas** (#6–#23, 1 007 bytes cada una). En la #24 verificó una vez con `shell.run`, volvió a leer dos veces (#25 y #26) y agotó `maxSteps`; la hoja la dio `passed` porque el disco quedó bien. El estado guarda un solo `thought` (en la #23) y ningún mensaje del asistente, así que el razonamiento del bucle no es recuperable.
+
+La corrida archivada es anterior a la guardia: al reproducir el código de hoy, el corte llega en la **#9**, con aviso en la #7 y fallo de tool en la #8.
+
+**Medición sobre las 24 corridas archivadas** (212 llamadas, 161 lecturas). Una sonda replica el contador y coincide con el `LoopGuard` real en las 24 corridas con umbral 4 —los cortes son los del audit—, lo que permite barrer políticas sin re-ejecutar nada. Del corpus: 105 de las 161 lecturas son repeticiones de la misma clave (65 %), 101 de ellas byte-idénticas; los duplicados suman 43 360 de los 65 722 bytes de salida (66 %), y 18 126 bytes son sólo de `G1-D2-04`. **29/161 lecturas (18 %) son de un archivo que la propia sesión escribió**, 19 de ellas en `G1-D2-04`.
+
+| Política | Corta en | Aviso/fallo | Tras el corte | No ejecutadas | `passed` cortadas |
+| --- | --- | ---: | ---: | ---: | --- |
+| Umbral 3 | D1-04@7, D1-05@10, D2-03@5, D2-04@8 | 19 | 78 | 97/212 (46 %) | D2-04 |
+| **Umbral 4 (hoy)** | D1-04@9, D1-05@12, D2-03@6, D2-04@9 | 25 | 72 | 97/212 (46 %) | D2-04 |
+| Umbral 6 | D1-04@14, D1-05@16, D2-04@11 | 37 | 60 | 97/212 (46 %) | D2-04 |
+| Umbral 8 | D1-04@18, D1-05@18, D2-04@14 | 45 | 51 | 96/212 (45 %) | D2-04 |
+| Umbral 12 | D1-04@26, D1-05@22, D2-04@18 | 61 | 35 | 96/212 (45 %) | D2-04 |
+| Umbral 19 | D1-04@40 | 91 | 5 | 96/212 (45 %) | ninguna |
+| `fs.read` blando (como `fs.list`) | ninguno | 97 | 0 | 97/212 (46 %) | ninguna |
+| Sólo repeticiones byte-idénticas (3 y 4) | las mismas que su umbral | las mismas | las mismas | las mismas | D2-04 |
+
+Lectura de la tabla:
+
+- **Ningún umbral apaga `G1-D2-04`**: su racha idéntica es de 18, así que cualquiera ≤ 18 la corta. Con 19 la guardia deja de cortar `G1-D1-05` y `G1-D2-03` y sólo conserva `D1-04@40`.
+- **Subir el umbral no ahorra llamadas**: el total no ejecutado se queda en 96–97 de 212. Cambia el desenlace —corte temprano contra `maxSteps` con fallos de tool—, no el gasto.
+- **`fs.read` blando** deja `--strict` en 0 pero devuelve `G1-D2-04` al `maxSteps` del archivo (24 lecturas, `failed`) y pierde los cortes de D1-04/D1-05 como red.
+- **Contar sólo repeticiones con contenido idéntico** no mueve ningún corte hoy: 101 de las 105 repeticiones son byte-idénticas y las 4 que cambiaron (una en D1-05, D2-01, D1-03 y D2-04) son relecturas legítimas que esa política perdonaría. Sirve para bajar el umbral a 3 sin cortar una lectura que trajo algo nuevo (el corte llegaría 1–2 llamadas antes).
+
+**Tres propuestas**, ninguna toca los umbrales:
+
+1. **P1, prompt** (`src/agent/llm.ts`, «PROTOCOLO DE EDICIÓN»): decir que el resultado de `fs.edit`/`fs.write` ya confirma lo aplicado (`replaced`/`edits`) y que no se relea el archivo para comprobarlo; verificar con `shell.run` o `read_diagnostics`. Coste: una línea por prompt y cero cambios en los cortes del corpus; población objetivo, las 29/161 lecturas de archivos ya escritos. El efecto sólo se mide con una tanda nueva de T4. Implementada el 2026-12-01, con caso en `tests/agentPrompt.test.ts`.
+2. **P2, aviso de la guardia** (`src/agent/identicalCalls.ts`): cuando la lectura repetida apunta a un archivo que la sesión escribió, citar la edición y mandar a verificar, en vez del «usa lo que devolvió» genérico. Mismo coste: 0 cortes alterados y las mismas 29 lecturas; el aviso genérico se queda para el resto. Implementada el 2026-12-01, con `tests/agent/identicalCalls.test.ts` y un caso en `tests/agent/readLoop.test.ts`.
+3. **P3, semántica del corte** (no implementada): que un corte posterior a un `fs.edit`/`fs.write` con `ok` sobre el objetivo de la tarea cierre como «editado, sin verificar» en vez de `failed`. Coste medido: afecta a 1 de 24 corridas (D2-04) y ahorra sus 17 llamadas y 16 lecturas; riesgo: cambia el significado de `failed` y el `stopReason` en runner, UI y tests, y no sustituye la verificación real.
+
+Descartadas con la tabla delante: mover el umbral (no cambia el gasto ni apaga D2-04) y el `fs.read` blando (arreglo de papel, con la guardia apagada para los bucles de D1).
 
 ## Lo que este issue no hace
 
@@ -139,7 +187,7 @@ El criterio de `--strict` no cambia: **cualquier corte sobre una corrida `passed
 # replay de la guarda real sobre las 28 corridas archivadas: tabla, ahorro y
 # corridas `passed` que se cortarían
 npm run audit:loop-guard
-# sale 1 si alguna corrida `passed` habría sido cortada (señal de regresión)
+# sale 1 si alguna corrida `passed` se corta fuera de `ACCEPTED_LATE_CUTS`
 npm run audit:loop-guard -- --strict
 
 # recuento por corrida sobre el estado archivado
