@@ -15,9 +15,12 @@
  *   npm run audit:loop-guard
  *   npm run audit:loop-guard -- --dir .commander/g1 --strict
  *
- * `--strict` sale 1 si alguna corrida `passed` habría sido cortada (señal de
- * regresión); por defecto sale 0 y sólo lo reporta. Sin estados que auditar
- * sale 2: no es un resultado, es un corpus que falta.
+ * `--strict` sale 1 si alguna corrida `passed` habría sido cortada y ese corte
+ * no está aceptado en `ACCEPTED_LATE_CUTS`. La lista es explícita y se compara
+ * por posición exacta (corrida, llamada y tool): un corte tardío aceptado hoy
+ * deja de estarlo si la guardia lo mueve, y cualquier otro corte sobre una
+ * corrida `passed` vuelve a fallar. Por defecto sale 0 y sólo lo reporta. Sin
+ * estados que auditar sale 2: no es un resultado, es un corpus que falta.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -71,6 +74,34 @@ const RUNS: RunSpec[] = [
   { id: 'G1-D5-02', files: [], passed: true, note: 'T7 local: sin estado de agente' },
   { id: 'G1-D5-03', files: ['G1-D5-03.json'], passed: true },
   { id: 'G1-D5-04', files: ['G1-D5-04.json'], passed: true },
+];
+
+/**
+ * Cortes tardíos aceptados: corridas `passed` cuyo corte llega después del
+ * cambio de archivo que hizo pasar la tarea, así que el disco ya estaba en el
+ * estado que la hoja evaluó. Se aceptan por posición exacta (corrida, llamada y
+ * tool): si la guardia cambia y el corte se mueve o desaparece, la excepción
+ * deja de aplicar y `--strict` vuelve a fallar, para que nadie herede el perdón.
+ * Una entrada sin corte que la respalde se reporta como excepción sin efecto.
+ */
+type AcceptedLateCut = {
+  id: string;
+  /** Llamada (1-based) del corte aceptado. */
+  at: number;
+  tool: string;
+  /** Por qué no anula trabajo. */
+  reason: string;
+};
+
+const ACCEPTED_LATE_CUTS: AcceptedLateCut[] = [
+  {
+    id: 'G1-D2-04',
+    at: 9,
+    tool: 'fs.read',
+    reason:
+      'el fs.edit que arregló discount.test.mjs fue la llamada #5; el corte llega en la #9, ' +
+      'con el disco ya en el estado que la hoja dio por passed',
+  },
 ];
 
 type Step = { type?: string; toolId?: string; input?: unknown; output?: unknown };
@@ -274,6 +305,14 @@ function main(): void {
 
   const cuts = rows.filter((row) => row.cut);
   const passedCuts = cuts.filter((row) => row.spec.passed);
+  const acceptedCutFor = (row: Row) =>
+    ACCEPTED_LATE_CUTS.find(
+      (accepted) =>
+        accepted.id === row.spec.id && accepted.at === row.cut!.at && accepted.tool === row.cut!.tool
+    );
+  const acceptedCuts = passedCuts.filter((row) => acceptedCutFor(row));
+  // Cualquier corte sobre una corrida `passed` que no esté aceptado es rojo.
+  const blockingCuts = passedCuts.filter((row) => !acceptedCutFor(row));
   const skipped = rows.reduce((sum, row) => sum + row.skipped, 0);
   const skippedReads = rows.reduce((sum, row) => sum + row.skippedReads, 0);
   const afterCalls = rows.reduce((sum, row) => sum + row.afterCalls, 0);
@@ -340,8 +379,26 @@ function main(): void {
   if (passedCuts.length === 0) {
     console.log('  ninguna.');
   } else {
-    for (const row of passedCuts) console.log(`  ${row.spec.id} (corte en la llamada #${row.cut!.at})`);
-    console.log('  Revisa si el corte llega antes de la acción que hizo pasar la tarea.');
+    for (const row of blockingCuts) {
+      console.log(`  ${row.spec.id} (corte en la llamada #${row.cut!.at}): no aceptado.`);
+    }
+    for (const row of acceptedCuts) {
+      const accepted = acceptedCutFor(row)!;
+      console.log(
+        `  ${row.spec.id} (corte en la llamada #${row.cut!.at} ${row.cut!.tool}): aceptado · ${accepted.reason}`
+      );
+    }
+    if (blockingCuts.length > 0) {
+      console.log('  Revisa si el corte llega antes de la acción que hizo pasar la tarea.');
+    }
+    for (const accepted of ACCEPTED_LATE_CUTS) {
+      const row = rows.find((candidate) => candidate.spec.id === accepted.id);
+      if (row?.cut && row.cut.at === accepted.at && row.cut.tool === accepted.tool) continue;
+      const now = row?.cut ? `ahora corta en la #${row.cut.at} ${row.cut.tool}` : 'ya no se corta';
+      console.log(
+        `  excepción sin efecto en ${accepted.id} (#${accepted.at} ${accepted.tool}): ${now}.`
+      );
+    }
   }
 
   if (missing.length > 0) {
@@ -350,7 +407,7 @@ function main(): void {
     for (const spec of missing) console.log(`  ${spec.id}: ${spec.note ?? 'archivo no encontrado'}`);
   }
 
-  if (options.strict && passedCuts.length > 0) process.exit(1);
+  if (options.strict && blockingCuts.length > 0) process.exit(1);
 }
 
 try {
