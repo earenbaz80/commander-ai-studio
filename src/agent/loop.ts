@@ -11,7 +11,7 @@ import * as serverPersistence from './persistence';
 import { TOOL_REGISTRY } from './registry';
 import { loadMCPServers, mcpListTools, listRegistryServers, listRegistryServerTools } from './mcp';
 import { RESULT_TURN_CHARS, TURN_CHARS, TURNS_BUDGET_CHARS, clipMiddle, compactTurns, serializeResults, createReadIndex, recordRead, ReadIndex } from './contextBudget';
-import { resolveToolPath } from './identicalCalls';
+import { inputPath, resolveToolPath } from './identicalCalls';
 
 /**
  * Tools que este bucle acepta ejecutar.
@@ -69,10 +69,15 @@ export const BLOCK_AFTER_REPEATS = 3;
  * una y otra vez: gasta pasos y no avanza. El bucle se lo dice en vez de dejarlo
  * girar —y, a partir de la tercera, tampoco la ejecuta—. Una escritura limpia la
  * cuenta: después de editar, volver a leer el mismo sitio es legítimo.
+ * También recuerda qué archivos escribió la sesión: releer uno de ellos no
+ * comprueba nada, porque el resultado de la edición ya confirmó lo aplicado, y
+ * el aviso manda a la verificación que sí importa.
  */
 
 export class RepeatGuard {
   private counts = new Map<string, number>();
+  /** Rutas que esta sesión escribió con `fs.write`/`fs.edit` (resueltas). */
+  private written = new Set<string>();
 
   /**
    * `true` cuando esta llamada idéntica ya se ejecutó `BLOCK_AFTER_REPEATS`
@@ -101,8 +106,31 @@ export class RepeatGuard {
     return repeated;
   }
 
+  /**
+   * La tool terminó bien: si escribió un archivo, queda recordado para que una
+   * relectura suya no se confunda con una lectura nueva.
+   */
+  noteWrite(tool: string, input: unknown, root?: string): void {
+    if (tool !== 'fs.write' && tool !== 'fs.edit') return;
+    const rawPath = inputPath(input);
+    if (rawPath) this.written.add(resolveToolPath(rawPath, root));
+  }
+
+  /** Ruta original de la lectura si apunta a un archivo que la sesión escribió. */
+  ownWritePath(call: { tool: string; input: unknown }, root?: string): string | undefined {
+    const rawPath = inputPath(call.input);
+    return rawPath && this.written.has(resolveToolPath(rawPath, root)) ? rawPath : undefined;
+  }
+
+  /** Vacía la ventana de repeticiones; las rutas escritas siguen valiendo en la corrida. */
   reset(): void {
     this.counts.clear();
+  }
+
+  /** Corrida nueva: además de los contadores, olvida qué archivos escribió. */
+  clear(): void {
+    this.reset();
+    this.written.clear();
   }
 }
 
@@ -231,7 +259,7 @@ export class AgentLoop {
     this.task = task;
     this.running = true;
     this.turns = [];
-    this.repeats.reset();
+    this.repeats.clear();
     // El contador vive en el loop, que se reutiliza entre corridas del mismo
     // modelo: sin reiniciarlo, una corrida nueva hereda los fallos de la anterior.
     this.noProgressSteps = 0;
@@ -285,7 +313,7 @@ export class AgentLoop {
     this.task = { ...task, maxSteps: (task.maxSteps ?? 40) + used };
     this.running = true;
     this.turns = [];
-    this.repeats.reset();
+    this.repeats.clear();
     this.noProgressSteps = 0;
     this.verifyGate = new VerifyGate();
     const { rules, mcpParts } = await this.prepare();
@@ -497,6 +525,14 @@ export class AgentLoop {
     }
   }
 
+  /** Recuerda las escrituras que terminaron bien: releerlas no confirma el cambio. */
+  private noteWrites(calls: Array<{ tool: string; input: unknown }>, results: Array<{ ok: boolean }>) {
+    for (let i = 0; i < calls.length; i++) {
+      if (!results[i]?.ok) continue;
+      this.repeats.noteWrite(calls[i].tool, calls[i].input, this.task?.cwd);
+    }
+  }
+
   /** Turno con el lote de resultados, ya recortado al presupuesto del turno. */
   private pushResults(results: Array<{ tool: string; ok: boolean; data?: unknown; error?: unknown }>) {
     const prefix = 'Resultados:\n';
@@ -512,12 +548,27 @@ export class AgentLoop {
     const blocked = calls.filter((call) => this.repeats.exhausted(call, this.task?.cwd));
     if (blocked.length === 0) return calls;
     const tools = blocked.map((call) => call.tool).join(', ');
-    this.addThoughtCapped('Lectura repetida', `No se reejecutó ${tools}: el resultado ya está en contexto`);
+    const writtenPaths = [
+      ...new Set(
+        blocked
+          .map((call) => this.repeats.ownWritePath(call, this.task?.cwd))
+          .filter((value): value is string => Boolean(value))
+      ),
+    ];
+    this.addThoughtCapped(
+      'Lectura repetida',
+      `No se reejecutó ${tools}: el resultado ya está en contexto` +
+        (writtenPaths.length > 0 ? `; sin cambios en ${writtenPaths.join(', ')}, que escribiste en esta sesión` : '')
+    );
     this.pushTurn(
       'user',
       `BLOQUEADO: ya leíste exactamente eso (${tools}) y el resultado sigue en el historial. ` +
-        'Releerlo no añade nada: si te falta un dato, lee OTRO rango u otro fichero; ' +
-        'si ya lo sabes, haz la edición con fs.edit o termina con una respuesta.'
+        (writtenPaths.length > 0
+          ? `Sin cambios en ${writtenPaths.join(', ')}: lo escribiste en esta sesión y el resultado de la edición ya confirmó lo aplicado. ` +
+            'No lo releas para comprobarlo: verifica con shell.run o read_diagnostics; ' +
+            'si el cambio no quedó como esperabas, lee sólo el rango que falte.'
+          : 'Releerlo no añade nada: si te falta un dato, lee OTRO rango u otro fichero; ' +
+            'si ya lo sabes, haz la edición con fs.edit o termina con una respuesta.')
     );
     return calls.filter((call) => !this.repeats.exhausted(call, this.task?.cwd));
   }
@@ -749,6 +800,7 @@ export class AgentLoop {
     const repeated = this.repeats.track(executable, this.task?.cwd);
     const results = await this.runParallel(this.dropExhausted(executable));
     this.recordReads(executable, results);
+    this.noteWrites(executable, results);
     this.noteVerification(executable, results);
     const fails = results.filter((r) => !r.ok);
     if (results.length > 0) this.pushResults(results);
@@ -831,6 +883,7 @@ export class AgentLoop {
       const repeated = this.repeats.track(executable, this.task?.cwd);
       const results = await this.runParallel(this.dropExhausted(executable));
       this.recordReads(executable, results);
+      this.noteWrites(executable, results);
       this.noteVerification(executable, results);
       if (results.length > 0) this.pushResults(results);
       this.trackProgress(results);

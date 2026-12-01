@@ -81,7 +81,7 @@ export const WORKSPACE_WRITE_TOOLS = new Set([
 ]);
 
 /** Ruta declarada por una tool de archivos, si la hay. */
-function inputPath(input: unknown): string | undefined {
+export function inputPath(input: unknown): string | undefined {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return undefined;
   const value = (input as Record<string, unknown>).path;
   return typeof value === 'string' && value.length > 0 ? value : undefined;
