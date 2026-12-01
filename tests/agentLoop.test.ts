@@ -477,6 +477,154 @@ test('AgentLoop registra un aviso cuando el modelo repite la misma llamada', asy
   }
 });
 
+test('el tope de pasos deja su paso y su turno con el motivo', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-cap-'));
+  const { orchestrator, steps } = createMockOrchestrator(dir);
+  let turns = 0;
+  const client: AgentLLMClient = {
+    callJson: async () => ({ finish: true, answer: 'no debería usarse' }),
+    callTools: async () => {
+      turns += 1;
+      return { thought: 'leo', calls: [{ name: 'fs_read', args: { path: `f${turns}.txt` } }] };
+    },
+  };
+  const loop = new AgentLoop(orchestrator, 'gemini-2.0-flash', client);
+
+  await loop.start({ id: 'cap-1', goal: 'g', cwd: dir, maxSteps: 4, persistThread: false });
+  try {
+    const reached = await waitFor(() => steps.some((s) => s.title === 'Límite de pasos'));
+    assert.ok(reached, 'el tope debe dejar un paso, no terminar en el último pensamiento');
+    const step = steps.find((s) => s.title === 'Límite de pasos');
+    assert.match(String(step?.content), /límite de 4 pasos/);
+    assert.equal(loop.getCloseReason(), 'cap');
+    const cut = (loop as any).turns.find((turn: any) => String(turn.text).startsWith('CORTE:'));
+    assert.match(String(cut?.text), /límite de 4 pasos/);
+  } finally {
+    loop.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('el presupuesto de tools agotado deja su paso y su turno', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-budget-'));
+  const { orchestrator, steps } = createMockOrchestrator(dir);
+  let turns = 0;
+  const client: AgentLLMClient = {
+    callJson: async () => ({ finish: true, answer: 'no debería usarse' }),
+    callTools: async () => {
+      turns += 1;
+      return { thought: 'leo', calls: [{ name: 'fs_read', args: { path: `f${turns}.txt` } }] };
+    },
+  };
+  const loop = new AgentLoop(orchestrator, 'gemini-2.0-flash', client);
+
+  await loop.start({ id: 'budget-1', goal: 'g', cwd: dir, maxSteps: 6, persistThread: false });
+  try {
+    const reached = await waitFor(() => steps.some((s) => s.title === 'Presupuesto agotado'));
+    assert.ok(reached, 'el presupuesto agotado debe dejar su paso');
+    const step = steps.find((s) => s.title === 'Presupuesto agotado');
+    assert.match(String(step?.content), /fs\.read/);
+    assert.equal(loop.getCloseReason(), 'budget');
+    const cut = (loop as any).turns.find((turn: any) => String(turn.text).startsWith('CORTE:'));
+    assert.match(String(cut?.text), /presupuesto de pasos/);
+  } finally {
+    loop.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('un fallo del turno deja su paso y su turno una sola vez', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-fail-'));
+  const { orchestrator, steps } = createMockOrchestrator(dir);
+  let turns = 0;
+  const client: AgentLLMClient = {
+    callJson: async () => {
+      throw new Error('boom del proveedor');
+    },
+    callTools: async () => {
+      turns += 1;
+      if (turns === 1) {
+        return { thought: 'leo', calls: [{ name: 'fs_read', args: { path: 'a.txt' } }] };
+      }
+      throw new Error('boom del proveedor');
+    },
+  };
+  const loop = new AgentLoop(orchestrator, 'gemini-2.0-flash', client);
+
+  await loop.start({ id: 'fail-1', goal: 'g', cwd: dir, maxSteps: 10, persistThread: false });
+  try {
+    const ok = await waitFor(() => steps.some((s) => s.title === 'Fallo del turno'));
+    assert.ok(ok, 'el fallo del turno debe dejar su paso');
+    const fallos = steps.filter((s) => s.title === 'Fallo del turno');
+    assert.equal(fallos.length, 1, 'el cierre se registra una sola vez');
+    assert.match(String(fallos[0].content), /boom del proveedor/);
+    assert.equal(loop.getCloseReason(), 'error');
+    assert.match(String(loop.getCloseDetail()), /boom del proveedor/);
+    const cut = (loop as any).turns.find((turn: any) => String(turn.text).startsWith('CORTE:'));
+    assert.match(String(cut?.text), /turno falló/);
+  } finally {
+    loop.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('un aviso de cierre del gate no se pierde por el tope', async () => {
+  const { orchestrator, steps } = createMockOrchestrator('.', {
+    runTool: async (tool) => (tool === 'fs.edit' ? { ok: true, data: { ok: true } } : { ok: false, error: 'sin server' }),
+  });
+  let turns = 0;
+  const client: AgentLLMClient = {
+    callJson: async () => ({ finish: true, answer: 'no debería usarse' }),
+    callTools: async () => {
+      turns += 1;
+      if (turns === 1) {
+        return { thought: 'edito', calls: [{ name: 'fs_edit', args: { path: 'a1.mjs', oldString: 'x', newString: 'y' } }] };
+      }
+      return { thought: 'listo', calls: [] };
+    },
+  };
+  const loop = new AgentLoop(orchestrator, 'gemini-2.0-flash', client);
+
+  await loop.start({ id: 'gate-cap-1', goal: 'g', cwd: '.', maxSteps: 5, persistThread: false });
+  try {
+    const ok = await waitFor(() => steps.some((s) => s.title === 'Gate de verificación'));
+    assert.ok(ok, 'el rechazo del gate debe quedar registrado aunque el presupuesto esté lleno');
+    const gate = steps.find((s) => s.title === 'Gate de verificación');
+    assert.match(String(gate?.content), /verifica/i);
+    const capped = await waitFor(() => steps.some((s) => s.title === 'Límite de pasos'));
+    assert.ok(capped, 'y el tope debe cerrar con su paso');
+    assert.equal(loop.getCloseReason(), 'cap');
+  } finally {
+    loop.stop();
+  }
+});
+
+test('un cierre sin respuesta deja su paso y su turno', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-empty-'));
+  const { orchestrator, steps } = createMockOrchestrator(dir);
+  const client: AgentLLMClient = {
+    callJson: async () => ({ finish: true, answer: '' }),
+    callTools: async () => {
+      throw new Error('sin tool-calling en este turno');
+    },
+  };
+  const loop = new AgentLoop(orchestrator, 'gemini-2.0-flash', client);
+
+  await loop.start({ id: 'empty-1', goal: 'g', cwd: dir, maxSteps: 10, persistThread: false });
+  try {
+    const done = await waitFor(() => steps.some((s) => s.title === 'Finalizado'));
+    assert.ok(done, 'el cierre sin respuesta debe dejar su paso');
+    const final = steps.find((s) => s.title === 'Finalizado');
+    assert.match(String(final?.content), /sin respuesta/);
+    assert.equal(loop.getCloseReason(), 'model');
+    const turn = (loop as any).turns.find((t: any) => String(t.text) === '(sin respuesta)');
+    assert.ok(turn, 'y su turno, para que la corrida no termine en el último pensamiento');
+  } finally {
+    loop.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('los avisos de repetición no consumen maxSteps', async () => {
   const { orchestrator, steps, getState } = createMockOrchestrator(process.cwd());
   let turns = 0;

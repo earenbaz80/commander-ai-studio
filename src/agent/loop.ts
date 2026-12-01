@@ -148,6 +148,21 @@ export const defaultAgentLLMClient: AgentLLMClient = {
   callTools: callAgentLLMTools,
 };
 
+/**
+ * Motivo del cierre de una corrida. Sólo `model` es un cierre normal (el
+ * modelo dijo que terminó): `cap`, `budget`, `no-progress` y `gate` son cortes
+ * del propio bucle y `error`/`stopped` son fallos y paradas externas. Sin esto
+ * el harness etiquetaba como `completed` cualquier corte que no fuera timeout.
+ */
+export type AgentCloseReason =
+  | 'model'
+  | 'cap'
+  | 'budget'
+  | 'no-progress'
+  | 'gate'
+  | 'error'
+  | 'stopped';
+
 export class AgentLoop {
   private orchestrator: AgentOrchestrator;
   private task: AgentTask | null = null;
@@ -174,6 +189,36 @@ export class AgentLoop {
   private lifecycleTail: Promise<void> = Promise.resolve();
   private lifecycleClosing: PluginCloseOutcome | null = null;
   private modelTurns = 0;
+  /** Motivo real del último cierre; se lee después de que la corrida para. */
+  private closeReason: AgentCloseReason | null = null;
+  private closeDetail: string | null = null;
+  private closeAnswer = '';
+
+  /** `null` mientras la corrida siga en marcha. */
+  getCloseReason(): AgentCloseReason | null {
+    return this.closeReason;
+  }
+
+  /** Detalle legible del cierre: el mismo texto de su paso. */
+  getCloseDetail(): string | null {
+    return this.closeDetail;
+  }
+
+  /** Respuesta final del modelo; vacía si el cierre no fue suyo. */
+  getAnswer(): string {
+    return this.closeAnswer;
+  }
+
+  /**
+   * El primer motivo manda: `stop()` cae en todos los cierres y no debe pisar
+   * el tope o el fallo con un genérico `stopped`.
+   */
+  private markClose(reason: AgentCloseReason, detail?: string, answer?: string) {
+    if (this.closeReason) return;
+    this.closeReason = reason;
+    this.closeDetail = detail ?? null;
+    if (answer !== undefined) this.closeAnswer = answer;
+  }
 
   constructor(
     orchestrator: AgentOrchestrator,
@@ -266,6 +311,9 @@ export class AgentLoop {
     this.verifyGate = new VerifyGate();
     this.modelTurns = 0;
     this.lifecycleClosing = null;
+    this.closeReason = null;
+    this.closeDetail = null;
+    this.closeAnswer = '';
     await this.beginLifecycle(task);
     try {
       // Sin hilo propio cuando la corrida ya pertenece a una conversación (la
@@ -319,6 +367,9 @@ export class AgentLoop {
     const { rules, mcpParts } = await this.prepare();
     this.modelTurns = 0;
     this.lifecycleClosing = null;
+    this.closeReason = null;
+    this.closeDetail = null;
+    this.closeAnswer = '';
     // Si el usuario detuvo la corrida durante el pre-vuelo, no hay nada que
     // reanudar y tampoco se emite `sessionStart`.
     if (!this.running) return;
@@ -345,6 +396,7 @@ export class AgentLoop {
   }
 
   stop() {
+    this.markClose('stopped');
     this.running = false;
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
     this.orchestrator.stop();
@@ -400,7 +452,14 @@ export class AgentLoop {
   }
 
   private failLifecycle(error: unknown): void {
-    this.lifecycleClosing = { kind: 'error', error: String((error as any)?.message || error) };
+    // `runStepSafely` relanza y `start` vuelve a llamar: el cierre se registra
+    // una sola vez, con su paso y su turno.
+    if (!this.running) return;
+    const text = String((error as any)?.message || error);
+    this.markClose('error', text);
+    this.lifecycleClosing = { kind: 'error', error: text };
+    this.addClosingThought('Fallo del turno', text);
+    this.pushTurn('user', `CORTE: el turno falló (${text}). La corrida se detiene.`);
     this.stop();
   }
 
@@ -501,8 +560,9 @@ export class AgentLoop {
     } else {
       this.noProgressSteps += 1;
       if (this.noProgressSteps >= 8) {
-        this.addThoughtCapped('Límite de pasos', '8 pasos seguidos sin cambios: se detiene para evitar bucle.');
+        this.addClosingThought('Límite de pasos', '8 pasos seguidos sin cambios: se detiene para evitar bucle.');
         this.pushTurn('user', 'CORTE: llevas 8 pasos sin producir ningún cambio en el workspace. Detente y reporta qué bloquea el avance, o pide instrucciones al usuario.');
+        this.markClose('no-progress', '8 pasos seguidos sin cambios: se detiene para evitar bucle.');
         this.lifecycleClosing = {
           kind: 'error',
           error: '8 pasos seguidos sin cambios: se detiene para evitar bucle.',
@@ -619,6 +679,22 @@ export class AgentLoop {
     }
   }
 
+  /**
+   * Paso de cierre que **no** se pierde por el tope.
+   *
+   * `addThoughtCapped` descarta cualquier paso cuando ya no queda presupuesto,
+   * y justo entonces es cuando importa el motivo: el tope, el presupuesto de
+   * tools, el rechazo del gate o el fallo del turno. Sin este paso, la corrida
+   * termina en el último pensamiento del modelo y parece que nadie cortó.
+   */
+  private addClosingThought(title: string, content: string) {
+    try {
+      this.orchestrator.addThought(title, content);
+    } catch {
+      /* el cierre ya quedó registrado en el lifecycle */
+    }
+  }
+
   /** Alimenta el gate con lo que hizo esta tanda: ediciones y verificaciones. */
   private noteVerification(
     calls: Array<{ tool: string; input: unknown }>,
@@ -646,8 +722,9 @@ export class AgentLoop {
     const decision = refusalForClosing(this.verifyGate);
     if (decision.allow) return false;
     const text = String(decision.text ?? '');
-    this.addThoughtCapped('Gate de verificación', text);
+    this.addClosingThought('Gate de verificación', text);
     if (decision.fatal) {
+      this.markClose('gate', text);
       this.lifecycleClosing = { kind: 'error', error: text };
       this.stop();
       return true;
@@ -662,10 +739,11 @@ export class AgentLoop {
     // siguiente: el gate de verificación puede devolver el control al modelo.
     this.lifecycleClosing = null;
     if (this.budgetedStepCount() >= this.task.maxSteps) {
-      this.lifecycleClosing = {
-        kind: 'error',
-        error: `Se alcanzó el límite de ${this.task.maxSteps} pasos sin respuesta final.`,
-      };
+      const text = `Se alcanzó el límite de ${this.task.maxSteps} pasos sin respuesta final.`;
+      this.addClosingThought('Límite de pasos', text);
+      this.pushTurn('user', `CORTE: ${text} Detente y reporta en qué quedó la tarea.`);
+      this.markClose('cap', text);
+      this.lifecycleClosing = { kind: 'error', error: text };
       this.stop();
       return;
     }
@@ -771,11 +849,10 @@ export class AgentLoop {
       // Sin calls = respuesta final, salvo que falte verificar la última edición.
       this.pushTurn('model', native.thought || '(sin salida)');
       if (this.blockClosingForVerification()) return;
-      this.lifecycleClosing = {
-        kind: 'done',
-        answer: native.thought || 'Objetivo completado.',
-      };
-      this.addThoughtCapped('Finalizado', native.thought || 'Objetivo completado.');
+      const answer = native.thought || 'Objetivo completado.';
+      this.markClose('model', undefined, answer);
+      this.lifecycleClosing = { kind: 'done', answer };
+      this.addClosingThought('Finalizado', answer);
       this.stop();
       return;
     }
@@ -783,11 +860,15 @@ export class AgentLoop {
     // Presupuesto: no ejecutar tools si no caben call+result dentro de maxSteps
     const budget = this.toolBudget();
     if (budget <= 0) {
+      const text = 'Se agotó el presupuesto de pasos antes de ejecutar las tools.';
       this.pushTurn('model', native.thought || '(sin salida)');
-      this.lifecycleClosing = {
-        kind: 'error',
-        error: 'Se agotó el presupuesto de pasos antes de ejecutar las tools.',
-      };
+      this.addClosingThought(
+        'Presupuesto agotado',
+        `No quedan pasos para ejecutar ${mapped.map((m) => m.tool).join(', ')}: ${text}`
+      );
+      this.pushTurn('user', `CORTE: ${text} La tarea queda sin completar.`);
+      this.markClose('budget', text);
+      this.lifecycleClosing = { kind: 'error', error: text };
       this.stop();
       return;
     }
@@ -845,11 +926,17 @@ export class AgentLoop {
     }
 
     if (llmRes.finish) {
+      this.markClose('model', undefined, llmRes.answer || '');
       this.lifecycleClosing = { kind: 'done', answer: llmRes.answer || '' };
       if (llmRes.answer) {
         if (this.blockClosingForVerification()) return;
-        this.addThoughtCapped('Finalizado', llmRes.answer);
+        this.addClosingThought('Finalizado', llmRes.answer);
         this.pushTurn('model', llmRes.answer);
+      } else {
+        // Un cierre sin respuesta también deja su paso y su turno: si no, la
+        // corrida termina en el último pensamiento y parece que nadie cerró.
+        this.addClosingThought('Finalizado', '(sin respuesta)');
+        this.pushTurn('model', '(sin respuesta)');
       }
       this.stop();
       return;
@@ -867,10 +954,14 @@ export class AgentLoop {
     // Presupuesto: no ejecutar tools si no caben call+result dentro de maxSteps
     const budget = this.toolBudget();
     if (budget <= 0) {
-      this.lifecycleClosing = {
-        kind: 'error',
-        error: 'Se agotó el presupuesto de pasos antes de ejecutar las tools.',
-      };
+      const text = 'Se agotó el presupuesto de pasos antes de ejecutar las tools.';
+      this.addClosingThought(
+        'Presupuesto agotado',
+        `No quedan pasos para ejecutar ${calls.map((c) => c.tool).join(', ')}: ${text}`
+      );
+      this.pushTurn('user', `CORTE: ${text} La tarea queda sin completar.`);
+      this.markClose('budget', text);
+      this.lifecycleClosing = { kind: 'error', error: text };
       this.stop();
       return;
     }
@@ -894,6 +985,7 @@ export class AgentLoop {
       }
     } else {
       this.addThoughtCapped('Sin acción', 'LLM no propuso toolCalls ni finish. Forzando detención segura.');
+      this.markClose('error', 'LLM no propuso toolCalls ni finish.');
       this.lifecycleClosing = { kind: 'error', error: 'LLM no propuso toolCalls ni finish.' };
       this.stop();
       return;
