@@ -48,6 +48,16 @@ const IDENTICAL_MUTATION_TOOLS = new Set(['fs.write', 'fs.edit', 'git.commit']);
 export const IDENTICAL_READ_TOOLS = new Set(['fs.read', 'fs.list', 'fs.propose.edit', 'fs.propose.write']);
 
 /**
+ * Lecturas que avisan y fallan la tool pero **no cortan la sesión**. `fs.list`
+ * es la más barata del catálogo y su repetición precede a veces a la acción
+ * decisiva: en `G1-D3-05` (T8) el corte en la 4.ª lista llegaba antes de la 4.ª
+ * denegación, que es justo lo que la tarea mide, y habría anulado un `passed`
+ * (2026-11-30). El bucle de verdad de ese corpus era `fs.read` (42 de 45
+ * llamadas en `G1-D1-04`), que sigue cortando.
+ */
+export const NO_CUT_READ_TOOLS = new Set(['fs.list']);
+
+/**
  * Su éxito vacía la ventana de lecturas. Incluye los cambios indirectos (un
  * subagente edita, un hook reescribe, una tool MCP escribe): la lectura anterior
  * ya no refleja el workspace. Ante la duda se incluye; reiniciar la ventana sólo
@@ -146,15 +156,20 @@ interface LoopMessages {
 const MUTATION_MESSAGES: LoopMessages = { repeat: duplicateMutationMessage, cut: loopCutMessage };
 const READ_MESSAGES: LoopMessages = { repeat: repeatedReadMessage, cut: readLoopMessage };
 
-/** La 2.ª llamada avisa, la 3.ª falla y la 4.ª corta. */
+/**
+ * La 2.ª llamada avisa, la 3.ª falla y la 4.ª corta. Con `cuttable` en `false`
+ * se conserva el aviso y el fallo, y la tool se sigue rechazando sin cerrar la
+ * sesión: el modelo puede cambiar de enfoque o cerrar por su cuenta.
+ */
 function verdict(
   guard: LoopGuardCause,
   tool: string,
   attempts: number,
   max: number,
-  messages: LoopMessages
+  messages: LoopMessages,
+  cuttable = true
 ): LoopVerdict {
-  if (attempts >= max) {
+  if (cuttable && attempts >= max) {
     return { action: 'cut', message: messages.cut(tool, attempts), cut: { guard, tool, attempts } };
   }
   return {
@@ -192,7 +207,14 @@ export class LoopGuard {
     this.reads.set(key, attempts);
     return attempts === 1
       ? null
-      : verdict('reads', tool, attempts, MAX_IDENTICAL_READS, READ_MESSAGES);
+      : verdict(
+          'reads',
+          tool,
+          attempts,
+          MAX_IDENTICAL_READS,
+          READ_MESSAGES,
+          !NO_CUT_READ_TOOLS.has(tool)
+        );
   }
 
   /** La tool terminó bien: marca la escritura y vacía la ventana de lecturas. */
