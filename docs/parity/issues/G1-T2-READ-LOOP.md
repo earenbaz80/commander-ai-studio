@@ -110,6 +110,22 @@ Lo que estos cierres dicen:
 - **diag-3 es el otro desenlace: cierre por el modelo.** Terminó con su `Finalizado` y su respuesta, pero sin editar. Es el cierre sin editar que la re-medición de `89880d8` reprodujo en 3 de 3 y el trabajo que este issue no se atribuye.
 - **Ninguno se cortó por la guarda de lecturas.** Las lecturas repetidas se bloquearon con aviso (`Lectura repetida`) pero `MAX_IDENTICAL_READS = 4` no llegó a dispararse en estas tres corridas, que es lo que la re-medición confirma. La guardia no se tocó.
 
+### Corrección (2026-12-01): los cierres dejan de ser silenciosos
+
+Lo que la tanda del 2026-11-30 dejó medido, y que el código de entonces no podía contar:
+
+- **El tope efectivo son 30 pasos, no 40.** `evals/harness.ts` resuelve `LIVE_MAX_STEPS = 30` para las corridas `--live` y el `maxSteps` de replay no aplica. diag-1 y diag-2 llegaron con 32 pasos contados porque entonces los avisos de repetición **sí** consumían presupuesto (4 y 3 avisos); con la regla de hoy serían 28 y 29 efectivos y el mismo corte llegaría por otra vía.
+- **El rechazo del gate se perdía por `addThoughtCapped`.** En diag-1, tras el `fs.edit` de la #29 (aplicado), el modelo intentó cerrar sin verificar y el gate lo rechazó. El aviso se escribía con `addThoughtCapped`, que no escribe nada cuando `budgetedStepCount() >= maxSteps`: sin paso y sin turno `SISTEMA`, el motivo desaparecía y la corrida se apagaba en el tope.
+- **Dos cierres silenciosos.** diag-1 y diag-2 terminaron sin `Finalizado` y con `answer` vacío: el tope en las dos, con el presupuesto de tools como causa inmediata en la segunda. El arnés los guardaba como `completed` porque sólo distinguía timeout. diag-3 sí cerró por el modelo, también sin editar: ése es el defecto que sigue abierto.
+
+Qué cambió, sin tocar la guardia ni ningún umbral (commits [`08c6d39`](https://github.com/earenbaz80/commander-ai-studio/commit/08c6d39) del bucle y [`2ff2893`](https://github.com/earenbaz80/commander-ai-studio/commit/2ff2893) del arnés):
+
+- `addClosingThought` escribe el paso aunque el presupuesto esté lleno. Lo usan `Límite de pasos`, `Presupuesto agotado`, `Gate de verificación`, `Fallo del turno` y `Finalizado (sin respuesta)`, cada uno con su turno `CORTE: …` detrás; los avisos normales siguen pasando por `addThoughtCapped`.
+- `failLifecycle` registra el fallo **una sola vez** (guarda con `running`), con el mensaje real de la excepción en el paso y en el turno.
+- El bucle expone `closeReason`, `closeDetail` y `getAnswer()`; el arnés los traduce a `stopReason` (sólo `model` es `completed`; tope, presupuesto, gate y excepción son `error`) y guarda `answer`, `closeReason` y `closeDetail` en la fila del JSONL.
+
+**Evidencia.** Trazas de `.commander/g1/t2-diag/`: `run-1796051963384.json` (32 pasos, 12 tools, 4 avisos, sin `Finalizado`), `run-1796052029699.json` (32, 11, 3 avisos, `fs.edit` fallido por ruta relativa) y `run-1796052075610.json` (`Finalizado` en el paso 13 sin editar), con el resumen en `.commander/g1/diag-summary.txt`. Tests: `tests/agentLoop.test.ts` (tope, presupuesto, fallo de turno único, aviso del gate que sobrevive al tope, cierre sin respuesta) y `tests/evals.test.ts` (`model` → `completed` con `answer`; corte por `maxSteps` → `error` con `closeReason: "cap"`). Pruebas del commit: `typecheck` 0, `test:node` **1181/1181**, `vite build` 0.
+
 **Corrección aplicada al bucle de escritorio.** Los tres motivos ya dejan su paso y su turno: `Límite de pasos`, `Presupuesto agotado`, `Gate de verificación` y `Fallo del turno`, con un turno `CORTE: …` detrás, y un `Finalizado` con «(sin respuesta)» cuando el cierre del modelo no trae texto. El motivo también se expone (`closeReason`/`closeDetail`/`answer`) y el arnés lo usa para `stopReason` y para la fila del JSONL, así que un corte deja de etiquetarse `completed`. Casos: `tests/agentLoop.test.ts` (tope, presupuesto, fallo de turno, aviso del gate que sobrevive al tope y cierre sin respuesta) y `tests/evals.test.ts` (cierre del modelo contra corte por tope). No se tocó ningún umbral.
 
 ### El corte de `G1-D2-04` en `audit:loop-guard --strict` (medido el 2026-11-30)
