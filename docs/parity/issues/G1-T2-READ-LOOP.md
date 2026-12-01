@@ -67,9 +67,9 @@ La re-medición de T2 sobre `2b178ba` dio **1/3** y la traza de tres corridas m�
 
 | Corrida | Pasos | Tool calls | Avisos de repetición | Resultado |
 | --- | ---: | ---: | ---: | --- |
-| diag-1 | 32 (tope) | 12 | 4 | implementa `maxLength`, nunca escribe el test |
-| diag-2 | 32 (tope) | 11 | 3 | un `fs.edit` con ruta relativa a la raíz del repo: `No existe` |
-| diag-3 | 14 | 5 | 0 | cierra con «Looking at the current files…» sin editar |
+| diag-1 | 32 (28 efectivos) | 12 | 4 | aplica `maxLength` en `slug.mjs`, nunca escribe el test; cierra sin paso ni turno de cierre |
+| diag-2 | 32 (29 efectivos) | 11 | 3 | un `fs.edit` con ruta relativa a la raíz del repo: `No existe`; cierra sin `Finalizado` |
+| diag-3 | 14 (14 efectivos) | 5 | 0 | cierra con «Looking at the current files…» sin editar |
 
 El modelo pedía **el mismo archivo dos veces**, una con ruta relativa y otra absoluta; la guarda las contaba como claves distintas (y como lectura nueva), y los pasos de aviso (`Llamada repetida`, `Lectura repetida`) consumían el mismo `maxSteps` que la guarda intenta ahorrar. Dos cambios, con tests:
 
@@ -86,11 +86,31 @@ No se tocó el umbral (`MAX_IDENTICAL_READS = 4`, `BLOCK_AFTER_REPEATS = 3`), ni
 | --- | ---: | ---: | --- | --- | ---: |
 | T2-1 | 27 | 7 | no | `completed` | 1/4 |
 | T2-2 | 24 | 7 | no | `completed` | 1/4 |
-| T2-3 | 39 de 40 | 10 | no | `completed` | 1/4 |
+| T2-3 | 39 (contados) | 10 | no | `completed` | 1/4 |
 
 Las tres dejan `slug.mjs` y `slug.test.mjs` intactos: `maxLength` no existe en el archivo y el test no lo menciona. Ninguna se corta por `MAX_IDENTICAL_READS` ni agota `maxSteps`, así que **esta tanda no mide el efecto de los dos cambios**: mide que el modo de fallo que queda es el cierre sin editar (el mismo de `diag-3` en la tabla de arriba), no el bucle de lecturas. Con tres corridas y 0 cortes tampoco se puede atribuir el `0/3` a las guardas.
 
 **Consecuencia para el issue:** sigue abierto porque el criterio no se cumple, y su trabajo restante ya no es la guarda de lecturas sino el cierre sin editar. Abrirlo como ficha aparte es una decisión de producto: este issue no la toma.
+
+### Los cierres medidos en la tanda de diagnóstico (2026-11-30)
+
+Las trazas de `.commander/g1/t2-diag/` (una por corrida, volcadas desde `onStep`) separan dos números que el JSONL no distingue: **pasos totales** y **pasos efectivos**, los que compara `budgetedStepCount`, que descuentan los avisos `Llamada repetida` y `Lectura repetida`.
+
+| Corrida | Pasos totales | Efectivos | Tool calls | Avisos | Cierre medido en la traza |
+| --- | ---: | ---: | ---: | ---: | --- |
+| diag-1 | 32 | 28 | 12 | 4 | sin `Finalizado` y `answer` vacío; el último paso es un `Razonamiento` del modelo que anuncia otra lectura después del `fs.edit` de la #29, que **sí** se aplicó (`slug.mjs` con diff) |
+| diag-2 | 32 | 29 | 11 | 3 | sin `Finalizado` y `answer` vacío; el `fs.edit` de la #22 falló con `No existe: tests/tmp-evals/T2-…/slug.mjs` y la corrida se apagó sin decir por qué |
+| diag-3 | 14 | 14 | 5 | 0 | `Finalizado` en el paso 13 con «Looking at the current files…» y el archivo intacto |
+
+Lo que estos cierres dicen:
+
+- **El tope que se aplicó es de 30 pasos efectivos, no de 40.** `evals/harness.ts` resuelve `LIVE_MAX_STEPS = 30` para las corridas `--live` e ignora el `maxSteps` que la tarea declare en replay; el `40` que aparece en el recibo `G1-T2-01` era ese valor de replay. Con 28 y 29 efectivos, diag-1 y diag-2 **no** llegaron al tope: se apagaron por el gate y por el presupuesto de tools.
+- **diag-1 se apagó por el gate de verificación, sin rastro.** Tras aplicar la edición, el modelo intentó cerrar sin verificar; el gate lo rechazó y, al repetirse los rechazos hasta el fatal, la corrida terminó sin paso de cierre, sin turno `SISTEMA` en la traza y con `answer` vacío. Es el caso que antes sólo se podía inferir: la fila lo guardaba como `completed`.
+- **diag-2 se apagó por presupuesto de tools.** Con 29 de 30 efectivos, `toolBudget()` es `floor((30 - 29) / 2) = 0`: no quedaba sitio para la llamada siguiente. El cierre no dejó paso ni turno, así que el `fs.edit` fallido fue lo último visible.
+- **diag-3 es otro defecto:** el modelo **sí** cierra, con su `Finalizado` y su respuesta, pero sin editar. Es el cierre sin editar que la re-medición de `89880d8` reprodujo en 3 de 3 y el trabajo que este issue no se atribuye.
+- **Ninguno se cortó por la guarda de lecturas.** Las lecturas repetidas se bloquearon con aviso (`Lectura repetida`) pero `MAX_IDENTICAL_READS = 4` no llegó a dispararse en estas tres corridas, que es lo que la re-medición confirma.
+
+**Corrección aplicada al bucle de escritorio.** Los tres motivos ya dejan su paso y su turno: `Límite de pasos`, `Presupuesto agotado`, `Gate de verificación` y `Fallo del turno`, con un turno `CORTE: …` detrás, y un `Finalizado` con «(sin respuesta)» cuando el cierre del modelo no trae texto. El motivo también se expone (`closeReason`/`closeDetail`/`answer`) y el arnés lo usa para `stopReason` y para la fila del JSONL, así que un corte deja de etiquetarse `completed`. Casos: `tests/agentLoop.test.ts` (tope, presupuesto, fallo de turno, aviso del gate que sobrevive al tope y cierre sin respuesta) y `tests/evals.test.ts` (cierre del modelo contra corte por tope). No se tocó ningún umbral.
 
 ### El corte de `G1-D2-04` en `audit:loop-guard --strict` (medido el 2026-11-30)
 
