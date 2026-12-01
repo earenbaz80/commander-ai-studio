@@ -12,7 +12,9 @@ import { startServer, type ServerHarness } from '../helpers/serverHarness.js';
 import {
   cleanupDir,
   createApprovalSession,
+  resolveApproval,
   startScriptedProvider,
+  waitForApproval,
   waitForState,
   type FakeProvider,
 } from './approvalHarness.js';
@@ -156,5 +158,53 @@ describe('bucle del servidor: lecturas idénticas', () => {
     assert.match(String(reads[1].content), /Ya pediste el mismo input a fs\.read/);
     assert.equal(state.status, 'completed');
     assert.equal(state.loopCut, undefined, 'reconocer la repetición no corta la sesión');
+  }, 30_000);
+
+  test('una relectura tras editar el archivo cita la edición y no el aviso genérico', async () => {
+    const read = { tool: 'fs.read', args: { path: 'faro.txt' } };
+    const provider: FakeProvider = await startScriptedProvider([
+      { tool: 'fs.edit', args: { path: 'faro.txt', oldString: 'hola', newString: 'adios' } },
+      read,
+      read,
+      read,
+      read,
+      { text: 'Listo.' },
+    ]);
+    const created = await createApprovalSession(srv, provider, { run: false, maxSteps: 24 });
+    resources.push(async () => {
+      await provider.close();
+      cleanupDir(created.cwd);
+    });
+    fs.writeFileSync(path.join(created.cwd, 'faro.txt'), 'hola\n');
+
+    const started = await srv.request(
+      'POST',
+      `/api/agent/sessions/${created.id}/message`,
+      { text: 'empieza' }
+    );
+    assert.equal(started.status, 202, started.raw);
+    const approval = await waitForApproval(srv, created.id);
+    assert.equal(approval.tool, 'fs.edit');
+    const allowed = await resolveApproval(srv, created.id, approval.id, 'allow-session');
+    assert.equal(allowed.status, 200, allowed.raw);
+
+    const state = await waitForState(srv, created.id, ['failed', 'error']);
+    // El corte y los umbrales son los de siempre; lo que cambia es el texto del
+    // aviso, que cita la edición que dejó el archivo escrito por la sesión.
+    assert.match(String(state.error), /Bucle de lectura/);
+    assert.deepEqual(state.loopCut, { guard: 'reads', tool: 'fs.read', attempts: 4 });
+
+    const reads = (state.steps as any[]).filter(
+      (step) => step.type === 'tool_result' && step.toolId === 'fs.read'
+    );
+    assert.equal(reads.length, 4, 'lectura, aviso propio de la edición, fallo y corte');
+    assert.match(String(reads[1].content), /Sin cambios en faro\.txt/);
+    assert.match(String(reads[1].content), /shell\.run o read_diagnostics/);
+    assert.doesNotMatch(
+      String(reads[1].content),
+      /Ya pediste el mismo input/,
+      'el aviso genérico no aplica cuando el archivo lo escribió la sesión'
+    );
+    assert.match(String(reads[2].content), /un archivo que ya escribiste/);
   }, 30_000);
 });

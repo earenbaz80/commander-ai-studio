@@ -36,6 +36,16 @@ test('protocolo de edición, contrato de tools e higiene git van en orden', () =
   assert.match(out.slice(git), /no hagas commit/i);
 });
 
+test('el protocolo de edición no manda releer para confirmar una edición', () => {
+  const out = buildSystemPrompt(ctx());
+  const protocolo = out.slice(out.indexOf('PROTOCOLO DE EDICIÓN'), out.indexOf('ANÁLISIS NATIVO'));
+
+  assert.match(protocolo, /El resultado de fs\.edit\/fs\.write ya confirma lo aplicado \(replaced\/edits\)/);
+  assert.match(protocolo, /no releas el archivo para comprobarlo/i);
+  assert.match(protocolo, /Verifica con shell\.run o read_diagnostics/);
+  assert.match(protocolo, /lee sólo el rango que falte/i);
+});
+
 test('la sección de modo plan sólo aparece cuando el modo es plan', () => {
   assert.ok(!buildSystemPrompt(ctx()).includes('MODO PLAN'));
   assert.match(buildSystemPrompt(ctx({ mode: 'plan' })), /MODO PLAN/);
