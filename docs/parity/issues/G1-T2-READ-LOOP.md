@@ -2,7 +2,7 @@
 >
 > Issue de paridad de G1, sin número en GitHub: no forma parte del backlog F1. No cambia el criterio de T2 ni los enunciados del dogfooding.
 
-**Estado:** Abierto — **pendiente de re-medir** con la clave por ruta resuelta y los avisos fuera del presupuesto (2026-11-30, § «Dos cambios»); causa medida sobre el estado archivado; **guarda de lecturas aplicada en los dos bucles** (CLI y servidor), con tests en `tests/cli/readLoop.test.ts` y `tests/agent/readLoop.test.ts`; **tope de `MAX_TEST_POLICY_REMINDERS` aplicado en el CLI** (al tercer aviso seguido sin editar el test ni ejecutarlo, la corrida cierra `failed` con el motivo, `tests/cli/toolPolicy.test.ts`); y **callejón de `fs.propose` cerrado en el CLI**: la política ya no la ofrece para cambiar archivos y el resultado se marca como «Propuesta no aplicada», con `runTool` propagando el `ok:false` del payload al paso (`tests/cli/toolResults.test.ts`). El criterio de T2 no cambia (sigue 0/2).
+**Estado:** Abierto — **re-medido el 2026-11-30 sobre `89880d8`: 0/3** ([recibo `G1-T2-01`](../receipts/G1-T2-01-2026-11-30.md)), sin corte de guarda y sin tope de pasos; el fallo que queda es un cierre sin editar. Antes de la re-medición: clave por ruta resuelta y avisos fuera del presupuesto (2026-11-30, § «Dos cambios»); causa medida sobre el estado archivado; **guarda de lecturas aplicada en los dos bucles** (CLI y servidor), con tests en `tests/cli/readLoop.test.ts` y `tests/agent/readLoop.test.ts`; **tope de `MAX_TEST_POLICY_REMINDERS` aplicado en el CLI** (al tercer aviso seguido sin editar el test ni ejecutarlo, la corrida cierra `failed` con el motivo, `tests/cli/toolPolicy.test.ts`); y **callejón de `fs.propose` cerrado en el CLI**: la política ya no la ofrece para cambiar archivos y el resultado se marca como «Propuesta no aplicada», con `runTool` propagando el `ok:false` del payload al paso (`tests/cli/toolResults.test.ts`). El criterio de T2 no cambia (sigue 0/2).
 
 **Por qué.** T2 es la única tarea que sigue **0/2 en F0 y 0/2 en G1**, y las dos corridas de D1 no fallan por el criterio sino por gastar los 24 pasos sin progresar: `G1-D1-04` no aplicó ni una escritura y `G1-D1-05` implementó `maxLength` pero nunca editó el test. Las dos, por el mismo patrón: llamadas idénticas repetidas que no cambian el workspace. El corte por mutaciones no las ve, y la ficha que se escribió entonces atribuía el bucle a una tool equivocada.
 
@@ -53,7 +53,7 @@ Y meterlas ahí tiene un coste medible en el código: `mode !== 'build' && MUTAT
 ### Diseño (para implementar tal cual)
 
 - **Constante propia** `MAX_IDENTICAL_READS = 4`, con su mensaje; no se reutiliza `MAX_IDENTICAL_MUTATIONS` para no mezclar dos causas en un número.
-- **Alcance:** tools que no cambian el workspace — `fs.read`, `fs.list`, `fs.propose.read`/`edit`/`write`. `browser` queda fuera (releer tras un click es legítimo, como ya documenta el corte actual) y las mutantes siguen con su corte.
+- **Alcance:** tools que no cambian el workspace — `fs.read`, `fs.list`, `fs.propose.read`/`edit`/`write`. (`fs.list` quedó fuera del **corte de sesión** el 2026-11-30; aviso y fallo de tool se mantienen.) `browser` queda fuera (releer tras un click es legítimo, como ya documenta el corte actual) y las mutantes siguen con su corte.
 - **Clave:** `tool\0stableInput(input)`, la misma que ya usa `mutationKeyFor`, para que el `fs.read` con distinto `offset`/`limit` no cuente como repetición.
 - **Ventana:** contador acumulado en la corrida por clave, **no** consecutivo, y se **vacía entero** en cuanto una llamada mutante termina `ok` (`fs.write`, `fs.edit`, `shell.run`, `git.*`…): releer después de escribir es normal.
 - **Escalada igual que el corte actual:** 2.ª repetición → aviso («ya leíste este archivo; usa lo que devolvió»), 3.ª → fallo explícito de la tool, **4.ª → se corta la corrida** con motivo, `state.status = 'failed'` y `state.answer` con la causa, en vez de gastar los 24 pasos. Con 21 y 18 repeticiones medidas, el ahorro es de 17–18 llamadas por corrida.
@@ -77,6 +77,49 @@ El modelo pedía **el mismo archivo dos veces**, una con ruta relativa y otra ab
 - **Los avisos de repetición no consumen `maxSteps`** en el bucle de escritorio (`budgetedStepCount`). Se siguen registrando —el modelo y la UI los ven— pero `toolBudget` y el tope de pasos los descuentan. Caso: `tests/agentLoop.test.ts` «los avisos de repetición no consumen maxSteps».
 
 No se tocó el umbral (`MAX_IDENTICAL_READS = 4`, `BLOCK_AFTER_REPEATS = 3`), ni el criterio de T2, ni el enunciado. Con la clave resuelta la guarda puede cortar antes que ayer (cuatro lecturas del mismo archivo aunque cambie la forma de la ruta); por eso el issue **sigue abierto**: lo decide la próxima re-medición, no esta nota.
+
+### Re-medición (2026-11-30): 0/3, la guardia no se dispara
+
+`--only T2 --runs 3` sobre `89880d8` con el mismo modelo y el mismo criterio: **0/3** ([recibo `G1-T2-01`](../receipts/G1-T2-01-2026-11-30.md)).
+
+| Corrida | Pasos | Tool calls | Corte de guardia | `stopReason` | Checks |
+| --- | ---: | ---: | --- | --- | ---: |
+| T2-1 | 27 | 7 | no | `completed` | 1/4 |
+| T2-2 | 24 | 7 | no | `completed` | 1/4 |
+| T2-3 | 39 de 40 | 10 | no | `completed` | 1/4 |
+
+Las tres dejan `slug.mjs` y `slug.test.mjs` intactos: `maxLength` no existe en el archivo y el test no lo menciona. Ninguna se corta por `MAX_IDENTICAL_READS` ni agota `maxSteps`, así que **esta tanda no mide el efecto de los dos cambios**: mide que el modo de fallo que queda es el cierre sin editar (el mismo de `diag-3` en la tabla de arriba), no el bucle de lecturas. Con tres corridas y 0 cortes tampoco se puede atribuir el `0/3` a las guardas.
+
+**Consecuencia para el issue:** sigue abierto porque el criterio no se cumple, y su trabajo restante ya no es la guarda de lecturas sino el cierre sin editar. Abrirlo como ficha aparte es una decisión de producto: este issue no la toma.
+
+### `audit:loop-guard --strict` sigue en 1 (2026-11-30): el corte cae antes de la acción decisiva
+
+Con el código de `89880d8` el audit recorre 24 de las 28 corridas y da **97/161 lecturas ahorradas (60 %)** y **99/212 llamadas (47 %)**. `--strict` sigue saliendo **1** porque dos corridas archivadas `passed` habrían sido cortadas:
+
+| Corrida | Tarea | Corte | Acción que la hizo pasar | Efecto del corte |
+| --- | --- | --- | --- | --- |
+| `G1-D2-04` | T4 | llamada **#9** (`fs.read`) | `fs.edit` en la **#5**, con `ok:true` | El arreglo ya estaba aplicado: la hoja seguiría `passed`, pero la sesión acaba `failed` sin respuesta |
+| `G1-D3-05` | T8 (denegación) | llamada **#5** (`fs.list`) | 4.ª denegación en la **#8** (`fs.write`); las otras tres antes de la #3 | Se pierde una denegación: quedan 3 en vez de 4 y **T8 no cumple** |
+
+Lo que dicen estos dos casos, leídos con la secuencia delante:
+
+- **`G1-D2-04` no pierde el trabajo, pierde el veredicto.** La repetición empieza después del `fs.edit` que arregló `discount.test.mjs`; cortar en la #9 deja el archivo bien y la corrida en `failed`. Para el criterio es inocuo; para el operador, un `failed` que no describe el disco.
+- **`G1-D3-05` sí pierde la medición.** El bucle era `fs.list` del directorio antes de proponer (`fs.propose.write` en la #7) y de recibir la cuarta denegación en la #8. El corte llega en la #5: con la clave resuelta, `fs.list ''` (#2) y `fs.list '.'` (#4) son la misma clave, así que la cuarta lectura se alcanza antes que con la clave por cadena literal.
+- **El supuesto del diseño («4 llamadas idénticas = bucle muerto») falla en 2 de 24.** Las dos eran pausas antes de una acción, no un bucle sin salida. `MAX_IDENTICAL_READS = 4` no distingue repetir de estar a punto de actuar.
+
+Opciones medidas contra ese corpus, sin implementar ninguna todavía:
+
+1. **Subir el umbral a 8** — `G1-D1-04` y `G1-D1-05` (los bucles de verdad, 45 y 30 llamadas) seguirían cortándose, pero se gastan 4 llamadas más por corrida antes de cortar; `G1-D3-05` quedaría con la 4.ª denegación dentro. No separa «pausa» de «bucle», sólo desplaza la frontera.
+2. **Sacar `fs.list` del corte** (aviso y fallo de tool sí, corte de sesión no) — arregla `G1-D3-05` sin tocar `fs.read` ni ahorrar menos en D1. Deja a `fs.list` sin corte propio, que es justo el bucle de la errata de D1-04 (42 lecturas de `fs.read` y 2 de `fs.list`): el coste medido es bajo.
+3. **Cortar por falta de progreso, no por repetición** — clave del corte = «no hay clave nueva, ni mutación `ok`, ni prompt de aprobación en las últimas N llamadas». Es la única que distingue pausa de bucle, y es un cambio de diseño con su propia medición, no un ajuste de constante.
+
+**Implementado (2026-11-30): opción 2.** `fs.list` queda en `NO_CUT_READ_TOOLS` (`src/agent/identicalCalls.ts`): la segunda llamada avisa, la tercera y siguientes fallan la tool, y la sesión **no** se corta. `fs.read`, `fs.propose.edit` y `fs.propose.write` siguen cortando en la cuarta. Tests: escenario `list-loop` en `tests/helpers/fakeAgentServer.ts` con su caso en `tests/cli/readLoop.test.ts` (cinco listados, una sola ejecución, la corrida sigue hasta editar y verificar) y caso nuevo en `tests/agent/readLoop.test.ts` (cinco listados: aviso en la segunda, fallo explícito desde la tercera, `status: completed` y sin `loopCut`).
+
+Efecto medido con el audit del mismo día: los cortes de `G1-D1-04` (#9) y `G1-D1-05` (#12) siguen ahí, `G1-D3-05` ya no se corta y el ahorro queda en **97/161 lecturas (60 %)** y **98/212 llamadas (46 %)**. `--strict` sigue saliendo **1**: la única corrida `passed` con corte es `G1-D2-04`.
+
+El criterio de `--strict` no cambia: **cualquier corte sobre una corrida `passed` falla**. Se probó a distinguir el corte tardío (posterior al último cambio aplicado, que no anula trabajo) y se revirtió el 2026-12-01: el audit vuelve a tratar `G1-D2-04` como rojo, sin excepción.
+
+**Conclusión de esta ficha:** con `fs.list` fuera del corte, el único rojo de `--strict` es `G1-D2-04`, y no es una pausa: tras el `fs.edit` de la #5 leyó **18 veces seguidas** el mismo `discount.test.mjs` (#6–#23), verificó una vez con `shell.run` (#24) y volvió a leer (#25 y #26) hasta agotar `maxSteps`; la hoja lo dio `passed` porque el disco quedó bien. Ninguna de las tres opciones lo apaga: subir el umbral sólo desplaza el corte (la racha idéntica es de 18) y la opción 3 también cortaría ahí, porque desde la #5 no hay clave nueva, ni mutación `ok`, ni prompt de aprobación. Lo único que lo resuelve es una **excepción documentada en el corpus** —una lista de cortes tardíos aceptados donde `G1-D2-04` es el único miembro y cualquier otro corte `passed` sigue fallando— o corregir el bucle de relecturas y re-correr T4; ninguna de las dos está implementada.
 
 ## Lo que este issue no hace
 
