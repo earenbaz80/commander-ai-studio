@@ -80,6 +80,13 @@ export const WORKSPACE_WRITE_TOOLS = new Set([
   'run_file_change_hooks',
 ]);
 
+/** Ruta declarada por una tool de archivos, si la hay. */
+function inputPath(input: unknown): string | undefined {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return undefined;
+  const value = (input as Record<string, unknown>).path;
+  return typeof value === 'string' && value.length > 0 ? value : undefined;
+}
+
 function stableInput(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stableInput).join(',')}]`;
   if (value && typeof value === 'object') {
@@ -133,7 +140,20 @@ function loopCutMessage(tool: string, attempts: number): string {
   );
 }
 
-function repeatedReadMessage(tool: string, repeats: number): string {
+/**
+ * Releer un archivo que esta misma sesión escribió no comprueba nada: el
+ * resultado de `fs.edit`/`fs.write` ya confirmó lo aplicado. El aviso manda a la
+ * verificación que sí importa en vez del «usa lo que devolvió» genérico
+ * (`G1-D2-04`: 18 lecturas seguidas del test que acababa de editar).
+ */
+function repeatedReadMessage(tool: string, repeats: number, ownWritePath?: string): string {
+  if (ownWritePath) {
+    return repeats === 1
+      ? `Sin cambios en ${ownWritePath}: lo escribiste en esta sesión y el resultado de la edición ya confirmó lo aplicado. ` +
+          'No lo releas para comprobarlo: verifica con shell.run o read_diagnostics; si el cambio no quedó como esperabas, lee sólo el rango que falte.'
+      : `ERROR: bucle de lectura sobre ${ownWritePath}, un archivo que ya escribiste: repetirlo no confirma el cambio. ` +
+          'Verifica con shell.run o read_diagnostics, o responde.';
+  }
   return repeats === 1
     ? `Ya pediste el mismo input a ${tool}; usa lo que devolvió en vez de repetir la lectura.`
     : `ERROR: bucle de lectura: el mismo ${tool} ya se ejecutó y no se repite. Usa lo que devolvió o cambia de enfoque.`;
@@ -147,8 +167,12 @@ function readLoopMessage(tool: string, attempts: number): string {
 }
 
 interface LoopMessages {
-  /** Texto de aviso o fallo; `repeats` cuenta desde 1 (la segunda llamada). */
-  repeat: (tool: string, repeats: number) => string;
+  /**
+   * Texto de aviso o fallo; `repeats` cuenta desde 1 (la segunda llamada).
+   * `ownWritePath` llega cuando la lectura repetida apunta a un archivo que la
+   * sesión escribió antes: el aviso cita la edición en vez de la tool.
+   */
+  repeat: (tool: string, repeats: number, ownWritePath?: string) => string;
   /** Texto del corte; `attempts` cuenta la primera llamada. */
   cut: (tool: string, attempts: number) => string;
 }
@@ -167,14 +191,15 @@ function verdict(
   attempts: number,
   max: number,
   messages: LoopMessages,
-  cuttable = true
+  cuttable = true,
+  ownWritePath?: string
 ): LoopVerdict {
   if (cuttable && attempts >= max) {
     return { action: 'cut', message: messages.cut(tool, attempts), cut: { guard, tool, attempts } };
   }
   return {
     action: attempts === 2 ? 'warn' : 'refuse',
-    message: messages.repeat(tool, attempts - 1),
+    message: messages.repeat(tool, attempts - 1, ownWritePath),
   };
 }
 
@@ -188,6 +213,8 @@ export class LoopGuard {
   private readonly applied = new Map<string, number>();
   /** Lecturas → llamadas vistas desde el último progreso. */
   private readonly reads = new Map<string, number>();
+  /** Rutas que esta sesión escribió con `fs.write`/`fs.edit` (resueltas). */
+  private readonly written = new Set<string>();
 
   /**
    * Veredicto para esta llamada, o `null` si hay que ejecutarla. `root` es el
@@ -205,6 +232,9 @@ export class LoopGuard {
     const key = callKeyFor(tool, input, root);
     const attempts = (this.reads.get(key) ?? 0) + 1;
     this.reads.set(key, attempts);
+    const rawPath = inputPath(input);
+    const ownWritePath =
+      rawPath && this.written.has(resolveToolPath(rawPath, root)) ? rawPath : undefined;
     return attempts === 1
       ? null
       : verdict(
@@ -213,13 +243,20 @@ export class LoopGuard {
           attempts,
           MAX_IDENTICAL_READS,
           READ_MESSAGES,
-          !NO_CUT_READ_TOOLS.has(tool)
+          !NO_CUT_READ_TOOLS.has(tool),
+          ownWritePath
         );
   }
 
   /** La tool terminó bien: marca la escritura y vacía la ventana de lecturas. */
   succeeded(tool: string, input: unknown, root?: string): void {
-    if (IDENTICAL_MUTATION_TOOLS.has(tool)) this.applied.set(callKeyFor(tool, input, root), 1);
+    if (IDENTICAL_MUTATION_TOOLS.has(tool)) {
+      this.applied.set(callKeyFor(tool, input, root), 1);
+      const rawPath = inputPath(input);
+      if ((tool === 'fs.write' || tool === 'fs.edit') && rawPath) {
+        this.written.add(resolveToolPath(rawPath, root));
+      }
+    }
     if (WORKSPACE_WRITE_TOOLS.has(tool)) this.reads.clear();
   }
 }
