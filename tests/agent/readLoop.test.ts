@@ -65,6 +65,10 @@ describe('bucle del servidor: lecturas idénticas', () => {
     assert.match(String(state.error), /Bucle de lectura/);
     assert.match(String(state.error), /4 llamadas idénticas a `fs\.read`/);
     assert.deepEqual(state.loopCut, { guard: 'reads', tool: 'fs.read', attempts: 4 });
+    // El corte por bucle también queda en el cierre: es lo que hace legible la
+    // corrida headless sin abrir el paso ni el arnés de evals.
+    assert.equal(state.closeReason, 'no-progress', JSON.stringify(state));
+    assert.equal(state.stopReason, 'error', JSON.stringify(state));
     assert.ok(
       provider.requests() <= 5,
       `no llega a los 24 pasos (turnos pedidos al proveedor: ${provider.requests()})`

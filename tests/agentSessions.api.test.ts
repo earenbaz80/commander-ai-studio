@@ -139,6 +139,14 @@ describe('sesiones autoritativas (F1-02)', () => {
     const first = await waitForState(id, ['completed', 'failed']);
     assert.equal(first.status, 'completed', JSON.stringify(first));
     assert.equal(first.answer, FAKE_ANSWER);
+    // El cierre también viaja en el estado: sin esto una corrida headless sólo
+    // se podía leer por el arnés de evals.
+    assert.equal(first.closeReason, 'model', JSON.stringify(first));
+    assert.equal(first.stopReason, 'completed', JSON.stringify(first));
+    // Quién contestó y cuánto costó: un proveedor falso responde como remoto y
+    // gasta una llamada por turno.
+    assert.equal(first.answeredBy, 'provider', JSON.stringify(first));
+    assert.ok(first.modelCalls >= 1, JSON.stringify(first));
     assert.ok(first.steps.length >= 1, 'el bucle dejó pasos');
     assert.equal(first.turns[0].role, 'user');
     assert.match(first.turns[0].text, /F1-02/);
@@ -223,6 +231,11 @@ describe('sesiones autoritativas (F1-02)', () => {
         5_000
       );
       assert.equal(state.status, 'cancelled', JSON.stringify(state));
+      assert.equal(state.closeReason, 'stopped', JSON.stringify(state));
+      assert.equal(state.stopReason, 'cancelled', JSON.stringify(state));
+      // El detalle de una parada es un código, no una frase: es lo que permite
+      // releer un timeout como timeout.
+      assert.equal(state.closeDetail, 'user', JSON.stringify(state));
     } finally {
       provider.delayMs = 0;
     }

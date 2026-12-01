@@ -222,8 +222,11 @@ SMOKE_BASE=http://127.0.0.1:3299 node scripts/smoke-f4a-headless.mjs
 | `SMOKE_MODEL` | vacío = modelo por defecto del CLI | Fija el modelo, útil si el default está en 429. |
 | `SMOKE_WS` | `.commander/f4a-vscode/smoke-ws` | Workspace desechable; el script lo recrea en cada corrida. |
 
-Sale 0 con los ocho chequeos en verde (`SMOKE OK`) y 1 con los fallos listados. Se corre desde la
-raíz del repo y nunca imprime la clave. Si el modelo devuelve 429, la sesión termina `failed` en
+Sale 0 con los once chequeos en verde (`SMOKE OK`) y 1 con los fallos listados. Desde el
+2026-12-01 imprime además `closeReason`, `stopReason`, `answeredBy` y `modelCalls` tal como
+vienen en `GET /api/agent/sessions/:id`: la corrida se lee headless sin pasar por el arnés de
+evals, y una respuesta del motor local falla el chequeo en vez de contar como corrida válida. Se
+corre desde la raíz del repo y nunca imprime la clave. Si el modelo devuelve 429, la sesión termina `failed` en
 pocos pasos y sin `approval_request`: eso mide la cuota, no el camino (§7 del recibo).
 
 Lo que el smoke **no** cubre sigue siendo lo que decide las casillas: la clave en

@@ -70,10 +70,13 @@ import {
   type ApprovalRequestV2,
   type CliEventPayload,
   type SessionPlanItemV2,
+  type SessionCloseReason,
   type SessionProposalV2,
   type SessionStateV2,
+  type SessionStopReason,
   type SessionStepV2,
   type SessionTurnV2,
+  stopReasonForClose,
 } from './src/agent/sessionTypes';
 import { createSessionStore, isValidSessionId, type SessionStore } from './src/agent/sessionStore';
 import { SessionEventBuffer, type SessionGoneReason } from './src/agent/sessionStream';
@@ -318,6 +321,28 @@ function approvalCallKey(tool: string, input: unknown): string {
   return `${tool}\u0000${stableApprovalValue(input)}`;
 }
 
+/** Motivo de cierre válido: lo restaurado de disco puede traer cualquier cosa. */
+function normalizeCloseReason(value: unknown): SessionCloseReason | null {
+  return value === 'model' || value === 'cap' || value === 'budget' ||
+    value === 'no-progress' || value === 'gate' || value === 'error' ||
+    value === 'stopped'
+    ? value
+    : null;
+}
+
+/**
+ * Cierre de una sesión guardada antes de que el estado lo registrara.
+ *
+ * Sólo se usa cuando el archivo no trae `closeReason`: un `done` sin más
+ * detalle se lee como cierre del modelo, que era el camino normal.
+ */
+function legacyCloseReason(status: SessionStatus): SessionCloseReason | null {
+  if (status === 'done') return 'model';
+  if (status === 'error') return 'error';
+  if (status === 'stopped') return 'stopped';
+  return null;
+}
+
 /** Estado v2 → estado interno legado (la UI y el SSE siguen esperando éste). */
 function legacyStatus(status: SessionStateV2['status']): SessionStatus {
   switch (status) {
@@ -466,7 +491,7 @@ async function callLlmNative(
   ctx: { goal: string; cwd: string; plan: AgentPlanItem[]; recentSteps: any[]; toolSchema: string; agentsMd: string; turns: { role: string; text: string }[]; systemExtra?: string; visibleTools?: string[] | null }
   , signal?: AbortSignal,
   opts: { finalTurn?: boolean } = {}
-): Promise<{ thought: string; calls: { name: string; args: any }[] }> {
+): Promise<{ thought: string; calls: { name: string; args: any }[]; answeredBy: 'provider' | 'local' }> {
   const model = cfg.model || GEMINI_DEFAULT_MODEL;
   const dialect = toolDialectForModel(model);
   const turns = ctx.turns || [];
@@ -475,7 +500,7 @@ async function callLlmNative(
   const user = `OBJETIVO: ${ctx.goal}\nCWD: ${ctx.cwd}\n\nPLAN ACTUAL:\n${JSON.stringify(ctx.plan, null, 2)}\n\nULTIMOS PASOS:\n${JSON.stringify(ctx.recentSteps.slice(-10), null, 2)}\n\nHISTORIAL:\n${turns.slice(-8).map((t) => `${t.role.toUpperCase()}: ${t.text.slice(0, 1200)}`).join('\n\n')}${toolsSection}${ctx.systemExtra ? `\n${ctx.systemExtra}` : ''}`;
   const systemInstruction = `Eres un agente autónomo de código. Razona brevemente en texto y llama herramientas para avanzar hacia: ${ctx.goal}. Si el objetivo está cumplido, responde SOLO texto final sin llamar herramientas. Antes de editar, localiza el código con fs.glob/fs.grep y léelo con fs.read para tener el texto exacto: los cambios pequeños van con fs.edit y un oldString idéntico al del archivo.${ctx.agentsMd ? `\nREGLAS DEL REPO:\n${ctx.agentsMd.slice(0, 4000)}` : ''}${childDirectives(cfg)}${finalTurn ? '\nÚLTIMO TURNO: no llames herramientas. Escribe ahora el cierre obligatorio, con lo que hiciste y lo que se te denegó.' : ''}`;
 
-  if (dialect === 'json-text') return { thought: '', calls: [] };
+  if (dialect === 'json-text') return { thought: '', calls: [], answeredBy: 'provider' };
 
   const route = sessionGenerateRoute(model);
 
@@ -541,19 +566,22 @@ async function callLlmNative(
   if (data?.success === false || data?.ok === false) {
     throw new Error(String(data?.error || 'el proveedor no devolvió respuesta'));
   }
+  // La ruta de Gemini marca `engine: 'local'` cuando respondió el motor local:
+  // el cliente no tiene que adivinarlo del aviso que trae el texto.
+  const answeredBy: 'provider' | 'local' = data?.engine === 'local' ? 'local' : 'provider';
   if (dialect === 'gemini') {
     const calls = (data.functionCalls || []).map((fc: any) => ({ name: fc.name, args: fc.args || {} }));
-    return { thought: data.text || '', calls };
+    return { thought: data.text || '', calls, answeredBy };
   }
   const calls = (data.toolCalls || []).map((tc: any) => ({ name: tc.name, args: tc.args || {} }));
-  return { thought: data.text || data.choices?.[0]?.message?.content || '', calls };
+  return { thought: data.text || data.choices?.[0]?.message?.content || '', calls, answeredBy };
 }
 
 async function callLlmJson(
   cfg: SessionConfig,
   ctx: { goal: string; cwd: string; plan: AgentPlanItem[]; recentSteps: any[]; toolSchema: string; agentsMd: string; history: { role: string; content: string }[]; visibleTools?: string[] | null }, signal?: AbortSignal,
   opts: { finalTurn?: boolean } = {}
-): Promise<{ thought?: string; plan?: { id: string; text: string; done: boolean }[]; toolCalls?: { id: string; tool: string; input: unknown }[]; answer?: string; finish?: boolean }> {
+): Promise<{ thought?: string; plan?: { id: string; text: string; done: boolean }[]; toolCalls?: { id: string; tool: string; input: unknown }[]; answer?: string; finish?: boolean; answeredBy?: 'provider' | 'local' }> {
   const model = cfg.model || GEMINI_DEFAULT_MODEL;
   const finalTurn = opts.finalTurn === true;
   const system = `Eres un agente autónomo pragmático para ingeniería de código.
@@ -623,8 +651,9 @@ ${ctx.toolSchema}`}`;
   }
   const text = data.text || data.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
   const cleaned = text.replace(/```json|```/g, '').trim();
+  const answeredBy: 'provider' | 'local' = data?.engine === 'local' ? 'local' : 'provider';
   try {
-    return JSON.parse(cleaned);
+    return { ...JSON.parse(cleaned), answeredBy };
   } catch {
     const retry = await fetch(`${getServerBaseUrl()}${route}`, {
       method: 'POST',
@@ -645,11 +674,25 @@ ${ctx.toolSchema}`}`;
     if (!retry.ok) throw new Error(`LLM HTTP ${retry.status}`);
     const rdata = await retry.json();
     const rtext = (rdata.text || '{}').replace(/```json|```/g, '').trim();
-    return JSON.parse(rtext);
+    return { ...JSON.parse(rtext), answeredBy: rdata?.engine === 'local' ? 'local' : 'provider' };
   }
 }
 
 // ── Sesión ──
+
+/**
+ * Causa de una parada a partir del detalle guardado.
+ *
+ * Acepta el código corto (`timeout`/`user`) y las frases que se escribían
+ * antes: sin esto, una sesión parada por plazo volvía como cancelación al
+ * recargarse.
+ */
+function stopRequestFromDetail(detail: string | null): 'user' | 'timeout' | null {
+  if (!detail) return null;
+  if (detail === 'timeout' || /tiempo/i.test(detail)) return 'timeout';
+  if (detail === 'user' || /usuario/i.test(detail)) return 'user';
+  return null;
+}
 
 export class AgentSession {
   readonly id: string;
@@ -665,6 +708,15 @@ export class AgentSession {
   private readonly persistEnabled: boolean;
   private answer = '';
   private lastError = '';
+  /** Motivo del último cierre; se publica en `toState()` y en la API. */
+  private closeReason: SessionCloseReason | null = null;
+  /**
+   * Código corto del cierre (`timeout`/`user`), no una frase: el texto ya está
+   * en el paso o en `error`, y así una parada por plazo se puede releer.
+   */
+  private closeDetail: string | null = null;
+  /** Quién produjo el último turno: el proveedor o el motor local de respaldo. */
+  private answeredBy: 'provider' | 'local' | null = null;
   /** Causa del último corte por llamadas idénticas, si lo hubo. */
   private loopCut: LoopCut | null = null;
   private proposals: SessionProposalV2[] = [];
@@ -683,8 +735,13 @@ export class AgentSession {
    * después de haber pulsado «cancelar».
    */
   private abortCtrl = new AbortController();
-  /** Quién cortó: el usuario (cancelación) o el límite de tiempo (fallo). */
-  private stopReason: 'user' | 'timeout' | null = null;
+  /**
+   * Quién pidió parar: el usuario (cancelación) o el plazo.
+   *
+   * No confundir con el `stopReason` público del estado, que es la etiqueta del
+   * cierre: éste sólo explica una parada y vive mientras corre la corrida.
+   */
+  private stopRequest: 'user' | 'timeout' | null = null;
   /** Turnos vacíos ya reintentados; sólo se usa en el camino del subagente. */
   private emptyTurnRetries = 0;
   /** Tandas seguidas de `spawn_agents` en las que fallaron todos los hijos. */
@@ -748,6 +805,11 @@ export class AgentSession {
       this.turns = restored.turns.map((turn) => ({ ...turn }));
       this.answer = restored.answer ?? '';
       this.lastError = restored.error ?? '';
+      this.closeReason = normalizeCloseReason(restored.closeReason);
+      this.closeDetail = restored.closeDetail ?? null;
+      // Una parada por plazo tiene que seguir siendo `timeout` tras recargar:
+      // el código del detalle es lo único que la distingue de una cancelación.
+      this.stopRequest = stopRequestFromDetail(this.closeDetail);
       this.proposals = normalizeProposals(restored.proposals ?? []);
       this.proposalStats = proposalStatsFor(this.proposals, restored.proposalStats);
     } else {
@@ -804,7 +866,7 @@ export class AgentSession {
   getGoal(): string { return this.cfg.goal; }
   getModel(): string { return this.cfg.model || GEMINI_DEFAULT_MODEL; }
   getConfig(): SessionConfig { return this.cfg; }
-  getStopReason(): 'user' | 'timeout' | null { return this.stopReason; }
+  getStopReason(): 'user' | 'timeout' | null { return this.stopRequest; }
   setMode(mode: 'build' | 'plan' | 'readonly') { this.cfg.mode = mode; }
   setAllowedTools(tools: string[] | null) { this.cfg.allowedTools = tools; }
 
@@ -849,6 +911,10 @@ export class AgentSession {
   /** Proyección v2 del estado; es lo que devuelve `GET /sessions/:id`. */
   toState(): SessionStateV2 {
     const pending = this.pendingApprovalViews();
+    // Un estado guardado antes de este campo lo deriva del status: si no, las
+    // sesiones viejas no se leerían con la misma etiqueta que las nuevas.
+    const closeReason = this.closeReason ?? legacyCloseReason(this.status);
+    const stopReason = this.stopReasonForState(closeReason);
     return {
       schemaVersion: SESSION_SCHEMA_VERSION,
       id: this.id,
@@ -866,6 +932,11 @@ export class AgentSession {
       updatedAt: this.updatedAt,
       ...(this.answer ? { answer: this.answer } : {}),
       ...(this.lastError ? { error: this.lastError } : {}),
+      ...(closeReason ? { closeReason } : {}),
+      ...(this.closeDetail ? { closeDetail: this.closeDetail } : {}),
+      ...(stopReason ? { stopReason } : {}),
+      ...(this.modelCalls ? { modelCalls: this.modelCalls } : {}),
+      ...(this.answeredBy ? { answeredBy: this.answeredBy } : {}),
       ...(this.loopCut ? { loopCut: this.loopCut } : {}),
       ...(this.proposals.length ? { proposals: this.proposals.map((p) => ({ ...p })) } : {}),
       ...(this.hasProposalStats() ? { proposalStats: { ...this.proposalStats } } : {}),
@@ -941,7 +1012,9 @@ export class AgentSession {
     this.answer = state.answer ?? '';
     this.lastError = state.error ?? '';
     this.loopCut = state.loopCut ?? null;
-    this.stopReason = null;
+    this.closeReason = normalizeCloseReason(state.closeReason);
+    this.closeDetail = state.closeDetail ?? null;
+    this.stopRequest = stopRequestFromDetail(this.closeDetail);
     this.updatedAt = Date.now();
     this.touch();
     if (nextStatus === 'completed') this.eventStream.markGone('completed');
@@ -1074,7 +1147,7 @@ export class AgentSession {
       status: this.status,
       answer: this.answer,
       error: this.lastError,
-      stopReason: this.stopReason,
+      stopReason: this.stopRequest,
     } as const;
     this.lifecycleTail = this.lifecycleTail
       .then(() => this.runTerminalHooks(snapshot))
@@ -1152,9 +1225,12 @@ export class AgentSession {
     // Sin esto la sesión corría pero `getStatus()` seguía diciendo `idle`: la
     // distinción entre «creada como padre» y «trabajando» se perdía.
     this.status = 'running';
-    this.stopReason = null;
+    this.stopRequest = null;
+    this.answeredBy = null;
     this.lastError = '';
     this.loopCut = null;
+    this.closeReason = null;
+    this.closeDetail = null;
     this.pluginErrors = [];
     this.modelCalls = 0;
     this.lifecycleEnded = false;
@@ -1173,7 +1249,7 @@ export class AgentSession {
       await this.step();
     } catch (e: any) {
       // Cortado a mitad (cancelación o timeout): el aborto no es un fallo propio.
-      if (this.stopReason) return;
+      if (this.stopRequest) return;
       this.fail(e?.message || String(e));
     }
   }
@@ -1218,6 +1294,7 @@ export class AgentSession {
     const text = String(decision.text ?? '');
     this.addStep({ type: 'thought', title: 'Gate de verificación', content: text, status: 'failed' });
     if (decision.fatal) {
+      this.markClose('gate');
       this.fail(text);
       return true;
     }
@@ -1226,7 +1303,33 @@ export class AgentSession {
     return true;
   }
 
+  /**
+   * El primer motivo manda: `stop()` cae en todos los cierres y no debe pisar
+   * el tope o el fallo con un genérico `stopped`.
+   */
+  private markClose(reason: SessionCloseReason, detail?: string) {
+    if (this.closeReason) return;
+    this.closeReason = reason;
+    if (detail) this.closeDetail = detail;
+  }
+
+  /**
+   * Etiqueta del cierre para leer una corrida sin abrir el log: `completed`
+   * sólo si cerró el modelo, `cancelled` si la paró el usuario y `timeout` si
+   * la cortó el plazo. Los cortes del bucle (`cap`, `budget`, `no-progress`,
+   * `gate`) cuentan como `error`: la corrida no terminó por su objetivo.
+   */
+  private stopReasonForState(reason: SessionCloseReason | null): SessionStopReason | null {
+    return stopReasonForClose(reason, this.stopRequest);
+  }
+
+  /** Recuerda quién contestó el turno: el proveedor o el motor local. */
+  private noteAnsweredBy(value: 'provider' | 'local' | undefined) {
+    if (value === 'provider' || value === 'local') this.answeredBy = value;
+  }
+
   private fail(msg: string) {
+    this.markClose('error');
     this.denyAllPending('failed');
     this.status = 'error';
     this.running = false;
@@ -1251,12 +1354,14 @@ export class AgentSession {
       await this.finalizeChild(recentSteps);
       return true;
     }
+    this.markClose('no-progress');
     this.fail(motivo);
     return true;
   }
 
   stop(reason: 'user' | 'timeout' = 'user') {
-    this.stopReason = reason;
+    this.stopRequest = reason;
+    this.markClose('stopped', reason);
     this.running = false;
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
     try { this.abortCtrl.abort(); } catch { /* ya abortado */ }
@@ -1547,7 +1652,7 @@ export class AgentSession {
       this.isAllowedForSession(call.tool, call.input)
     );
     if (needsApproval) {
-      if (this.stopReason) {
+      if (this.stopRequest) {
         return { tool: call.tool, ok: false, error: 'Aprobación denegada: cancelled' };
       }
       // Una aprobación que quedó pendiente al reiniciar el servidor se aplica
@@ -1652,13 +1757,14 @@ export class AgentSession {
         try {
           await this.finalizeChild(recentSteps);
         } catch (e: any) {
-          if (this.stopReason) return;
+          if (this.stopRequest) return;
           const msg = String(e?.message || e);
           this.addStep({ type: 'thought', title: 'Error', content: msg, status: 'failed' });
           this.fail(msg);
         }
         return;
       }
+      this.markClose('cap');
       this.addStep({ type: 'thought', title: 'Límite', content: `maxSteps=${this.maxSteps} alcanzado.`, status: 'completed' });
       this.status = 'done';
       this.running = false;
@@ -1673,7 +1779,7 @@ export class AgentSession {
         await this.stepJson(recentSteps);
       }
     } catch (e: any) {
-      if (this.stopReason) return;
+      if (this.stopRequest) return;
       this.addStep({ type: 'thought', title: 'Error', content: e?.message || String(e), status: 'failed' });
       this.fail(e?.message || 'Error en el paso');
       return;
@@ -1703,6 +1809,7 @@ export class AgentSession {
         visibleTools: this.visibleToolIds(), agentsMd: this.agentsMd,
         history: this.turns.map((turn) => ({ role: turn.role, content: turn.text })),
       }, this.abortCtrl.signal, { finalTurn: true }));
+      this.noteAnsweredBy(final.answeredBy);
       answer = String(final.answer ?? final.thought ?? '').trim();
     } else {
       const final = await this.runModelCall(() => callLlmNative(this.cfg, {
@@ -1710,6 +1817,7 @@ export class AgentSession {
         toolSchema: this.toolSchema(),
         visibleTools: this.visibleToolIds(), agentsMd: this.agentsMd, turns: this.turns,
       }, this.abortCtrl.signal, { finalTurn: true }));
+      this.noteAnsweredBy(final.answeredBy);
       answer = String(final.thought || '').trim();
     }
     if (!answer) {
@@ -1719,6 +1827,7 @@ export class AgentSession {
     this.answer = answer;
     this.turns.push({ role: 'assistant', text: answer, ts: Date.now() });
     if (this.turns.length > 10) this.turns = this.turns.slice(-10);
+    this.markClose('budget');
     this.addStep({ type: 'thought', title: 'Finalizado', content: answer, status: 'completed' });
     this.emit({ type: 'finish', answer });
     this.status = 'done';
@@ -1743,10 +1852,11 @@ export class AgentSession {
         toolSchema: this.toolSchema(),
         visibleTools: this.visibleToolIds(), agentsMd: this.agentsMd, turns: this.turns,
       }, this.abortCtrl.signal));
+      this.noteAnsweredBy(native.answeredBy);
     } catch (e: any) {
       // Abortado: reintentar en modo JSON volvería a pedirle al proveedor justo
       // lo que el usuario acaba de cancelar.
-      if (this.stopReason) return;
+      if (this.stopRequest) return;
       const msg = String(e?.message || e);
       // Truncado por presupuesto: reintentar en JSON volvería a cortarse y
       // taparía la causa. Se cierra con el motivo en vez de fingir un cierre.
@@ -1845,6 +1955,7 @@ export class AgentSession {
       // Sin verificación posterior a la última edición no hay respuesta final.
       if (this.blockClosingForVerification()) return;
       const finalAnswer = native.thought || 'Objetivo completado.';
+      this.markClose('model');
       this.answer = finalAnswer;
       this.addStep({ type: 'thought', title: 'Finalizado', content: finalAnswer, status: 'completed' });
       this.emit({ type: 'finish', answer: finalAnswer });
@@ -1855,6 +1966,7 @@ export class AgentSession {
     }
 
     if (budget <= 0) {
+      this.markClose('budget');
       this.turns.push({ role: 'assistant', text: native.thought || '(sin salida)', ts: Date.now() });
       this.status = 'done';
       this.running = false;
@@ -1871,7 +1983,7 @@ export class AgentSession {
     }
     const results = await this.runParallel(executable.map((m) => ({ tool: m.name, input: m.args })));
     // Cancelado mientras corrían las tools: no se anotan resultados ni se sigue.
-    if (this.stopReason) return;
+    if (this.stopRequest) return;
     this.turns.push({ role: 'tool', text: `Resultados:\n${JSON.stringify(results).slice(0, 3000)}`, ts: Date.now() });
     if (this.turns.length > 10) this.turns = this.turns.slice(-10);
 
@@ -1923,6 +2035,7 @@ export class AgentSession {
         if (this.turns.length > 10) this.turns = this.turns.slice(-10);
         this.addStep({ type: 'thought', title: 'Finalizado', content: finalAnswer, status: 'completed' });
         this.emit({ type: 'finish', answer: finalAnswer });
+        this.markClose('cap');
         this.status = 'done';
         this.running = false;
         this.emit({ type: 'status', status: 'done' });
@@ -1939,6 +2052,7 @@ export class AgentSession {
       // no lleva su contenido y el modelo acababa releyendo los archivos.
       history: this.turns.map((turn) => ({ role: turn.role, content: turn.text })),
     }, this.abortCtrl.signal));
+    this.noteAnsweredBy(llmRes.answeredBy);
 
     if (llmRes.plan && llmRes.plan.length > 0) {
       const p = normalizePlan(llmRes.plan, this.plan);
@@ -1955,6 +2069,7 @@ export class AgentSession {
         // Mismo gate que en el camino nativo: el cierre del JSON tampoco pasa
         // sin una verificación posterior a la última edición de código.
         if (this.blockClosingForVerification()) return;
+        this.markClose('model');
         this.answer = llmRes.answer;
         this.addStep({ type: 'thought', title: 'Finalizado', content: llmRes.answer, status: 'completed' });
         this.emit({ type: 'finish', answer: llmRes.answer });
@@ -1973,6 +2088,7 @@ export class AgentSession {
         await this.finalizeChild(recentSteps);
         return;
       }
+      this.markClose('error');
       this.status = 'done';
       this.running = false;
       this.emit({ type: 'status', status: 'done' });
@@ -1988,6 +2104,7 @@ export class AgentSession {
         await this.finalizeChild(recentSteps);
         return;
       }
+      this.markClose('budget');
       this.status = 'done';
       this.running = false;
       this.emit({ type: 'status', status: 'done' });
@@ -2000,7 +2117,7 @@ export class AgentSession {
         this.emit({ type: 'tool_call', toolId: call.tool, input: call.input });
       }
       const results = await this.runParallel(executable.map((tc) => ({ tool: tc.tool, input: tc.input })));
-      if (this.stopReason) return;
+      if (this.stopRequest) return;
       this.turns.push({ role: 'tool', text: `Resultados:\n${JSON.stringify(results).slice(0, 3000)}`, ts: Date.now() });
       if (this.turns.length > 10) this.turns = this.turns.slice(-10);
       for (const r of results) {

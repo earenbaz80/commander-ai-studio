@@ -31,6 +31,7 @@ import {
 } from '../src/agent/loop.js';
 import { AgentOrchestrator } from '../src/agent/orchestrator.js';
 import type { AgentStep, ApprovalRequest } from '../src/agent/types.js';
+import { stopReasonForClose } from '../src/agent/sessionTypes.js';
 import { DEFAULT_BASE_URL } from './server.js';
 
 /** Los workspaces temporales viven bajo `tests/tmp-*`, que tsc ya excluye. */
@@ -560,8 +561,8 @@ export function stopReasonFor(
   timedOut: boolean
 ): EvalStopReason {
   if (timedOut) return 'timeout';
-  if (!closeReason || closeReason === 'model') return 'completed';
-  return 'error';
+
+  return stopReasonForClose(closeReason, null) === 'completed' ? 'completed' : 'error';
 }
 
 /** Ejecuta una tarea de principio a fin y devuelve su veredicto. */

@@ -262,6 +262,8 @@ export async function handleGeminiGenerate(req: Request, res: Response) {
           success: true,
           text: `⚡ *[Aviso: La cuota gratuita de tu API Key de Google se ha agotado en Google AI Studio (Rate Limit 429). Tu respuesta fue generada exitosamente mediante Inferencia Local sin cortes]*\n\n${localResult.text}`,
           metrics: localResult.metrics,
+          // Quién contestó: el cliente no debe deducirlo del aviso en el texto.
+          engine: 'local',
         });
       } catch (localErr: any) {
         // Sin runtime local no hay respuesta posible. Devolvemos qué falló en

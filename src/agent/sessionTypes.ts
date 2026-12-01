@@ -20,6 +20,48 @@ export type SessionMode = 'build' | 'plan' | 'readonly';
 export type SessionStatusV2 = 'idle' | 'running' | 'completed' | 'failed' | 'cancelled';
 
 /**
+ * Por qué cerró la última corrida, con el vocabulario del bucle.
+ *
+ * Sólo `model` es un cierre normal (el modelo dijo que terminó): `cap`,
+ * `budget`, `no-progress` y `gate` son cortes del propio bucle, y `error` y
+ * `stopped` son fallos y paradas externas. Sin esto, una sesión que se quedó
+ * en el tope de pasos se leía igual que una que terminó bien.
+ */
+export type SessionCloseReason =
+  | 'model'
+  | 'cap'
+  | 'budget'
+  | 'no-progress'
+  | 'gate'
+  | 'error'
+  | 'stopped';
+
+/**
+ * Etiqueta estable del cierre, para leer una corrida sin abrir el log.
+ *
+ * Los tres primeros valores coinciden con `stopReason` de las filas de evals;
+ * `cancelled` lo añade el servidor para una parada del usuario, que las evals
+ * no tienen.
+ */
+export type SessionStopReason = 'completed' | 'timeout' | 'cancelled' | 'error';
+
+/**
+ * Etiqueta del cierre a partir del motivo y de quién pidió parar.
+ *
+ * Es la única traducción: el servidor la usa para el estado y el arnés de
+ * evals para el veredicto de la fila, así que no pueden divergir.
+ */
+export function stopReasonForClose(
+  reason: SessionCloseReason | null | undefined,
+  requestedStop: 'user' | 'timeout' | null = null
+): SessionStopReason | null {
+  if (!reason) return null;
+  if (reason === 'model') return 'completed';
+  if (reason === 'stopped') return requestedStop === 'timeout' ? 'timeout' : 'cancelled';
+  return 'error';
+}
+
+/**
  * Marca de una corrida que no debe contarse como muestra válida.
  *
  * La sesión sigue `cancelled` porque el prompt no se decidió; `invalid` dice
@@ -311,6 +353,25 @@ export interface SessionStateV2 {
   answer?: string;
   /** Último error, si la sesión falló. */
   error?: string;
+  /** Motivo del cierre de la última corrida; ausente mientras corre. */
+  closeReason?: SessionCloseReason;
+  /**
+   * Código corto de la parada (`timeout` o `user`).
+   *
+   * No repite la frase del paso que ya explica el cierre; existe para que una
+   * parada por plazo se pueda releer como `timeout` y no como cancelación.
+   */
+  closeDetail?: string;
+  /** Cierre en una etiqueta, derivado de `closeReason`; no se escribe aparte. */
+  stopReason?: SessionStopReason;
+  /** Llamadas al modelo que costó la corrida: una por turno pedido. */
+  modelCalls?: number;
+  /**
+   * Quién produjo el último turno: el proveedor o el motor local de respaldo.
+   *
+   * Sin esto, una respuesta del motor local se leía igual que una remota.
+   */
+  answeredBy?: 'provider' | 'local';
   /** La corrida no es válida para medir y queda preparada su repetición. */
   invalid?: RunInvalidation;
   /**

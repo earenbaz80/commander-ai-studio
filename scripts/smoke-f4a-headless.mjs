@@ -163,6 +163,18 @@ const titles = (finalState?.steps ?? []).map((s) => s.title).filter(Boolean);
 log(`pasos (${titles.length}): ${titles.join(' | ').slice(0, 600)}`);
 const answerStep = [...(finalState?.steps ?? [])].reverse().find((s) => s.title === 'Finalizado');
 if (answerStep) log(`respuesta: ${String(answerStep.content).slice(0, 200)}`);
+// Cierre tal como lo devuelve el estado: es lo que permite leer la corrida
+// headless sin pasar por el arnes de evals.
+const closeReason = finalState?.closeReason ?? null;
+const stopReason = finalState?.stopReason ?? null;
+// Quien respondio y cuantas llamadas costo: una corrida del motor local cierra
+// igual que una remota y sin esto se contaba como evidencia valida.
+const answeredBy = finalState?.answeredBy ?? null;
+const modelCalls = finalState?.modelCalls ?? null;
+log(
+  `cierre: closeReason=${closeReason ?? '?'} stopReason=${stopReason ?? '?'} ` +
+    `answeredBy=${answeredBy ?? '?'} modelCalls=${modelCalls ?? '?'}`
+);
 
 const listed = await call('GET', '/api/agent/sessions');
 const ids = (listed.json?.sessions ?? []).map((s) => s.id);
@@ -181,6 +193,9 @@ check(!/hola/.test(after) && /adios/.test(after), 'el diff se aplico: nota.txt d
 check(finalState?.id === id || finalState?.id === undefined, `el estado devuelve el mismo id (${id})`);
 check(times === 1, 'el listado contiene el id exactamente una vez');
 check(String(finalState?.status) === 'completed', `la sesion cierra completed (fue ${finalState?.status})`);
+check(closeReason === 'model', `la sesion cierra por el modelo (closeReason=${closeReason})`);
+check(stopReason === 'completed', `stopReason=completed (fue ${stopReason})`);
+check(answeredBy !== 'local', `la corrida no la respondio el motor local (answeredBy=${answeredBy})`);
 
 log(fail.length === 0 ? '\nSMOKE OK' : `\nSMOKE CON ${fail.length} FALLO(S)`);
 process.exit(fail.length === 0 ? 0 : 1);

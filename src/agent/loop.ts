@@ -1,4 +1,5 @@
 import { uid } from './id';
+import type { SessionCloseReason } from './sessionTypes';
 import { RunPluginLifecycle, type PluginCloseOutcome, type PluginLifecycleContext } from './pluginLifecycle';
 import type { AgentOrchestrator } from './orchestrator';
 import type { AgentTask } from './types';
@@ -149,19 +150,12 @@ export const defaultAgentLLMClient: AgentLLMClient = {
 };
 
 /**
- * Motivo del cierre de una corrida. Sólo `model` es un cierre normal (el
- * modelo dijo que terminó): `cap`, `budget`, `no-progress` y `gate` son cortes
- * del propio bucle y `error`/`stopped` son fallos y paradas externas. Sin esto
- * el harness etiquetaba como `completed` cualquier corte que no fuera timeout.
+ * Motivo del cierre de una corrida.
+ *
+ * Vive en `sessionTypes` porque el servidor lo publica en el estado de la
+ * sesión; aquí se re-exporta con el nombre con el que lo consume el arnés.
  */
-export type AgentCloseReason =
-  | 'model'
-  | 'cap'
-  | 'budget'
-  | 'no-progress'
-  | 'gate'
-  | 'error'
-  | 'stopped';
+export type AgentCloseReason = SessionCloseReason;
 
 export class AgentLoop {
   private orchestrator: AgentOrchestrator;
