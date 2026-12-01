@@ -197,6 +197,39 @@ Capturar: la salida de los cuatro comandos y el `git rev-parse HEAD` usado.
 Si además se decide el punto abierto de PL5 (`repo` vs `public_repo`), eso va en su propio
 commit: no se mezcla con el cierre de F4.
 
+## 8 · Smoke headless del servidor empaquetado (opcional, no mueve casillas)
+
+`scripts/smoke-f4a-headless.mjs` repite sin ventana la secuencia que dispara el panel contra el
+servidor empaquetado: crea la sesión por HTTP con el `cwd` del workspace, abre el SSE, espera el
+`approval_request` con `diff`, aprueba con
+`POST /api/agent/sessions/:id/approvals/:approvalId {decision:"allow"}`, comprueba el archivo en
+disco y coteja el id en `GET /api/agent/sessions/:id` y en el listado.
+
+No sustituye a §2–§5: no hay webview, ni editor, ni clic en refs, ni reapertura del panel, y el
+servidor lee la clave del `.env` en vez del `SecretStorage`. Sirve para comprobar de una que el
+servidor empaquetado, la clave y la cuota responden antes de sentarse a la corrida manual, y para
+repetir la medición del [recibo §7](receipts/F4A-VSCODE-2026-11-30.md).
+
+```bash
+npm run build:cli                       # regenera cli-dist/commander.mjs y server.mjs
+node cli-dist/commander.mjs serve --port 3299 --host 127.0.0.1   # otra terminal, desde la raíz
+SMOKE_BASE=http://127.0.0.1:3299 node scripts/smoke-f4a-headless.mjs
+```
+
+| Variable | Default | Qué hace |
+| --- | --- | --- |
+| `SMOKE_BASE` | `http://127.0.0.1:3299` | Servidor ya arrancado a mano desde la raíz del repo. |
+| `SMOKE_MODEL` | vacío = modelo por defecto del CLI | Fija el modelo, útil si el default está en 429. |
+| `SMOKE_WS` | `.commander/f4a-vscode/smoke-ws` | Workspace desechable; el script lo recrea en cada corrida. |
+
+Sale 0 con los ocho chequeos en verde (`SMOKE OK`) y 1 con los fallos listados. Se corre desde la
+raíz del repo y nunca imprime la clave. Si el modelo devuelve 429, la sesión termina `failed` en
+pocos pasos y sin `approval_request`: eso mide la cuota, no el camino (§7 del recibo).
+
+Lo que el smoke **no** cubre sigue siendo lo que decide las casillas: la clave en
+`SecretStorage`, el arranque/reuso del servidor por `ensureServer`, el webview, el editor y la
+reapertura del panel. Por eso correrlo no cambia ninguna casilla.
+
 ## Estado al 2026-11-30
 
 C5 está **medido y marcado** en `ROADMAP.md` §3: `tests/vscodeExtensionBoundary.test.ts` (8/8,
