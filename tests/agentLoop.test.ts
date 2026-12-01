@@ -379,6 +379,62 @@ test('RepeatGuard avisa a partir de la segunda llamada idéntica y perdona tras 
   assert.deepEqual(guard.track([read]), [], 'tras editar, la misma lectura es legítima');
 });
 
+test('RepeatGuard recuerda los archivos que la sesion escribio', () => {
+  const guard = new RepeatGuard();
+  const read = { tool: 'fs.read', input: { path: 'src/a.ts' } };
+
+  assert.equal(guard.ownWritePath(read, '/workspace/demo'), undefined, 'sin escritura no hay aviso propio');
+  guard.noteWrite('fs.read', { path: 'src/a.ts' }, '/workspace/demo');
+  assert.equal(guard.ownWritePath(read, '/workspace/demo'), undefined, 'solo cuentan fs.write y fs.edit');
+
+  guard.noteWrite('fs.edit', { path: '/workspace/demo/src/a.ts', oldString: 'x', newString: 'y' }, '/workspace/demo');
+  assert.equal(guard.ownWritePath(read, '/workspace/demo'), 'src/a.ts', 'la ruta relativa resuelve al mismo archivo');
+  assert.equal(
+    guard.ownWritePath({ tool: 'fs.read', input: { path: 'src/b.ts' } }, '/workspace/demo'),
+    undefined,
+    'otro archivo no es una escritura propia'
+  );
+
+  guard.reset();
+  assert.equal(
+    guard.ownWritePath(read, '/workspace/demo'),
+    'src/a.ts',
+    'vaciar la ventana de repeticiones no olvida lo escrito'
+  );
+
+  guard.clear();
+  assert.equal(guard.ownWritePath(read, '/workspace/demo'), undefined, 'una corrida nueva empieza sin escrituras');
+});
+
+test('AgentLoop avisa con el archivo escrito cuando el modelo lo relee', async () => {
+  const { orchestrator, steps } = createMockOrchestrator();
+  let turns = 0;
+  let loop: AgentLoop;
+  const client: AgentLLMClient = {
+    callJson: async () => ({ finish: true, answer: 'no debería usarse' }),
+    callTools: async () => {
+      turns += 1;
+      if (turns > 3) return { thought: 'listo', calls: [] };
+      // La edición ya se aplicó en esta sesión: sin servidor el mock no la
+      // ejecuta, así que se registra como lo haría `noteWrites` tras un `ok`.
+      if (turns === 1) (loop as any).repeats.noteWrite('fs.edit', { path: 'src/a.ts' }, '.');
+      return { thought: 'releo lo que acabo de editar', calls: [{ name: 'fs_read', args: { path: 'src/a.ts' } }] };
+    },
+  };
+  loop = new AgentLoop(orchestrator, 'gemini-2.0-flash', client);
+
+  await loop.start({ id: 'rep-2', goal: 'Test goal', cwd: '.', maxSteps: 20 });
+  try {
+    const warned = await waitFor(() => steps.some((step) => step.title === 'Lectura repetida'));
+    assert.ok(warned, 'el bucle debe bloquear la relectura del archivo editado');
+    const step = steps.find((s) => s.title === 'Lectura repetida');
+    assert.match(String(step?.content), /sin cambios en src\/a\.ts/);
+    assert.match(String(step?.content), /escribiste en esta sesión/);
+  } finally {
+    loop.stop();
+  }
+});
+
 test('AgentLoop registra un aviso cuando el modelo repite la misma llamada', async () => {
   const { orchestrator, steps } = createMockOrchestrator();
   let turns = 0;
