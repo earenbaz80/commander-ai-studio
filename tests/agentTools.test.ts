@@ -126,6 +126,39 @@ test('fs.edit reemplaza texto exacto', async () => {
   assert.equal(fs.readFileSync(TEST_FILE, 'utf8'), 'Hola Commander');
 });
 
+test('fs.edit sin archivo dice la ruta resuelta y el workspace', async () => {
+  const res = await executeAgentTool('fs.edit', {
+    path: 'tests/tmp/no-existe-edit.txt',
+    oldString: 'a',
+    newString: 'b',
+  });
+  assert.equal(res.ok, false);
+  const error = String(res.error);
+  const rootReal = fs.realpathSync.native(WORK_ROOT);
+  assert.match(error, /No existe: tests\/tmp\/no-existe-edit\.txt/);
+  assert.ok(
+    error.includes(path.join(rootReal, 'tests', 'tmp', 'no-existe-edit.txt')),
+    `el error debe incluir la ruta resuelta: ${error}`
+  );
+  assert.ok(error.includes(rootReal), `el error debe incluir el workspace: ${error}`);
+  assert.match(error, /fs\.list|fs\.glob/, 'debe decir cómo comprobar la ruta');
+});
+
+test('fs.write sobre un directorio dice la ruta resuelta y el workspace', async () => {
+  const dir = path.join(TEST_DIR, 'carpeta-destino');
+  fs.mkdirSync(dir, { recursive: true });
+
+  const res = await executeAgentTool('fs.write', { path: 'tests/tmp/carpeta-destino', content: 'x' });
+  assert.equal(res.ok, false);
+  const error = String(res.error);
+  const rootReal = fs.realpathSync.native(WORK_ROOT);
+  assert.ok(
+    error.includes(path.join(rootReal, 'tests', 'tmp', 'carpeta-destino')),
+    `el error debe incluir la ruta resuelta: ${error}`
+  );
+  assert.ok(error.includes(rootReal), `el error debe incluir el workspace: ${error}`);
+});
+
 test('fs.edit con replaceAll reemplaza todas las ocurrencias', async () => {
   fs.writeFileSync(TEST_FILE, 'foo bar foo', 'utf8');
   const req = mockReq({ toolId: 'fs.edit', input: { path: 'tests/tmp/test.txt', oldString: 'foo', newString: 'baz', replaceAll: true } });

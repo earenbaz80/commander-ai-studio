@@ -96,6 +96,21 @@ function agentSafePath(p: string, root?: string): string {
   return resolveProjectPath(p, root).abs;
 }
 
+/**
+ * Error de ruta inexistente con lo que el modelo necesita para corregir de una:
+ * a qué ruta se resolvió y cuál es el workspace.
+ *
+ * En T2 (2026-11-30) un `fs.edit` con la ruta relativa a la raíz del repo devolvía
+ * sólo «No existe: …», sin decir contra qué workspace se había resuelto, y el
+ * modelo respondió releyendo archivos hasta agotar el presupuesto.
+ */
+function missingPathError(requested: string, resolved: { abs: string; root: string }): string {
+  return (
+    `No existe: ${requested} (resuelta a ${resolved.abs}; workspace ${resolved.root}). ` +
+    'Comprueba la ruta con fs.list o fs.glob y usa una ruta relativa al workspace.'
+  );
+}
+
 function agentRateOk(ip: string): boolean {
   const now = Date.now();
   const e = (agentRate as Map<string, { count: number; reset: number }>).get(ip);
@@ -806,20 +821,34 @@ async function executeAgentToolCore(
     if (isSensitivePath(p)) return { ok: false, error: SENSITIVE_READ_MESSAGE, status: 403 };
     const pathErr = enforcePath(perms, p, 'write');
     if (pathErr) return { ok: false, error: pathErr, status: 403 };
-    const target = agentSafePath(p, rootHint);
+    const resolved = resolveProjectPath(p, rootHint);
+    const target = resolved.abs;
+    if (fs.existsSync(target) && fs.statSync(target).isDirectory()) {
+      return {
+        ok: false,
+        error:
+          `Es un directorio: ${p} (resuelta a ${resolved.abs}; workspace ${resolved.root}). ` +
+          'Usa una ruta de archivo dentro del workspace.',
+      };
+    }
     if (fs.existsSync(target) && !input.overwrite) {
       return { ok: false, error: 'Archivo existe. Usa overwrite: true' };
     }
     // Snapshot del estado previo (undo). Nunca debe bloquear la escritura.
-    let rootAbs = target;
+    let rootAbs = resolved.root;
     try {
-      const resolved = resolveProjectPath(p, rootHint);
-      rootAbs = resolved.root;
       const rel = path.relative(resolved.root, resolved.abs).split(path.sep).join('/');
       if (rel) snapshotPath(resolved.root, rel, `fs.write ${p}`, 'fs.write');
     } catch { /* ignore */ }
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    fs.writeFileSync(target, content, 'utf8');
+    try {
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, content, 'utf8');
+    } catch (e: any) {
+      // ENOENT acá es una ruta que no se pudo crear (un padre que es archivo o
+      // un workspace que ya no está): el modelo necesita saber cuál era.
+      if (e?.code === 'ENOENT') return { ok: false, error: missingPathError(p, resolved) };
+      throw e;
+    }
     try { invalidateIndex(rootAbs); } catch { /* ignore */ }
     invalidateCodeIntel(rootAbs);
     // Hooks de cambio de archivo: formateador sobre el archivo recién escrito.
@@ -835,8 +864,9 @@ async function executeAgentToolCore(
     if (isSensitivePath(p)) return { ok: false, error: SENSITIVE_READ_MESSAGE, status: 403 };
     const pathErr = enforcePath(perms, p, 'write');
     if (pathErr) return { ok: false, error: pathErr, status: 403 };
-    const target = agentSafePath(p, rootHint);
-    if (!fs.existsSync(target)) return { ok: false, error: `No existe: ${p}` };
+    const resolved = resolveProjectPath(p, rootHint);
+    const target = resolved.abs;
+    if (!fs.existsSync(target)) return { ok: false, error: missingPathError(p, resolved) };
     // Varias ediciones en una sola pasada: o entran todas, o no se escribe nada.
     // Se aplican en orden sobre el texto en memoria, así una edición puede
     // depender del resultado de la anterior (lo normal al renombrar).
