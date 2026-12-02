@@ -83,12 +83,12 @@
   <div><b>Reglas de marcado.</b> Un paso llega a 100 % sólo con evidencia en el árbol o una corrida real (test, recibo, instalación comprobada). <span class="mark done">[x]</span> cerrado · <span class="mark partial">[~]</span> en curso · <span class="mark todo">[ ]</span> sin empezar.</div>
   <div style="margin-top:6px"><b>Cómo se actualiza.</b> Los datos viven en el bloque <code>&lt;script id="plan"&gt;</code> de este archivo (peso y % por paso). Al cerrar un paso se sube su <code>progress</code> y se anota la evidencia; los porcentajes de fase y el global se recalculan ponderados al abrir la página.</div>
   <div style="margin-top:6px"><b>Publicado en.</b> <a href="https://earenbaz80.github.io/commander-ai-studio/roadmap-autonomo.html">earenbaz80.github.io/commander-ai-studio/roadmap-autonomo.html</a> — versión gráfica de este documento.</div>
-  <div style="margin-top:6px"><b>Fuentes.</b> docs/parity/baseline-2026-11.md · docs/parity/dogfooding-g1-d5.md · docs/parity/receipts/G1-T10-15-2026-11-23.md · docs/parity/receipts/G2-REVIEW-2026-11-25.md · tests/agentLoop.test.ts · tests/cli/verifyGate.test.ts · tests/cli/defaultPermissions.test.ts · tests/pair*.test.ts · npm run build:cli.</div>
+  <div style="margin-top:6px"><b>Fuentes.</b> docs/parity/baseline-2026-11.md · docs/parity/dogfooding-g1-d5.md · docs/parity/receipts/G1-T10-15-2026-11-23.md · docs/parity/receipts/G2-REVIEW-2026-11-25.md · tests/agentLoop.test.ts · tests/cli/verifyGate.test.ts · tests/cli/defaultPermissions.test.ts · tests/pair*.test.ts · npm run build:cli · docs/parity/receipts/G1-T10-16-2026-11-30.md · docs/parity/receipts/G1-T2-01-2026-11-30.md.</div>
 </footer>
 
 <script type="application/json" id="plan">
 {
-  "updated": "2026-11-26",
+  "updated": "2026-12-02",
   "phases": [
     {
       "id": "V0",
@@ -112,7 +112,7 @@
       "name": "V1 · Fiabilidad medida",
       "goal": "Que la autonomía se pueda demostrar: subagentes que cierran bien, baseline y gate en todas las superficies.",
       "steps": [
-        { "id": "V1-1", "title": "T10: dos subagentes en paralelo que cierran bien (allowlist + worktree)", "weight": 3, "progress": 70, "evidence": "0/3 en las 24 (0/9 con las extras); 24 líneas T10 de diagnóstico y 3 passed en esa serie; la tanda G1-T10-15 dio 6/6 con los siete checks fuera de las 24 tras cerrar G1-SUBAGENT-CLOSE · recibo G1-T10-15-2026-11-23; T10 no es regla de puerta y falta confirmarlo en las 24" },
+        { "id": "V1-1", "title": "T10: dos subagentes en paralelo que cierran bien (allowlist + worktree)", "weight": 3, "progress": 70, "evidence": "0/3 en las 24 (0/9 con las extras); 24 líneas T10 de diagnóstico y 3 passed en esa serie; la tanda G1-T10-15 dio 6/6 con los siete checks fuera de las 24 tras cerrar G1-SUBAGENT-CLOSE · recibo G1-T10-15-2026-11-23; G1-T10-16 del 2026-11-30 dio 4/6 sin turno vacío y cerró G1-EMPTY-TURN; los cierres del 2026-12-01 (closeReason, answeredBy, modelCalls) están en ROADMAP §6; T10 no es regla de puerta y falta confirmarlo en las 24" },
         { "id": "V1-2", "title": "Baseline de 24 corridas en verde sostenido", "weight": 3, "progress": 30, "evidence": "F0: 8/24 (T1 3/3, T7 3/3, T3 y T5 1/2, resto 0)" },
         { "id": "V1-3", "title": "Gate de verificación también en escritorio y servidor", "weight": 2, "progress": 100, "evidence": "`refusalForClosing` en src/agent/verifyGate.ts · servidor (agentSession.ts) y escritorio (src/agent/loop.ts) alimentan el gate con ediciones y shell.run, ambos dialectos · tests/agentVerifyGate.api.test.ts, agentLoop.test.ts y agentTaskIntegration.test.ts · 6276e6e" },
         { "id": "V1-4", "title": "Dogfooding G1 ejecutado (5 días, 24 corridas comparadas)", "weight": 2, "progress": 60, "evidence": "D5 4/4 passed; G1 NO CERRADA con la única regla del p95 en rojo · T10 0/3 en las 24, declarado fuera de la puerta · recibo G1-DOGFOOD-2026-11-12 · bloque de medición de aprobación fuera del roadmap por decisión del 2026-11-23: no se ejecuta y G1 sigue abierta" },
