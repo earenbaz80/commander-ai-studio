@@ -229,6 +229,86 @@ evals, y una respuesta del motor local falla el chequeo en vez de contar como co
 corre desde la raíz del repo y nunca imprime la clave. Si el modelo devuelve 429, la sesión termina `failed` en
 pocos pasos y sin `approval_request`: eso mide la cuota, no el camino (§7 del recibo).
 
+### 8.1 Ejemplo de la salida con los once chequeos
+
+Forma de la transcripción de una corrida **válida** (una respuesta del proveedor). Los ids y los
+conteos cambian en cada corrida; lo que no cambia son las once líneas `OK` y la de `cierre:`.
+
+```text
+workspace: <repo>\.commander\f4a-vscode\smoke-ws
+antes  nota.txt = "hola mundo\n"
+POST /api/agent/sessions -> 200 sessionId=sess_XXXXXXXX model=gemini-3.5-flash status=running
+GET /stream -> 200 text/event-stream; charset=utf-8
+approval_request id=apr_XXXXXXXX tool=fs.edit input={"path":"nota.txt","oldString":"hola","newString":"adios"}
+diff presente: 6 lineas
+  | --- a/nota.txt
+  | +++ b/nota.txt
+  | @@ -1,2 +1,2 @@
+  | -hola mundo
+  | +adios mundo
+  |
+POST /approvals/apr_XXXXXXXX {allow} -> 200 {"success":true,"approvalId":"apr_XXXXXXXX","decision":"allow"}
+GET /sessions/sess_XXXXXXXX -> 200 status=completed pasos=5
+despues nota.txt = "adios mundo\n"
+pasos (5): Inicio | fs.read | fs.edit | Razonamiento | Finalizado
+respuesta: listo
+cierre: closeReason=model stopReason=completed answeredBy=provider modelCalls=3
+GET /api/agent/sessions -> 200 sesiones=1 ocurrencias_de_sess_XXXXXXXX=1
+eventos SSE: 11 · tipos: status, tool_call, tool_result, approval_request, approval_result, thought, answer, gone
+approval_result: allow latencyMs=?
+OK   SSE abre con 200 y text/event-stream
+OK   llega approval_request por SSE
+OK   la aprobacion trae diff
+OK   la decision se confirma con approval_result
+OK   el diff se aplico: nota.txt dice "adios"
+OK   el estado devuelve el mismo id (sess_XXXXXXXX)
+OK   el listado contiene el id exactamente una vez
+OK   la sesion cierra completed (fue completed)
+OK   la sesion cierra por el modelo (closeReason=model)
+OK   stopReason=completed (fue completed)
+OK   la corrida no la respondio el motor local (answeredBy=provider)
+
+SMOKE OK
+exit=0
+```
+
+### 8.2 Qué falla cuando responde el motor local
+
+Misma secuencia, pero el proveedor agotó la cuota: los diez primeros chequeos siguen en verde
+porque el respaldo local escribe el archivo y contesta, y **sólo el undécimo** distingue la
+corrida. Cierre medido el 2026-12-01 12:44 UTC (`sess_e2c3e86a`, dos respuestas de Gemini y 429 en
+el tercer turno):
+
+```text
+respuesta: ⚡ *[Aviso: La cuota gratuita de tu API Key de Google se ha agotado … Inferencia Local …]*
+
+listo
+cierre: closeReason=model stopReason=completed answeredBy=local modelCalls=3
+…
+OK   la sesion cierra completed (fue completed)
+OK   la sesion cierra por el modelo (closeReason=model)
+OK   stopReason=completed (fue completed)
+FALLO la corrida no la respondio el motor local (answeredBy=local)
+
+SMOKE CON 1 FALLO(S)
+exit=1
+```
+
+Cómo leerlo:
+
+- **`answeredBy` es el único campo que delata el respaldo.** `closeReason=model` y
+  `stopReason=completed` son ciertos también acá: el bucle terminó porque el turno de cierre llegó,
+  sólo que lo produjo el motor local.
+- **`modelCalls=3` no alcanza para detectarlo.** Cuenta los turnos pedidos, y el turno que recibió
+  429 y cayó al respaldo también cuenta; por eso hay que mirar `answeredBy` y no el número.
+- **Una corrida así no es evidencia de T2** ni de ninguna tarea que mida al proveedor: el archivo
+  queda escrito y los checks de la tarea pueden pasar, pero el turno final no lo dio el modelo.
+- **Si el 429 llega antes de la aprobación**, la corrida no tiene motor local disponible: termina
+  `failed` en 3 pasos, sin `approval_request` ni `diff`, y el smoke sale con 7 fallos. Eso mide la
+  cuota, no el camino.
+- **Para contar el gasto**, el log del servidor dice cuántas respuestas dio Gemini:
+  `grep -c "Gemini API Response received" <log>`; una corrida válida gasta 2–3.
+
 Lo que el smoke **no** cubre sigue siendo lo que decide las casillas: la clave en
 `SecretStorage`, el arranque/reuso del servidor por `ensureServer`, el webview, el editor y la
 reapertura del panel. Por eso correrlo no cambia ninguna casilla.
