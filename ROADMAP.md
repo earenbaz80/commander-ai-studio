@@ -1,6 +1,6 @@
 # Roadmap autónomo — Commander AI Studio
 
-> **Instantánea:** 2026-11-23. **Éste es el único roadmap del proyecto.** Paridad F0–F6, plataforma PL0–PL7 y UX 1.0 viven aquí con sus criterios, su alcance, sus métricas y su evidencia; la comparación con los competidores está en §8 y las reglas de cierre en §9. No hay otros documentos de roadmap: `ROADMAP_PARITY.md`, `ROADMAP_PLATFORM.md` y `ROADMAP_UX.md` se retiraron y sus enlaces vivos apuntan a este archivo.
+> **Instantánea:** 2026-12-02. **Éste es el único roadmap del proyecto.** Paridad F0–F6, plataforma PL0–PL7 y UX 1.0 viven aquí con sus criterios, su alcance, sus métricas y su evidencia; la comparación con los competidores está en §8 y las reglas de cierre en §9. No hay otros documentos de roadmap: `ROADMAP_PARITY.md`, `ROADMAP_PLATFORM.md` y `ROADMAP_UX.md` se retiraron y sus enlaces vivos apuntan a este archivo.
 >
 > **Vista publicada:** [roadmap autónomo](https://earenbaz80.github.io/commander-ai-studio/roadmap-autonomo.html) — 69 % hacia el multiagente autónomo (2026-11-26), 15 de 27 pasos cerrados, con el avance por paso y su evidencia (fuente: [docs/roadmap-autonomo.html](docs/roadmap-autonomo.html)). Es una vista de este mismo roadmap con su propia numeración; el mapeo está en §7.
 >
@@ -310,6 +310,23 @@ Los cuatro son de diagnóstico o de producto: ninguno tiene número en GitHub, n
 | [G1-T2-READ-LOOP](docs/parity/issues/G1-T2-READ-LOOP.md) | **Abierto** | T2 sigue **0/2** en F0 y en G1 | Guardas de lecturas, tope de avisos y cierre del callejón de `fs.propose` aplicados; el criterio no se toca |
 | [G1-APPROVAL-SHELL-TAIL](docs/parity/issues/G1-APPROVAL-SHELL-TAIL.md) | **Abierto** | Cola de `shell.run` de CAL4 (10 de 21 `allow` > 15 151 ms, p95 26 820 ms), evidencia descriptiva | P0 y P1 implementados; el **P2 (CAL4H) en pausa** por decisión del 2026-11-23 |
 | [G1-SUBAGENT-CLOSE](docs/parity/issues/G1-SUBAGENT-CLOSE.md) | **Cerrado** (2026-11-23) | T10 sigue **0/3** en las 24 (0/9 con las extras) | Cierre sobre el **6/6 con siete checks** de [`G1-T10-15`](docs/parity/receipts/G1-T10-15-2026-11-23.md); riesgo residual `prunable` declarado. La re-medición más reciente de T10 es [`G1-T10-16`](docs/parity/receipts/G1-T10-16-2026-11-30.md): 4/6, sin turno vacío, y el issue que cierra es `G1-EMPTY-TURN` |
+
+### Cierres de sesión medidos el 2026-12-01
+
+Cuatro corridas del servidor empaquetado con `gemini-3.5-flash`, leídas de `.commander/agent-sessions/` y de los logs del servidor. `closeReason` y `stopReason` ya estaban en el estado de las dos últimas; `answeredBy` y `modelCalls` se publicaron con el commit `b45c32d` el mismo día pero **después** de estas corridas, así que no quedaron persistidos: `modelCalls` se reconstruye del log (una respuesta de Gemini por turno pedido) y `answeredBy` del aviso que trae la respuesta. Es reconstrucción, no relectura del estado.
+
+| Sesión | Hora (UTC) | Pasos | Tools | `closeReason` | `stopReason` | `answeredBy` | `modelCalls` | Desenlace |
+| --- | --- | ---: | ---: | --- | --- | --- | ---: | --- |
+| `sess_873e8e58` | 10:09 | 5 | 2 | sin persistir | sin persistir | `provider` | 3 | Aprobó el diff, `nota.txt` quedó en `adios mundo` y respondió `listo`; sin 429 |
+| `sess_e917d70d` | 12:01 | 3 | 0 | `error` | `error` | — | sin medir | Falló el tool-use del proveedor antes de cualquier aprobación; el smoke dio 7 fallos |
+| `sess_36a69a0d` | 12:14 | 5 | 2 | `model` | `completed` | `provider` | 3 | Calibración previa a T2: mismo camino corto que la primera, sin 429 |
+| `sess_e2c3e86a` | 12:44 | 5 | 2 | `model` | `completed` | `local` | 3 | T2-A: 429 en el tercer turno, el turno lo contestó el motor local (`⚡ … Inferencia Local`); **evidencia de T2 invalidada** |
+
+Lo que estos números dicen y lo que no:
+
+- **Un cierre `completed` no prueba una corrida válida.** `sess_e2c3e86a` cerró `model`/`completed`, escribió el archivo y pasó los diez chequeos de entonces, pero el último turno lo produjo el motor local: el proveedor agotó la cuota en el segundo turno y el tercer pedido recibió 429. Por eso el smoke falla ahora si `answeredBy === 'local'` y muestra `modelCalls`.
+- **El coste de las tres corridas completas es de 3 llamadas al modelo y 2 herramientas** (`fs.read` y `fs.edit`): el camino corto no es lo que falla.
+- **T2 sigue 0/2.** Las dos corridas válidas que faltan no se ejecutaron: la cuota gratuita de Gemini es de 20 peticiones/día por proyecto y modelo, y volvía a las 08:00Z del 2026-12-02. Nada de esto mueve las casillas de F4A: C1–C4 siguen `[ ]`.
 
 ## 7. Vista gráfica y mapeo de etiquetas
 
