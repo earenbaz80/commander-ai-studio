@@ -329,10 +329,12 @@ Veredicto de 4A: **5/5**. F4: **11/11**.
 - No convierte el criterio 4 en «el escritorio se conecta a un servidor remoto»: sigue siendo la
   misma máquina y el mismo `serverUrl`.
 - Fuera del mínimo de 4A: marketplace, LSP propio, JetBrains/Zed/Xcode y VSIX multiplataforma.
+- C1–C3 tienen un harness automático (§13) que repite este guion sin manos; el recibo y el
+  veredicto siguen siendo de una persona.
 
-## 13 · Lo que ya está automatizado
+## 13 · Lo que ya está automatizado (C1–C3)
 
-Fuera del pre-push a propósito: abre un editor real.
+Dos piezas, ambas fuera del pre-push a propósito: abren un editor real y gastan cuota de modelo.
 
 ### 13.1 · `npm run vscode:profile` — perfil limpio con el VSIX
 
@@ -361,3 +363,50 @@ Code, sha256, tamaño, extensiones instaladas y la ruta del perfil.
 Ejemplo para el recibo: `npm run vscode:profile -- --sha256 afe29982c9e143827d3e1eeb7b7e86a3c2a48d98a17c1ed74e7380960315d6c0`.
 Es la mitad de C1 (y el paso 2 de C4: perfil limpio con el artefacto correcto) hecha comando.
 
+### 13.2 · `npm run test:vscode` — el harness
+
+`playwright.vscode.config.ts` corre `tests/e2e/vscode/f4a.spec.ts` (3 tests, en serie, sin
+reintentos, `test-results/vscode/`). Lo que hace:
+
+1. Perfil temporal + VSIX instalado; workspace git temporal (con `.commander/` ignorado) y el
+   servidor **empaquetado** (`cli-dist/commander.mjs serve`) en un home propio, con
+   `commander.serverUrl` apuntándole. La clave se lee de entorno o `.env` y nunca se imprime.
+2. Lanza VS Code con `--remote-debugging-port` y maneja la ventana por CDP: paleta con
+   `Input.dispatchKeyEvent` + `Input.insertText`, y el webview del chat por `Target.setAutoAttach`
+   → `#active-frame` (el panel no está en `/json/list`).
+
+| Test | Qué afirma |
+| --- | --- |
+| **C1** | sólo nuestra extensión instalada · `Commander: Leer y explicar el archivo` y `Revisar los cambios sin commitear` completan un turno y no escriben (`git status` idéntico) · `Commander: Editar el archivo` abre la tarjeta de aprobación con el diff, y el id del panel es el de la sesión que lista el servidor |
+| **C2** | `Denegar` deja el estado en «denegado» y el archivo **sin** tocar · `Permitir` escribe `buenas, ` en disco, el editor abierto lo refleja y `git status` muestra `src/saludo.ts` |
+| **C3** | una tarea con `fs.grep` produce refs; pulsar `saludo.ts:N` abre el archivo y la barra marca `Ln N` |
+
+Cada escenario arranca **sesión nueva**: cierra los editores, reinicia el servidor con un home
+limpio y reabre el panel. No es adorno — con `gemini-3.5-flash-lite` el modelo repite la respuesta
+del turno anterior si arrastra contexto, y el escenario deja de ser determinista.
+
+Variables: `F4A_MODEL` (por defecto `gemini-3.5-flash-lite`), `F4A_VSIX`, `F4A_KEEP=1` (conserva
+perfil y workspace para inspeccionar), `VSCODE_EXE` / `VSCODE_BIN`. Si falta el VSIX, VS Code, la
+clave o `cli-dist/commander.mjs`, los tres tests se **saltan con el motivo**. Las capturas de cada
+paso quedan en `test-results/vscode/*.png` y son la evidencia visual del recibo.
+
+Cuota medida el 2026-12-03 con la clave gratuita: `gemini-3.5-flash` y `gemini-3.1-pro-preview`
+→ 429, `gemini-3.8-flash` → 503; sólo `gemini-3.5-flash-lite` responde. Con ese modelo los tres
+tests tardan ~2–3 min.
+
+### 13.3 · CI y lo que sigue siendo manual
+
+Job **`vscode-e2e`** en [`.github/workflows/tests.yml`](../../.github/workflows/tests.yml): aparte de
+`e2e`, con `needs: lint-and-test`, sólo en PRs contra `main`, con VS Code portable y
+`secrets.GEMINI_API_KEY`. No está en el pre-push.
+
+Sigue necesitando mano humana:
+
+- **C4**: lo cubre `tests/vscodeExtensionBoundary.test.ts` y `agentSessionReattach.test.ts`; el
+  harness no lo repite.
+- **El recibo y el veredicto** (§9): leer las capturas, decidir si el panel «se ve bien» y firmar.
+- **La config global** (`~/.config/commander/config.json`): el harness usa un home propio y no la
+  toca; comprobar que sigue intacta es parte del guion manual.
+- **Fuera de Windows**: el harness usa `taskkill` y `%TEMP%`; no se midió en macOS/Linux.
+- **Calidad de la respuesta del modelo**: los tests afirman mecánica (turno, diff, archivo, refs),
+  no que el texto sea bueno.

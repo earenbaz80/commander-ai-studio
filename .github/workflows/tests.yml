@@ -376,3 +376,62 @@ jobs:
           name: playwright-report
           path: playwright-report/
           retention-days: 7
+
+  # C1–C3 de F4A contra la extensión instalada de verdad: un VS Code portable
+  # con perfil temporal, el VSIX recién empaquetado y el panel manejado por CDP.
+  # Va aparte del pre-push y de `e2e` a propósito: necesita VS Code, el CLI
+  # empaquetado y cuota real de modelo (medido: ~6-9 min por corrida con
+  # gemini-3.5-flash-lite). Si falta el secreto, los specs se saltan con el
+  # motivo en vez de fingir un pase.
+  vscode-e2e:
+    name: E2E extensión VS Code (F4A C1–C3)
+    timeout-minutes: 40
+    needs: lint-and-test
+    if: github.event_name != 'pull_request' || github.base_ref == 'main'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci --ignore-scripts
+
+      - name: Build web
+        run: npm run build
+
+      # El harness apunta la extensión al servidor empaquetado, no al de dev.
+      - name: Build CLI (servidor empaquetado)
+        run: npm run build:cli
+
+      - name: Empaquetar la extensión (VSIX)
+        working-directory: vscode-extension
+        run: npm run package
+
+      # El ZIP portable trae `Code.exe` en la raíz y el CLI en `bin/`: el
+      # harness los toma de VSCODE_EXE / VSCODE_BIN.
+      - name: VS Code portable
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri 'https://update.code.visualstudio.com/latest/win32-x64-archive/stable' -OutFile vscode.zip
+          Expand-Archive vscode.zip -DestinationPath .vscode-test
+          "VSCODE_EXE=$PWD/.vscode-test/Code.exe" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "VSCODE_BIN=$PWD/.vscode-test/bin/code.cmd" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: E2E de la extensión (C1–C3)
+        run: npm run test:vscode
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+
+      # Las capturas de cada paso son la evidencia del recibo de F4A: se suben
+      # también en verde (son la prueba de lo que se vio en pantalla).
+      - name: Capturas (evidencia)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: vscode-e2e-capturas
+          path: test-results/vscode/
+          if-no-files-found: warn
+          retention-days: 7

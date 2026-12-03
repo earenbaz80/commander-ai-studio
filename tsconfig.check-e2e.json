@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.json",
+  "exclude": ["node_modules"],
+  "include": ["tests/e2e/vscode/**/*.ts", "scripts/vscode-clean-profile.mjs"],
+  "compilerOptions": {
+    "noEmit": true,
+    "esModuleInterop": true,
+    "types": ["node"],
+    "lib": ["ES2022", "DOM", "DOM.Iterable"]
+  }
+}
