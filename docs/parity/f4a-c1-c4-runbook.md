@@ -5,6 +5,14 @@
 VS Code lo hacen tus manos: este guion no conduce la ventana real ni lee capturas de apps
 nativas. Lo único automatizado de antemano es la construcción del `.vsix` y su hash (§1).
 
+**Estado al 2026-12-03 — C1–C3 ya no dependen de tu ventana.** Los tres criterios los corre el job
+`vscode-e2e` de [`.github/workflows/tests.yml`](../../.github/workflows/tests.yml) con el harness
+`npm run test:vscode` (§13.2), sobre un perfil temporal, el servidor empaquetado y `VS Code`
+portable. Lo único que falta para verlos en verde es cargar el secreto **`GEMINI_API_KEY`**
+(Settings → Secrets and variables → Actions): sin él el job falla en su primer paso, `Verificar
+GEMINI_API_KEY`, a propósito —un verde con los tres specs saltados sería un falso verde— y el
+resto de los pasos queda `skipped`. **C4 sigue siendo a mano** (§13.3): el harness no lo repite.
+
 **Qué se gana:** marcar C1–C4 deja 4A en **5/5** y la fase F4 pasa de **7/11** a **11/11**
 (4B ya tiene sus seis criterios). C5 no se re-mide: sigue sostenido por
 [`../vscode-extension-f4a.md`](../vscode-extension-f4a.md) y el
@@ -398,7 +406,23 @@ tests tardan ~2–3 min.
 
 Job **`vscode-e2e`** en [`.github/workflows/tests.yml`](../../.github/workflows/tests.yml): aparte de
 `e2e`, con `needs: lint-and-test`, en push y en PRs contra `main` **del propio repo**,
-`windows-latest`, 40 minutos de tope. No está en el pre-push. Pasos, en orden:
+`windows-latest`, 40 minutos de tope. No está en el pre-push.
+
+**Este job es el que corre C1–C3.** No hay que repetirlos a mano: su contenido es
+`npm run test:vscode`, es decir los tres tests del harness (§13.2) —perfil limpio, servidor
+empaquetado y CDP—, y el artefacto `vscode-e2e-capturas` guarda las capturas de cada paso. Lo
+único que falta para verlos en verde es el secreto `GEMINI_API_KEY`; **C4 no está en el job** y
+sigue siendo manual (ver el final de esta sección).
+
+Estado del 2026-12-03: el job ya corre, pero se corta en el paso 1. En el run
+[#337](https://github.com/earenbaz80/commander-ai-studio/actions/runs/47146176492) el log de
+`Verificar GEMINI_API_KEY` muestra `GEMINI_API_KEY: ` vacío, el `Write-Error` «Falta el secreto
+GEMINI_API_KEY: sin clave no corren C1-C3 y el job no puede salir verde» y
+`Process completed with exit code 1`; los pasos 2–7 quedaron `skipped`. En el mismo run el job
+general de Playwright salió en verde con el spec F4A excluido (`--grep-invert`), así que C1–C3
+tienen un solo camino en CI: este job.
+
+Pasos, en orden:
 
 1. **`Verificar GEMINI_API_KEY`**: si el secreto falta, el job falla ahí mismo (con el motivo) en
    vez de terminar verde con los specs saltados. Un verde del job significa que C1–C3 corrieron.
