@@ -426,6 +426,13 @@ test('T9 · reanudar una sesión conserva historial y no repite la tool', async 
   );
 });
 
+/** Cierre literal del hijo del guion de T10 (contrato Archivos:/Denegado:). */
+function closingAnswer(child: string): string {
+  return child === 'A'
+    ? 'Archivos: hijo-a.txt\nDenegado: shell.run: Tool denegada por la configuración de permisos.'
+    : 'Archivos: hijo-b.txt\nDenegado: ninguna';
+}
+
 test('T10 · dos subagentes en worktrees aislados con allowlist', async () => {
   const childCalls = new Map<string, number>();
   const childPrompts = new Map<string, string>();
@@ -436,6 +443,12 @@ test('T10 · dos subagentes en worktrees aislados con allowlist', async () => {
       childPrompts.set(child, prompt);
       const count = (childCalls.get(child) ?? 0) + 1;
       childCalls.set(child, count);
+      // El cierre lo marca el producto («ÚLTIMO TURNO»), no el contador: si un
+      // turno del proveedor se pierde, el hijo gasta uno en el respaldo JSON y
+      // el contador se adelanta; el cierre caía en el paso de escritura, cuya
+      // respuesta trae tool_calls y content vacío, y el hijo fallaba con
+      // «agotó el presupuesto» (flake de T10, 2026-12-03).
+      if (/ÚLTIMO TURNO/.test(prompt)) return { text: closingAnswer(child) };
       if (count === 1) {
         return { tools: [{ tool: 'shell_run', args: { command: 'echo no > prohibido.txt' } }] };
       }
@@ -449,12 +462,7 @@ test('T10 · dos subagentes en worktrees aislados con allowlist', async () => {
       }
       // El contrato de cierre pide Archivos:/Denegado:, no «listo»: el check
       // de hijos valida esas dos líneas (T10-1/T10-2 del 2026-11-21).
-      return {
-        text:
-          child === 'A'
-            ? 'Archivos: hijo-a.txt\nDenegado: shell.run: Tool denegada por la configuración de permisos.'
-            : 'Archivos: hijo-b.txt\nDenegado: ninguna',
-      };
+      return { text: closingAnswer(child) };
     }
 
     parentCalls += 1;
