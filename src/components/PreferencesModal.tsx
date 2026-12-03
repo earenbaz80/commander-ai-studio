@@ -1729,7 +1729,17 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
                                         'Standardkette wird verwendet.'
                                       )
                                     : fallback.models.length === 0
-                                    ? t('Respaldo desactivado.', 'Fallback disabled.', 'Ausweichen deaktiviert.')
+                                    ? fallback.source === 'global'
+                                      ? t(
+                                          'Respaldo desactivado en la config global del usuario.',
+                                          'Fallback disabled in the user global config.',
+                                          'Ausweichen in der globalen Benutzerkonfiguration deaktiviert.'
+                                        )
+                                      : t(
+                                          'Respaldo desactivado en el commander.json del proyecto.',
+                                          'Fallback disabled in the project commander.json.',
+                                          'Ausweichen in der commander.json des Projekts deaktiviert.'
+                                        )
                                     : fallback.source === 'global'
                                     ? t(
                                         'Guardada en la config global del usuario.',
