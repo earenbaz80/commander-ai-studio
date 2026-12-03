@@ -1801,27 +1801,27 @@ export class AgentSession {
    * json-text también cierran: `callLlmJson` acepta el mismo `finalTurn`.
    */
   private async finalizeChild(recentSteps: any[]) {
-    let answer: string;
-    if (toolDialectForModel(this.cfg.model) === 'json-text') {
-      const final = await this.runModelCall(() => callLlmJson(this.cfg, {
-        goal: this.cfg.goal, cwd: this.cfg.cwd, plan: this.plan, recentSteps,
-        toolSchema: this.toolSchema(),
-        visibleTools: this.visibleToolIds(), agentsMd: this.agentsMd,
-        history: this.turns.map((turn) => ({ role: turn.role, content: turn.text })),
-      }, this.abortCtrl.signal, { finalTurn: true }));
-      this.noteAnsweredBy(final.answeredBy);
-      answer = String(final.answer ?? final.thought ?? '').trim();
-    } else {
-      const final = await this.runModelCall(() => callLlmNative(this.cfg, {
-        goal: this.cfg.goal, cwd: this.cfg.cwd, plan: this.plan, recentSteps,
-        toolSchema: this.toolSchema(),
-        visibleTools: this.visibleToolIds(), agentsMd: this.agentsMd, turns: this.turns,
-      }, this.abortCtrl.signal, { finalTurn: true }));
-      this.noteAnsweredBy(final.answeredBy);
-      answer = String(final.thought || '').trim();
+    let answer = await this.closingTurn(recentSteps);
+    if (!answer) {
+      // Un cierre vacío no es presupuesto agotado: el turno volvió sin texto (y
+      // los `tool_calls` llegan con `content` vacío). Se pide una vez más, con el
+      // recordatorio explícito, antes de dar al hijo por fallido (T10, 2026-12-03).
+      this.addStep({
+        type: 'thought',
+        title: 'Cierre vacío',
+        content: 'El turno de cierre volvió sin texto. Se repite una vez con el contrato.',
+        status: 'failed',
+      });
+      this.turns.push({
+        role: 'user',
+        text: 'El turno de cierre llegó vacío. Responde ahora SOLO el cierre obligatorio: una línea «Archivos:» y una línea «Denegado:», sin llamar herramientas.',
+        ts: Date.now(),
+      });
+      if (this.turns.length > 10) this.turns = this.turns.slice(-10);
+      answer = await this.closingTurn(recentSteps);
     }
     if (!answer) {
-      this.fail('El subagente agotó el presupuesto sin una respuesta de cierre.');
+      this.fail('El turno de cierre del subagente llegó vacío: el proveedor no devolvió texto ni cierre.');
       return;
     }
     this.answer = answer;
@@ -1833,6 +1833,33 @@ export class AgentSession {
     this.status = 'done';
     this.running = false;
     this.emit({ type: 'status', status: 'done' });
+  }
+
+  /**
+   * Un turno de cierre: sin tools, sólo el texto del contrato.
+   *
+   * Separado para que `finalizeChild` pueda repetirlo una vez cuando el
+   * proveedor devuelve el turno vacío. Cada intento es una llamada completa
+   * (con sus hooks) y no consume `maxSteps`: el hijo ya no tiene tools.
+   */
+  private async closingTurn(recentSteps: any[]): Promise<string> {
+    if (toolDialectForModel(this.cfg.model) === 'json-text') {
+      const final = await this.runModelCall(() => callLlmJson(this.cfg, {
+        goal: this.cfg.goal, cwd: this.cfg.cwd, plan: this.plan, recentSteps,
+        toolSchema: this.toolSchema(),
+        visibleTools: this.visibleToolIds(), agentsMd: this.agentsMd,
+        history: this.turns.map((turn) => ({ role: turn.role, content: turn.text })),
+      }, this.abortCtrl.signal, { finalTurn: true }));
+      this.noteAnsweredBy(final.answeredBy);
+      return String(final.answer ?? final.thought ?? '').trim();
+    }
+    const final = await this.runModelCall(() => callLlmNative(this.cfg, {
+      goal: this.cfg.goal, cwd: this.cfg.cwd, plan: this.plan, recentSteps,
+      toolSchema: this.toolSchema(),
+      visibleTools: this.visibleToolIds(), agentsMd: this.agentsMd, turns: this.turns,
+    }, this.abortCtrl.signal, { finalTurn: true }));
+    this.noteAnsweredBy(final.answeredBy);
+    return String(final.thought || '').trim();
   }
 
   private async stepNative(recentSteps: any[]) {
