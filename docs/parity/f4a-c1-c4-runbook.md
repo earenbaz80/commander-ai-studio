@@ -12,8 +12,11 @@ portable. Lo único que falta para verlos en verde es cargar el secreto **`GEMIN
 (Settings → Secrets and variables → Actions): sin él el job falla en su primer paso, `Verificar
 GEMINI_API_KEY`, a propósito —un verde con los tres specs saltados sería un falso verde— y el
 resto de los pasos queda `skipped`. **C4 sigue siendo a mano** (§13.3): el harness no lo repite.
+Los tres criterios quedaron medidos el 2026-12-03 en el run
+[#338](https://github.com/earenbaz80/commander-ai-studio/actions/runs/47169422143), intento 2:
+`3 passed (1.9m)` y capturas en `vscode-e2e-capturas` ([recibo §10](receipts/F4A-VSCODE-2026-11-30.md)).
 
-**Qué se gana:** marcar C1–C4 deja 4A en **5/5** y la fase F4 pasa de **7/11** a **11/11**
+**Qué se gana:** C1–C3 ya están marcados (4A en **4/5**, F4 en **10/11**); marcar C4 deja 4A en **5/5** y la fase F4 en **11/11**
 (4B ya tiene sus seis criterios). C5 no se re-mide: sigue sostenido por
 [`../vscode-extension-f4a.md`](../vscode-extension-f4a.md) y el
 [recibo parcial](receipts/F4A-VSCODE-2026-11-30.md).
