@@ -647,7 +647,8 @@ test('CI: un Vitest en rojo deja su informe como artefacto', () => {
 });
 
 test('CI: vscode-e2e falla sin GEMINI_API_KEY en vez de saltarse C1-C3', () => {
-  const pasos = pasosDe(jobDe(ci, 'vscode-e2e'));
+  const job = jobDe(ci, 'vscode-e2e');
+  const pasos = pasosDe(job);
 
   // Sin clave los tres specs se saltan y el job termina en verde sin haber
   // probado nada: el preflight es lo único que convierte esa ausencia en rojo.
@@ -668,11 +669,39 @@ test('CI: vscode-e2e falla sin GEMINI_API_KEY en vez de saltarse C1-C3', () => {
   // La guardia no sustituye al secreto del paso real: los specs lo necesitan.
   assert.match(pasos[e2e], /secrets\.GEMINI_API_KEY/, 'el paso del e2e recibe el secreto');
 
-  // Y el harness no puede devolver un verde por la puerta de atrás: bajo CI,
-  // quedarse sin clave es un fallo, no un `test.skip`.
+  // Y el job no puede quedarse rojo para siempre en un PR desde un fork, donde
+  // los secretos no llegan: un rojo que el autor no puede arreglar enseña a
+  // ignorar el rojo. Ahí no corre, y el aviso de que C1–C3 no se midieron vive
+  // en la plantilla del PR, que es lo que ve quien lo abre.
   assert.match(
-    leer('tests/e2e/vscode/f4a.spec.ts'),
-    /if \(process\.env\.CI\) throw new Error/,
-    'bajo CI, sin clave el spec falla en vez de saltarse'
+    job,
+    /github\.event\.pull_request\.head\.repo\.full_name == github\.repository/,
+    'el `if:` excluye los PRs desde forks'
+  );
+  assert.match(job, /github\.base_ref == 'main'/, 'en PRs del repo sigue limitado a `main`');
+  assert.match(job, /github\.event_name != 'pull_request'/, 'en push corre siempre');
+  const plantilla = leer('.github/pull_request_template.md');
+  assert.match(plantilla, /C1–C3/, 'la plantilla del PR dice que C1–C3 no corren en forks');
+  assert.match(plantilla, /fork/i, 'y por qué: los secretos no llegan');
+
+  // Y el harness no puede devolver un verde por la puerta de atrás: bajo CI una
+  // precondición que falta es un fallo, no un `test.skip`. Las cuatro —VSIX, VS
+  // Code, `cli-dist` y clave— tienen que pasar por el mismo helper; si una se
+  // escapa escribiendo `skipReason` a mano, vuelve el verde vacío.
+  const spec = leer('tests/e2e/vscode/f4a.spec.ts');
+  assert.match(
+    spec,
+    /function faltaEnCI\(motivo: string\): void \{\s*if \(process\.env\.CI\) throw new Error/,
+    'existe el helper que convierte un skip en fallo bajo CI'
+  );
+  assert.equal(
+    (spec.match(/^\s*faltaEnCI\(/gm) ?? []).length,
+    4,
+    'las cuatro precondiciones (VSIX, VS Code, clave y cli-dist) pasan por faltaEnCI'
+  );
+  assert.equal(
+    (spec.match(/^\s*skipReason = /gm) ?? []).length,
+    1,
+    'nadie escribe skipReason fuera del helper: eso sería un skip que esquiva el rojo de CI'
   );
 });

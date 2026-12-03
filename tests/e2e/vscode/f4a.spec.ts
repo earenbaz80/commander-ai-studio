@@ -43,8 +43,9 @@ import {
  *
  * Lo que este spec **no** hace: elegir una clave ni juzgar si la explicación
  * del código es buena. Necesita una clave de proveedor (entorno o `.env`) y un
- * modelo con cuota; en local, sin clave se salta con el motivo; en CI eso es un
- * fallo, no un pase.
+ * modelo con cuota. Si falta cualquiera de esas precondiciones, en local el spec
+ * se salta con el motivo y en CI falla: un verde tiene que significar que C1–C3
+ * corrieron.
  */
 const MODEL = process.env.F4A_MODEL?.trim() || 'gemini-3.5-flash-lite';
 const SHOTS = path.join(REPO_ROOT, 'test-results', 'vscode');
@@ -65,6 +66,18 @@ let browser: Browser | null = null;
 let page: Page | null = null;
 let main: CdpClient | null = null;
 const frames: { sessionId: string; type: string; url: string }[] = [];
+
+/**
+ * Una precondición que falta. En local se salta con el motivo, para poder correr
+ * el resto de la suite sin VS Code, sin VSIX y sin clave. En CI un skip es un
+ * verde falso: el job construye el VSIX, el VS Code portable y `cli-dist` y
+ * carga el secreto antes de llegar aquí, así que si algo de eso falta, el run
+ * tiene que quedar en rojo en vez de pasar sin haber probado nada.
+ */
+function faltaEnCI(motivo: string): void {
+  if (process.env.CI) throw new Error(`F4A C1–C3: ${motivo}: en CI es un fallo, no un skip`);
+  skipReason = motivo;
+}
 
 /* ------------------------------ webview ------------------------------ */
 
@@ -407,25 +420,20 @@ test.setTimeout(1_200_000);
 test.beforeAll(async () => {
   const vsix = process.env.F4A_VSIX?.trim() || newestVsix();
   if (!vsix || !fs.existsSync(vsix)) {
-    skipReason = 'falta el VSIX: corré `npm run package` en vscode-extension';
+    faltaEnCI('falta el VSIX: corré `npm run package` en vscode-extension');
     return;
   }
   if (!fs.existsSync(codeExe())) {
-    skipReason = `no encuentro VS Code (${codeExe()}): definí VSCODE_EXE`;
+    faltaEnCI(`no encuentro VS Code (${codeExe()}): definí VSCODE_EXE`);
     return;
   }
   const key = providerKey();
   if (!key) {
-    const reason = 'sin clave de proveedor (GEMINI_API_KEY/ANTHROPIC_API_KEY/OPENROUTER_API_KEY o .env)';
-    // En CI un skip es un verde falso: el job se asegura el secreto, así que si
-    // falta la clave no corrieron C1–C3 y tiene que verse como rojo. En local sí
-    // se salta, para no romper a quien corre el resto de la suite sin clave.
-    if (process.env.CI) throw new Error(`F4A C1–C3 ${reason}: el job no puede salir verde sin haberlos corrido`);
-    skipReason = reason;
+    faltaEnCI('sin clave de proveedor (GEMINI_API_KEY/ANTHROPIC_API_KEY/OPENROUTER_API_KEY o .env)');
     return;
   }
   if (!fs.existsSync(path.join(REPO_ROOT, 'cli-dist', 'commander.mjs'))) {
-    skipReason = 'falta cli-dist/commander.mjs: corré `npm run build:cli`';
+    faltaEnCI('falta cli-dist/commander.mjs: corré `npm run build:cli`');
     return;
   }
 

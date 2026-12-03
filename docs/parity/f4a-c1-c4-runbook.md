@@ -397,8 +397,8 @@ tests tardan ~2–3 min.
 ### 13.3 · CI y lo que sigue siendo manual
 
 Job **`vscode-e2e`** en [`.github/workflows/tests.yml`](../../.github/workflows/tests.yml): aparte de
-`e2e`, con `needs: lint-and-test`, en push y en PRs contra `main`, `windows-latest`, 40 minutos de
-tope. No está en el pre-push. Pasos, en orden:
+`e2e`, con `needs: lint-and-test`, en push y en PRs contra `main` **del propio repo**,
+`windows-latest`, 40 minutos de tope. No está en el pre-push. Pasos, en orden:
 
 1. **`Verificar GEMINI_API_KEY`**: si el secreto falta, el job falla ahí mismo (con el motivo) en
    vez de terminar verde con los specs saltados. Un verde del job significa que C1–C3 corrieron.
@@ -413,9 +413,16 @@ tope. No está en el pre-push. Pasos, en orden:
    cualquier `npm run <script>` del workflow que no exista en la raíz.
 5. VS Code portable (`win32-x64-archive`) en `.vscode-test/`, exportando `VSCODE_EXE` y `VSCODE_BIN`.
 6. `npm run test:vscode` con `GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}`. El spec también falla
-   (en vez de saltarse) si corre bajo `CI` sin ninguna clave de proveedor.
+   (en vez de saltarse) si corre bajo `CI` y falta alguna de sus cuatro precondiciones: el VSIX, el
+   VS Code portable, `cli-dist` o la clave. Las cuatro pasan por el mismo helper `faltaEnCI`.
 7. Subida de `test-results/vscode/` como artefacto `vscode-e2e-capturas`, con `if: always()`
    (también en verde), retención de 7 días.
+
+**En PRs desde un fork el job no corre**: los secretos no llegan a esos jobs, así que el preflight
+fallaría siempre por una clave que el autor no puede cargar y el rojo permanente enseña a ignorar el
+rojo. Que C1–C3 no corrieron en ese PR se avisa en
+[`.github/pull_request_template.md`](../../.github/pull_request_template.md), que es lo que ve quien abre
+el PR; el `if:` del job lo comprueba `tests/workflows.test.ts`.
 
 Sigue necesitando mano humana:
 
