@@ -308,9 +308,12 @@ jobs:
           PLAYWRIGHT_BLOB_OUTPUT_NAME: agent.zip
 
       # La suite general excluye ese spec porque ya corrió arriba; en Firefox y
-      # móvil se salta por diseño.
+      # móvil se salta por diseño. También excluye `f4a.spec.ts`: sus C1–C3
+      # necesitan el VSIX y este runner no lo construye, así que con el spec
+      # lanzando en CI (un skip sería verde falso) el job salía rojo por una
+      # precondición que nunca iba a tener. Ese spec sólo corre en `vscode-e2e`.
       - name: Run Playwright tests
-        run: npx playwright test --grep-invert "Artifacts de verificación · productor real" --reporter=blob,list
+        run: npx playwright test --grep-invert "Artifacts de verificación · productor real|f4a" --reporter=blob,list
         env:
           PLAYWRIGHT_BLOB_OUTPUT_DIR: blob-report/general
           PLAYWRIGHT_BLOB_OUTPUT_NAME: general.zip

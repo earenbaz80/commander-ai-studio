@@ -705,3 +705,37 @@ test('CI: vscode-e2e falla sin GEMINI_API_KEY en vez de saltarse C1-C3', () => {
     'nadie escribe skipReason fuera del helper: eso sería un skip que esquiva el rojo de CI'
   );
 });
+
+test('CI: el job general de Playwright no selecciona el spec F4A, que necesita el VSIX', () => {
+  const pasos = pasosDe(jobDe(ci, 'e2e'));
+  // Desde que el spec lanza bajo CI cuando falta una precondición (un skip era
+  // verde falso), correrlo en un runner que no construye el VSIX es un rojo por
+  // una precondición que ese job nunca va a tener. El run #335 y el #336
+  // quedaron en rojo exactamente así: C1 falló en los tres proyectos.
+  const general = pasoCon(pasos, 'npx playwright test', '--grep-invert');
+  const comando = comandosDe(general).find((c) => c.startsWith('npx playwright test')) ?? '';
+  assert.match(comando, /--grep-invert "[^"]*\bf4a\b/, 'el run general excluye `f4a.spec.ts`');
+  // La exclusión previa (el spec del artifact ya corrió en su propio paso) no se
+  // pierde al añadir la nueva: el patrón es el mismo `--grep-invert`, alternado.
+  assert.match(
+    comando,
+    /Artifacts de verificación · productor real\|/,
+    'el spec del artifact sigue fuera del run general'
+  );
+  assert.ok(
+    !comando.includes('tests/e2e/vscode'),
+    'y F4A no se pide por ruta: el filtro lo excluye, no lo incluye'
+  );
+
+  // El único job que puede correrlo es el que arma el VSIX; si esa premisa
+  // cambia, la exclusión deja de estar justificada y esta guardia lo dice.
+  const vscode = pasosDe(jobDe(ci, 'vscode-e2e'));
+  assert.ok(
+    vscode.some((p) => p.includes('npm run package:vscode')),
+    '`vscode-e2e` construye el VSIX que el spec necesita'
+  );
+  assert.ok(
+    vscode.some((p) => esComando(p, 'npm run test:vscode')),
+    'y es el paso que corre el spec F4A'
+  );
+});
