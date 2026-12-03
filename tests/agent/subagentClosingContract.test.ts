@@ -10,7 +10,7 @@ import {
   reinforceClosingContract,
   removeSession,
 } from '../../agentSession';
-import { clearSubAgents } from '../../subAgents';
+import { clearSubAgents, listSubAgents } from '../../subAgents';
 
 const originalFetch = globalThis.fetch;
 const tempDirs: string[] = [];
@@ -37,6 +37,27 @@ function stubProvider(bodies: { url: string; body: any }[]): void {
     bodies.push({ url: String(url), body });
     return { ok: true, status: 200, json: async () => ({ text: 'fin', functionCalls: [] }) } as any;
   }) as any;
+}
+
+/**
+ * Stub del proveedor para el turno de cierre del hijo: devuelve los textos en
+ * orden, uno por turno sin tools, y cuenta los turnos con tools por si el flujo
+ * se desviara. Un texto vacío es un turno vacío del proveedor.
+ */
+function stubCierres(textos: string[]) {
+  const estado = { turnosSinTools: 0, turnosConTools: 0, cuerpos: [] as any[] };
+  globalThis.fetch = (async (_url: any, init: any) => {
+    const body = JSON.parse(String(init?.body || '{}'));
+    if (body.tools) {
+      estado.turnosConTools += 1;
+      return { ok: true, status: 200, json: async () => ({ text: '', functionCalls: [] }) } as any;
+    }
+    const texto = textos[estado.turnosSinTools] ?? '';
+    estado.turnosSinTools += 1;
+    estado.cuerpos.push(body);
+    return { ok: true, status: 200, json: async () => ({ text: texto, functionCalls: [] }) } as any;
+  }) as any;
+  return estado;
 }
 
 /** Prompt de sistema del hijo, tal como lo recibió el proveedor. */
@@ -97,6 +118,67 @@ describe('cierre de subagentes (G1-SUBAGENT-CLOSE)', () => {
 
     expect(system).toContain(SUBAGENT_CLOSING_REMINDER);
     expect(system).toContain(SUBAGENT_CLOSING_CONTRACT);
+  });
+
+  it('un turno de cierre vacío se repite una vez y el hijo cierra con el reintento', async () => {
+    const dir = makeDir();
+    const parent = makeParent(dir);
+    const objetivo = `hijo-cierre-vacio-${Date.now()}`;
+    // `maxSteps: 1` se agota antes del primer turno con tools: el hijo va directo
+    // a su cierre, que es lo que este test mide.
+    const estado = stubCierres(['', 'Archivos: hijo-cierre.txt\nDenegado: ninguna']);
+
+    const res: any = await executeAgentTool('spawn_agents', {
+      root: dir,
+      parentSessionId: parent.id,
+      agents: [{ goal: objetivo, maxSteps: 1 }],
+    });
+
+    expect(res.ok).toBe(true);
+    const hijo = res.data?.results?.[0];
+    expect(hijo?.ok, JSON.stringify(hijo).slice(0, 400)).toBe(true);
+    expect(hijo.answer).toContain('Archivos: hijo-cierre.txt');
+    expect(estado.turnosConTools).toBe(0);
+    expect(estado.turnosSinTools).toBe(2);
+    // El reintento no repite la misma pregunta: lleva el recordatorio del contrato.
+    expect(JSON.stringify(estado.cuerpos[1])).toContain('llegó vacío');
+
+    const [fila] = listSubAgents(parent.id);
+    expect(fila.status).toBe('completed');
+    expect(fila.answer).toContain('Archivos: hijo-cierre.txt');
+    expect(fila.stepTitles).toContain('Cierre vacío');
+    expect(fila.stepTitles?.at(-1)).toBe('Finalizado');
+    clearSubAgents(parent.id);
+  });
+
+  it('dos turnos de cierre vacíos fallan con el motivo, sin inventar respuesta', async () => {
+    const dir = makeDir();
+    const parent = makeParent(dir);
+    const objetivo = `hijo-cierre-vacio-doble-${Date.now()}`;
+    const estado = stubCierres(['', '']);
+
+    const res: any = await executeAgentTool('spawn_agents', {
+      root: dir,
+      parentSessionId: parent.id,
+      agents: [{ goal: objetivo, maxSteps: 1 }],
+    });
+
+    expect(res.ok).toBe(true);
+    const hijo = res.data?.results?.[0];
+    expect(hijo?.ok).toBe(false);
+    expect(hijo?.answer).toBeUndefined();
+    expect(hijo?.error).toBe(
+      'El turno de cierre del subagente llegó vacío: el proveedor no devolvió texto ni cierre.'
+    );
+    expect(estado.turnosConTools).toBe(0);
+    expect(estado.turnosSinTools).toBe(2);
+
+    const [fila] = listSubAgents(parent.id);
+    expect(fila.status).toBe('failed');
+    expect(fila.error).toBe(hijo.error);
+    expect(fila.stepTitles).toContain('Cierre vacío');
+    expect(fila.stepTitles).not.toContain('Finalizado');
+    clearSubAgents(parent.id);
   });
 
   it('no duplica el recordatorio si el padre ya lo incluyó', () => {
