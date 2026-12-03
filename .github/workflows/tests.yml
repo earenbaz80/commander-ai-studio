@@ -387,7 +387,10 @@ jobs:
     name: E2E extensión VS Code (F4A C1–C3)
     timeout-minutes: 40
     needs: lint-and-test
-    if: github.event_name != 'pull_request' || github.base_ref == 'main'
+    # En un PR desde un fork los secretos no llegan al job: el preflight de
+    # `GEMINI_API_KEY` fallaría siempre por una clave que el autor no puede
+    # cargar, y un rojo permanente enseña a ignorar el rojo. Ahí no corre.
+    if: github.event_name != 'pull_request' || (github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -406,7 +409,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           if ([string]::IsNullOrWhiteSpace($env:GEMINI_API_KEY)) {
-            Write-Error 'Falta el secreto GEMINI_API_KEY: sin clave no corren C1-C3 y el job no puede salir verde. Cargalo en Settings > Secrets and variables > Actions. En PRs desde un fork los secretos no llegan al job.'
+            Write-Error 'Falta el secreto GEMINI_API_KEY: sin clave no corren C1-C3 y el job no puede salir verde. Cargalo en Settings > Secrets and variables > Actions.'
             exit 1
           }
           'GEMINI_API_KEY presente.'
