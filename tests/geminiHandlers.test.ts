@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import {
@@ -15,7 +15,7 @@ import {
   readableStreamError,
   resolveFallbackChain,
 } from '../gemini.js';
-import { resetConfig } from '../src/config/index.js';
+import { getGlobalConfigPath, resetConfig } from '../src/config/index.js';
 import {
   GEMINI_DEFAULT_MODEL,
   GEMINI_FALLBACK_MODELS,
@@ -738,7 +738,10 @@ test('la cadena de respaldo sale de la config cuando la petición no la trae', a
     );
 
     const saved = mockRes();
-    await handleSetFallbackModels(mockReq({ models: ['gemini-3.5-flash-lite', 'gemini-3.6-flash'] }), saved);
+    await handleSetFallbackModels(
+      mockReq({ models: ['gemini-3.5-flash-lite', 'gemini-3.6-flash'], target: 'project' }),
+      saved
+    );
     assert.equal(saved.body.success, true, JSON.stringify(saved.body));
 
     assert.deepEqual(
@@ -753,7 +756,7 @@ test('la cadena de respaldo sale de la config cuando la petición no la trae', a
     );
 
     const cleared = mockRes();
-    await handleSetFallbackModels(mockReq({ models: [] }), cleared);
+    await handleSetFallbackModels(mockReq({ models: [], target: 'project' }), cleared);
     assert.deepEqual(resolveFallbackChain(undefined), [], 'una cadena vacía guardada desactiva el respaldo');
     assert.deepEqual(
       resolveFallbackChain([]),
@@ -765,43 +768,83 @@ test('la cadena de respaldo sale de la config cuando la petición no la trae', a
 
 test('el guardado de la cadena rechaza listas ambiguas en vez de corregirlas en silencio', async () => {
   await inTempConfigDir(async () => {
-    const garbage = mockReq({ models: ['gemini-uno', ''] });
+    const garbage = mockReq({ models: ['gemini-uno', ''], target: 'project' });
     const garbageRes = mockRes();
     await handleSetFallbackModels(garbage, garbageRes);
     assert.equal(garbageRes.statusCode, 400);
 
     const duplicatedRes = mockRes();
-    await handleSetFallbackModels(mockReq({ models: ['gemini-uno', ' gemini-uno '] }), duplicatedRes);
+    await handleSetFallbackModels(
+      mockReq({ models: ['gemini-uno', ' gemini-uno '], target: 'project' }),
+      duplicatedRes
+    );
     assert.equal(duplicatedRes.statusCode, 400);
 
     const tooManyRes = mockRes();
     await handleSetFallbackModels(
-      mockReq({ models: Array.from({ length: MAX_FALLBACK_MODELS + 1 }, (_, i) => `gemini-m${i}`) }),
+      mockReq({
+        models: Array.from({ length: MAX_FALLBACK_MODELS + 1 }, (_, i) => `gemini-m${i}`),
+        target: 'project',
+      }),
       tooManyRes
     );
     assert.equal(tooManyRes.statusCode, 400);
 
     const notAListRes = mockRes();
-    await handleSetFallbackModels(mockReq({ models: 'gemini-uno' }), notAListRes);
+    await handleSetFallbackModels(mockReq({ models: 'gemini-uno', target: 'project' }), notAListRes);
     assert.equal(notAListRes.statusCode, 400, 'un tipo raro no puede convertirse en «sin respaldo»');
   });
 });
 
 test('el estado de la cadena distingue lo guardado de la cadena de fábrica', async () => {
   await inTempConfigDir(async () => {
+    // La capa global de la máquina puede tener su propia cadena: lo que este test
+    // fija es que el estado diga la verdad sobre de dónde sale, también sin
+    // config de proyecto.
+    const globalPath = getGlobalConfigPath();
+    const globalChain = existsSync(globalPath)
+      ? JSON.parse(readFileSync(globalPath, 'utf8'))?.providers?.google?.fallbackModels
+      : undefined;
+    const globalConfigured = Array.isArray(globalChain);
+
     const untouched = mockRes();
     await handleFallbackModelsStatus(mockReq({}), untouched);
     assert.equal(untouched.body.success, true);
-    assert.equal(untouched.body.configured, false, 'sin fichero no hay decisión guardada');
-    assert.deepEqual(untouched.body.models, GEMINI_FALLBACK_MODELS);
+    assert.equal(untouched.body.configured, globalConfigured, 'sin proyecto manda el global, si lo tiene');
+    assert.equal(untouched.body.source, globalConfigured ? 'global' : 'default');
+    assert.equal(untouched.body.configPath, globalConfigured ? globalPath : null);
+    assert.deepEqual(untouched.body.models, globalConfigured ? globalChain : GEMINI_FALLBACK_MODELS);
     assert.deepEqual(untouched.body.defaultModels, GEMINI_FALLBACK_MODELS);
     assert.equal(untouched.body.maxModels, MAX_FALLBACK_MODELS);
 
-    await handleSetFallbackModels(mockReq({ models: ['gemini-3.6-flash'] }), mockRes());
+    await handleSetFallbackModels(mockReq({ models: ['gemini-3.6-flash'], target: 'project' }), mockRes());
     const saved = mockRes();
     await handleFallbackModelsStatus(mockReq({}), saved);
     assert.equal(saved.body.configured, true);
+    assert.equal(saved.body.source, 'project', 'la capa del proyecto gana al global');
     assert.deepEqual(saved.body.models, ['gemini-3.6-flash']);
+  });
+});
+
+test('el guardado exige destino explícito en vez de elegirlo por cwd', async () => {
+  await inTempConfigDir(async () => {
+    const missing = mockRes();
+    await handleSetFallbackModels(mockReq({ models: ['gemini-3.6-flash'] }), missing);
+    assert.equal(missing.statusCode, 400, 'sin target no se guarda');
+    assert.match(String(missing.body.error), /target/);
+
+    const invalid = mockRes();
+    await handleSetFallbackModels(mockReq({ models: ['gemini-3.6-flash'], target: 'cualquiera' }), invalid);
+    assert.equal(invalid.statusCode, 400, 'un destino raro no puede convertirse en proyecto');
+
+    assert.equal(existsSync('commander.json'), false, 'los rechazos no escriben nada');
+
+    const ok = mockRes();
+    await handleSetFallbackModels(mockReq({ models: ['gemini-3.6-flash'], target: 'project' }), ok);
+    assert.equal(ok.body.success, true);
+    assert.equal(ok.body.target, 'project');
+    assert.match(String(ok.body.configPath), /commander\.json$/);
+    assert.equal(existsSync('commander.json'), true);
   });
 });
 

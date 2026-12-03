@@ -17,6 +17,10 @@ import {
   setGoogleToolsMemoryTtlMinutes,
   getGoogleFallbackModels,
   setGoogleFallbackModels,
+  findProjectConfigFile,
+  getGlobalConfigPath,
+  getGoogleFallbackSource,
+  resolveConfigTargetPath,
 } from '../../src/config/index';
 import { GEMINI_FALLBACK_MODELS, MAX_FALLBACK_MODELS } from '../../src/config/geminiModels';
 
@@ -84,6 +88,30 @@ describe('Config System', () => {
     const updated = loadConfig();
     expect(updated.ui?.theme).toBe('matrix');
     expect(updated.agent?.maxSteps).toBe(50);
+  });
+
+  it("writeConfig('project') escribe en el commander.json del proyecto y nunca en el global", () => {
+    const globalPath = getGlobalConfigPath();
+    const globalBefore = fs.existsSync(globalPath) ? fs.readFileSync(globalPath, 'utf8') : null;
+
+    const file = writeConfig({ ui: { theme: 'amber' } }, 'project');
+
+    expect(path.resolve(file)).toBe(path.resolve(path.join(tmpDir, 'commander.json')));
+    expect(path.resolve(file)).not.toBe(path.resolve(globalPath));
+    expect(JSON.parse(fs.readFileSync(file, 'utf8')).ui.theme).toBe('amber');
+    // El global no se estrena ni se toca: si existía, queda byte a byte igual.
+    const globalAfter = fs.existsSync(globalPath) ? fs.readFileSync(globalPath, 'utf8') : null;
+    expect(globalAfter).toBe(globalBefore);
+  });
+
+  it('findProjectConfigFile no cae al global: sin config propia devuelve null', () => {
+    expect(findProjectConfigFile()).toBeNull();
+
+    const nested = path.join(tmpDir, 'sub', 'carpeta');
+    fs.mkdirSync(nested, { recursive: true });
+    fs.writeFileSync(path.join(tmpDir, 'commander.json'), JSON.stringify({ version: 1 }));
+
+    expect(findProjectConfigFile(nested)).toBe(path.join(tmpDir, 'commander.json'));
   });
 
   it('writeConfig no vuelca en el fichero las API keys que sólo vienen del entorno', () => {
@@ -191,7 +219,7 @@ describe('Cadena de respaldo guardada', () => {
     fs.writeFileSync(file, JSON.stringify({ providers: { google: { toolsMemoryTtlMinutes: 30 } }, agent: { maxSteps: 50 } }));
     resetConfig();
 
-    const saved = setGoogleFallbackModels(['gemini-3.5-flash-lite', 'gemini-3.6-flash']);
+    const saved = setGoogleFallbackModels(['gemini-3.5-flash-lite', 'gemini-3.6-flash'], 'project');
     const parsed = JSON.parse(fs.readFileSync(saved, 'utf8'));
 
     expect(parsed.providers.google.fallbackModels).toEqual(['gemini-3.5-flash-lite', 'gemini-3.6-flash']);
@@ -203,7 +231,7 @@ describe('Cadena de respaldo guardada', () => {
   });
 
   it('una cadena vacía se guarda y se lee como decisión, no como hueco', () => {
-    setGoogleFallbackModels([]);
+    setGoogleFallbackModels([], 'project');
     resetConfig();
     expect(getGoogleFallbackModels()).toEqual([]);
   });
@@ -216,7 +244,7 @@ describe('Cadena de respaldo guardada', () => {
     const previous = process.env.GEMINI_API_KEY;
     process.env.GEMINI_API_KEY = 'clave-solo-del-entorno-respaldo';
     try {
-      const raw = fs.readFileSync(setGoogleFallbackModels(['gemini-3.6-flash']), 'utf8');
+      const raw = fs.readFileSync(setGoogleFallbackModels(['gemini-3.6-flash'], 'project'), 'utf8');
       expect(raw).not.toContain('clave-solo-del-entorno-respaldo');
     } finally {
       if (previous === undefined) delete process.env.GEMINI_API_KEY;
@@ -228,6 +256,49 @@ describe('Cadena de respaldo guardada', () => {
     const tooLong = Array.from({ length: MAX_FALLBACK_MODELS + 1 }, (_, i) => `gemini-m${i}`);
     const result = CommanderConfigSchema.safeParse({ providers: { google: { fallbackModels: tooLong } } });
     expect(result.success).toBe(false);
+  });
+
+  it("los dos destinos resuelven a archivos distintos y 'project' no cae al global", () => {
+    expect(path.resolve(resolveConfigTargetPath('project'))).toBe(
+      path.resolve(path.join(tmpDir, 'commander.json'))
+    );
+    expect(path.resolve(resolveConfigTargetPath('global'))).toBe(path.resolve(getGlobalConfigPath()));
+    expect(path.resolve(resolveConfigTargetPath('project'))).not.toBe(path.resolve(getGlobalConfigPath()));
+  });
+
+  it("setGoogleFallbackModels('project') guarda en el proyecto y deja el global intacto", () => {
+    const globalPath = getGlobalConfigPath();
+    const before = fs.existsSync(globalPath) ? fs.readFileSync(globalPath, 'utf8') : null;
+
+    const saved = setGoogleFallbackModels(['gemini-3.5-flash-lite'], 'project');
+
+    expect(path.resolve(saved)).toBe(path.resolve(path.join(tmpDir, 'commander.json')));
+    expect(JSON.parse(fs.readFileSync(saved, 'utf8')).providers.google.fallbackModels).toEqual([
+      'gemini-3.5-flash-lite',
+    ]);
+    const after = fs.existsSync(globalPath) ? fs.readFileSync(globalPath, 'utf8') : null;
+    expect(after).toBe(before);
+  });
+
+  it("setGoogleFallbackModels('global') apunta al global y el test no lo escribe", () => {
+    const write = vi.spyOn(fs, 'writeFileSync').mockImplementation(() => undefined);
+    try {
+      const saved = setGoogleFallbackModels([], 'global');
+      expect(path.resolve(saved)).toBe(path.resolve(getGlobalConfigPath()));
+      expect(write).toHaveBeenCalled();
+      expect(path.resolve(String(write.mock.calls.at(-1)?.[0]))).toBe(path.resolve(getGlobalConfigPath()));
+    } finally {
+      write.mockRestore();
+    }
+  });
+
+  it('getGoogleFallbackSource dice de qué archivo sale la cadena y el proyecto gana', () => {
+    setGoogleFallbackModels(['gemini-3.5-flash'], 'project');
+
+    const source = getGoogleFallbackSource();
+    expect(source.target).toBe('project');
+    expect(path.resolve(String(source.path))).toBe(path.resolve(path.join(tmpDir, 'commander.json')));
+    expect(source.models).toEqual(['gemini-3.5-flash']);
   });
 });
 

@@ -15,7 +15,7 @@ import {
   MAX_FALLBACK_MODELS,
   normalizeFallbackChain,
 } from './src/config/geminiModels';
-import { getGoogleFallbackModels, getProviderSecret, setGoogleFallbackModels } from './src/config/index';
+import { getGoogleFallbackModels, getGoogleFallbackSource, getProviderSecret, setGoogleFallbackModels } from './src/config/index';
 import { truncatedGemini } from './src/agent/providerResponses';
 
 /**
@@ -682,13 +682,17 @@ export const TOOLS_MEMORY_TTL_MAX = 24 * 60;
  */
 export async function handleFallbackModelsStatus(_req: Request, res: Response) {
   try {
-    const fromConfig = getGoogleFallbackModels();
+    const source = getGoogleFallbackSource();
     return res.json({
       success: true,
-      models: fromConfig ?? [...GEMINI_FALLBACK_MODELS],
+      models: source.models ?? [...GEMINI_FALLBACK_MODELS],
       defaultModels: [...GEMINI_FALLBACK_MODELS],
-      // true = lo guardado es una decisión explícita; false = sigue el default.
-      configured: fromConfig !== null,
+      // true = hay una cadena guardada; false = sigue la de fábrica.
+      configured: source.configured,
+      // De dónde sale y dónde vive: el panel lo muestra en vez de suponerlo.
+      source: source.target ?? 'default',
+      target: source.target,
+      configPath: source.path,
       maxModels: MAX_FALLBACK_MODELS,
     });
   } catch (error: any) {
@@ -715,6 +719,16 @@ export async function handleSetFallbackModels(req: Request, res: Response) {
       });
     }
 
+    // El destino es obligatorio: elegirlo por cwd es lo que hacía que el panel
+    // escribiera el config global sin decirlo.
+    const target = req.body?.target;
+    if (target !== 'project' && target !== 'global') {
+      return res.status(400).json({
+        success: false,
+        error: "`target` debe ser 'project' o 'global': el destino no se adivina.",
+      });
+    }
+
     // Se compara sobre lo que llegó, no sobre lo normalizado: normalizar ya
     // deduplica, así que mirar ahí nunca vería un repetido.
     const trimmed = raw.map((item) => (typeof item === 'string' ? item.trim() : ''));
@@ -730,12 +744,13 @@ export async function handleSetFallbackModels(req: Request, res: Response) {
       });
     }
 
-    const configPath = setGoogleFallbackModels(models);
+    const configPath = setGoogleFallbackModels(models, target);
     return res.json({
       success: true,
       models,
       // Vacía = respaldo desactivado; la UI lo dice con todas las letras.
       fallbackEnabled: models.length > 0,
+      target,
       maxModels: MAX_FALLBACK_MODELS,
       configPath,
     });

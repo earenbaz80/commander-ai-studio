@@ -52,6 +52,44 @@ function findConfigFile(startDir: string = process.cwd()): string | null {
   return null;
 }
 
+/**
+ * `commander.json` del proyecto: el más cercano subiendo desde `startDir`.
+ *
+ * A diferencia de `findConfigFile`, **no** cae al global: devuelve `null` cuando
+ * el proyecto no tiene config propia. `writeConfig(..., 'project')` usaba aquél y,
+ * en una carpeta sin config, terminaba escribiendo el archivo de usuario sin
+ * decirlo — el mismo pie de barro que la cadena de respaldo.
+ */
+export function findProjectConfigFile(startDir: string = process.cwd()): string | null {
+  let dir = startDir;
+  while (dir !== path.parse(dir).root) {
+    for (const filename of CONFIG_FILENAMES) {
+      const fullPath = path.join(dir, filename);
+      if (fs.existsSync(fullPath)) return fullPath;
+    }
+    dir = path.dirname(dir);
+  }
+  return null;
+}
+
+/** Destino de escritura de la config: el proyecto o el usuario. */
+export type ConfigTarget = 'project' | 'global';
+
+/**
+ * Fichero que corresponde a cada destino.
+ *
+ * `'project'` **nunca** devuelve el global: si el proyecto no tiene config propia
+ * se usa `cwd/commander.json`, porque escribir el archivo de usuario cuando se
+ * pidió el del proyecto es exactamente el error que este resolutor evita.
+ */
+export function resolveConfigTargetPath(target: ConfigTarget, cwd: string = process.cwd()): string {
+  if (target === 'global') {
+    if (!fs.existsSync(GLOBAL_CONFIG_DIR)) fs.mkdirSync(GLOBAL_CONFIG_DIR, { recursive: true });
+    return GLOBAL_CONFIG_FILE;
+  }
+  return findProjectConfigFile(cwd) || path.join(cwd, 'commander.json');
+}
+
 function loadConfigFile(filePath: string): Partial<CommanderConfig> {
   try {
     const content = fs.readFileSync(filePath, 'utf-8');
@@ -283,14 +321,10 @@ export function writeConfig(config: DeepPartial<CommanderConfig>, target?: 'proj
 
   const validated = CommanderConfigSchema.parse(merged);
   
-  let filePath: string;
-  if (target === 'global') {
-    if (!fs.existsSync(GLOBAL_CONFIG_DIR)) fs.mkdirSync(GLOBAL_CONFIG_DIR, { recursive: true });
-    filePath = GLOBAL_CONFIG_FILE;
-  } else {
-    const projectConfig = findConfigFile() || path.join(process.cwd(), 'commander.json');
-    filePath = projectConfig;
-  }
+  // `findConfigFile` cae al global como último recurso; para `project` eso
+  // escribía la config de usuario sin avisar. `resolveConfigTargetPath` separa
+  // los dos destinos y crea `cwd/commander.json` cuando el proyecto no tiene.
+  const filePath = resolveConfigTargetPath(target === 'global' ? 'global' : 'project');
   
   fs.writeFileSync(filePath, JSON.stringify(validated, null, 2), 'utf-8');
   // Se invalida en vez de fijar la config escrita: al releer se vuelven a
@@ -370,15 +404,41 @@ export function getGoogleFallbackModels(): string[] | null {
 }
 
 /**
+ * De qué archivo sale la cadena guardada, para que el panel pueda decirlo.
+ *
+ * Gana el proyecto (la capa que pisa al global al leer la config); si ninguno de
+ * los dos trae la clave, `configured: false` y el servidor usa la de fábrica.
+ */
+export function getGoogleFallbackSource(): {
+  configured: boolean;
+  models: string[] | null;
+  target: ConfigTarget | null;
+  path: string | null;
+} {
+  const layers: { target: ConfigTarget; file: string }[] = [];
+  const project = findProjectConfigFile();
+  if (project) layers.push({ target: 'project', file: project });
+  if (fs.existsSync(GLOBAL_CONFIG_FILE)) layers.push({ target: 'global', file: GLOBAL_CONFIG_FILE });
+
+  for (const layer of layers) {
+    const chain = loadConfigFile(layer.file).providers?.google?.fallbackModels;
+    if (Array.isArray(chain)) {
+      return { configured: true, models: chain, target: layer.target, path: layer.file };
+    }
+  }
+  return { configured: false, models: null, target: null, path: null };
+}
+
+/**
  * Guarda la cadena de respaldo sin tocar el resto del fichero.
  *
  * Igual que `setGoogleToolsMemoryTtlMinutes`: lee el fichero real en vez de la
  * config fusionada, para no acabar escribiendo en `commander.json` una API key
  * que sólo venía del entorno.
  */
-export function setGoogleFallbackModels(models: string[]): string {
-  const projectConfig = findConfigFile() || path.join(process.cwd(), 'commander.json');
-  const raw = fs.existsSync(projectConfig) ? loadConfigFile(projectConfig) : {};
+export function setGoogleFallbackModels(models: string[], target: ConfigTarget): string {
+  const configPath = resolveConfigTargetPath(target);
+  const raw = fs.existsSync(configPath) ? loadConfigFile(configPath) : {};
   const rawProviders = (raw.providers || {}) as Record<string, unknown>;
   const rawGoogle = (rawProviders.google || {}) as Record<string, unknown>;
   const providers = {
@@ -387,12 +447,13 @@ export function setGoogleFallbackModels(models: string[]): string {
   };
 
   const validated = CommanderConfigSchema.parse({ ...raw, providers });
-  fs.writeFileSync(projectConfig, JSON.stringify(validated, null, 2), 'utf-8');
+  fs.writeFileSync(configPath, JSON.stringify(validated, null, 2), 'utf-8');
   // Igual que en `writeConfig`: al releer, el entorno vuelve a entrar.
   configCache = null;
-  configPathCache = projectConfig;
+  // `getConfigPath()` describe la config del proyecto: escribir el global no la cambia.
+  configPathCache = target === 'global' ? findProjectConfigFile() : configPath;
 
-  return projectConfig;
+  return configPath;
 }
 
 export function getProviderConfig(): ProviderConfig {

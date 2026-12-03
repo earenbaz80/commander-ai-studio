@@ -310,12 +310,17 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
   const [atascoMin, setAtascoMin] = React.useState(5);
   const [atascoDraft, setAtascoDraft] = React.useState('5');
 
-  // Cadena de respaldo de Gemini: se lee y se guarda en commander.json.
+  // Cadena de respaldo de Gemini: se lee y se guarda en el archivo que diga el
+  // destino, no en el que aparezca primero desde el cwd del servidor.
   const [fallback, setFallback] = React.useState<{
     models: string[];
     defaultModels: string[];
     configured: boolean;
+    source: 'project' | 'global' | 'default';
+    path: string | null;
   } | null>(null);
+  // Destino del guardado: explícito, porque el servidor ya no lo adivina por cwd.
+  const [fallbackTarget, setFallbackTarget] = React.useState<'project' | 'global'>('project');
   const [fallbackDraft, setFallbackDraft] = React.useState('');
   const [fallbackStatus, setFallbackStatus] = React.useState<
     'idle' | 'loading' | 'saving' | 'saved' | 'error'
@@ -444,7 +449,10 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
           models: Array.isArray(data.models) ? data.models : [],
           defaultModels: Array.isArray(data.defaultModels) ? data.defaultModels : [],
           configured: data.configured === true,
+          source: data.source === 'project' || data.source === 'global' ? data.source : 'default',
+          path: typeof data.configPath === 'string' ? data.configPath : null,
         });
+        setFallbackTarget(data.source === 'global' ? 'global' : 'project');
         setFallbackStatus('idle');
       })
       .catch((error: unknown) => {
@@ -464,7 +472,7 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
       const response = await fetch('/api/gemini/fallback-models', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ models }),
+        body: JSON.stringify({ models, target: fallbackTarget }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.success) {
@@ -474,6 +482,8 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
         models: Array.isArray(data.models) ? data.models : models,
         defaultModels: prev?.defaultModels ?? [],
         configured: true,
+        source: data.target === 'global' ? 'global' : 'project',
+        path: typeof data.configPath === 'string' ? data.configPath : (prev?.path ?? null),
       }));
       // La cadena cambió: el resultado anterior ya no describe este orden.
       setChainProbe(null);
@@ -1533,6 +1543,32 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
                               `Nur Gemini. Bis zu ${MAX_FALLBACK_MODELS} Modelle, nach Priorität.`
                             )}
                           </p>
+                          <div className="flex items-center gap-1 text-[9px]">
+                            <span className="opacity-70">
+                              {t('Dónde guardar:', 'Save to:', 'Speichern in:')}
+                            </span>
+                            {(['project', 'global'] as const).map((destino) => (
+                              <button
+                                key={destino}
+                                type="button"
+                                onClick={() => setFallbackTarget(destino)}
+                                title={
+                                  destino === 'project'
+                                    ? 'commander.json del proyecto'
+                                    : '~/.config/commander/config.json'
+                                }
+                                className={`nc-button px-1.5 py-0.5 text-[9px] font-bold ${
+                                  fallbackTarget === destino
+                                    ? 'border-[var(--nc-text-accent)]'
+                                    : 'opacity-60'
+                                }`}
+                              >
+                                {destino === 'project'
+                                  ? t('Proyecto', 'Project', 'Projekt')
+                                  : t('Global', 'Global', 'Global')}
+                              </button>
+                            ))}
+                          </div>
                           {fallbackStatus === 'loading' && (
                             <p className="text-[9px] text-[var(--nc-text)] opacity-70">
                               {t('Cargando cadena…', 'Loading chain…', 'Kette wird geladen…')}
@@ -1685,7 +1721,7 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
                                 </button>
                               </div>
                               <div className="flex items-center justify-between gap-2 text-[9px] opacity-70">
-                                <span>
+                                <span title={fallback.path ?? undefined}>
                                   {!fallback.configured
                                     ? t(
                                         'Usando la cadena por defecto.',
@@ -1694,10 +1730,16 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
                                       )
                                     : fallback.models.length === 0
                                     ? t('Respaldo desactivado.', 'Fallback disabled.', 'Ausweichen deaktiviert.')
+                                    : fallback.source === 'global'
+                                    ? t(
+                                        'Guardada en la config global del usuario.',
+                                        'Saved in the user global config.',
+                                        'In der globalen Benutzerkonfiguration gespeichert.'
+                                      )
                                     : t(
-                                        'Guardada en commander.json.',
-                                        'Saved in commander.json.',
-                                        'In commander.json gespeichert.'
+                                        'Guardada en el commander.json del proyecto.',
+                                        'Saved in the project commander.json.',
+                                        'In der commander.json des Projekts gespeichert.'
                                       )}
                                 </span>
                                 {fallbackStatus === 'saving' && (
