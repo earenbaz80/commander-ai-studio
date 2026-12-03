@@ -309,6 +309,58 @@ Cómo leerlo:
 - **Para contar el gasto**, el log del servidor dice cuántas respuestas dio Gemini:
   `grep -c "Gemini API Response received" <log>`; una corrida válida gasta 2–3.
 
+### 8.3 Cuándo contesta la cadena de respaldo: mismo verde, otro modelo
+
+Tercera forma de cerrar una corrida, medida el 2026-12-03: el modelo pedido no responde, la cadena
+cae a un `lite` y **el turno lo sigue dando el proveedor**. Transcurre igual que §8.1 —los once
+chequeos en verde, `SMOKE OK`, exit 0— y no hace falta tratarla como fallo; lo que cambia es quién
+contestó, y eso hay que leerlo.
+
+```text
+POST /api/agent/sessions -> 200 sessionId=sess_bd36c16d model=gemini-3.5-flash status=running
+GET /stream -> 200 text/event-stream; charset=utf-8
+approval_request id=apr_39013d2a tool=fs.edit input={"path":"nota.txt","oldString":"hola","newString":"adios"}
+diff presente: 6 lineas
+…
+GET /sessions/sess_bd36c16d -> 200 status=completed pasos=7
+despues nota.txt = "adios mundo\n"
+pasos (7): Inicio | Razonamiento | fs.read | Razonamiento | fs.edit | Razonamiento | Finalizado
+respuesta: ⚡ *[Aviso: gemini-3.5-flash no respondió (cuota agotada o modelo retirado). Respuesta generada con gemini-3.5-flash-lite]*
+
+listo
+cierre: closeReason=model stopReason=completed answeredBy=provider modelCalls=3
+eventos SSE: 13 · tipos: status, thought, tool_call, tool_result, approval_request, approval_result, answer, gone
+…
+OK   la corrida no la respondio el motor local (answeredBy=provider)
+
+SMOKE OK
+exit=0
+```
+
+Cómo leerlo:
+
+- **El aviso del texto nombra al que contestó.**
+  `⚡ [Aviso: gemini-3.5-flash no respondió (cuota agotada o modelo retirado). Respuesta generada con
+  gemini-3.5-flash-lite]` es la única marca visible en la respuesta; el `model=` del `POST` sigue
+  diciendo el modelo **pedido**, no el que respondió.
+- **`answeredBy=provider` y la corrida es válida.** El campo distingue proveedor de motor local; un
+  `lite` de Gemini sigue siendo el proveedor. Por eso pasa el undécimo chequeo: lo que invalida una
+  corrida es `answeredBy=local` (§8.2), no una sustitución de modelo dentro del proveedor.
+- **Los pasos suben de 5 a 7 por el modelo, no por el respaldo.** §8.1 muestra
+  `Inicio | fs.read | fs.edit | Razonamiento | Finalizado`; acá es
+  `Inicio | Razonamiento | fs.read | Razonamiento | fs.edit | Razonamiento | Finalizado`. Son **dos
+  pasos `Razonamiento` más** porque este lite devuelve texto de razonamiento junto con cada tool
+  call antes de pedir la siguiente; la aprobación, el diff y el cierre son idénticos.
+- **Para el gasto**, el log suma tres respuestas de Gemini
+  (`grep -c "Gemini API Response received"`) y una línea
+  `[Auto-Fallback]: gemini-3.5-flash no disponible, respondiendo con gemini-3.5-flash-lite` por
+  turno: en dos corridas, 6 y 6.
+- **La cadena sale de la config, no del smoke.** El camino de sesión no manda `fallbackModels`: lo
+  resuelve el servidor contra `providers.google.fallbackModels`. Ese día se declaró la cadena de
+  fábrica en el `commander.json` del proyecto para estas dos corridas y después se revirtió; la
+  config global de esa máquina la tiene en `[]`, que es la decisión «sin respaldo» (`4ccf87e`), no
+  un hueco. Repetir el caso exige cuota del default o volver a declarar la cadena.
+
 Lo que el smoke **no** cubre sigue siendo lo que decide las casillas: la clave en
 `SecretStorage`, el arranque/reuso del servidor por `ensureServer`, el webview, el editor y la
 reapertura del panel. Por eso correrlo no cambia ninguna casilla.
