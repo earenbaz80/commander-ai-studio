@@ -397,8 +397,22 @@ tests tardan ~2–3 min.
 ### 13.3 · CI y lo que sigue siendo manual
 
 Job **`vscode-e2e`** en [`.github/workflows/tests.yml`](../../.github/workflows/tests.yml): aparte de
-`e2e`, con `needs: lint-and-test`, sólo en PRs contra `main`, con VS Code portable y
-`secrets.GEMINI_API_KEY`. No está en el pre-push.
+`e2e`, con `needs: lint-and-test`, en push y en PRs contra `main`, `windows-latest`, 40 minutos de
+tope. No está en el pre-push. Pasos, en orden:
+
+1. `npm ci --ignore-scripts`, `npm run build` y `npm run build:cli` en la raíz (el harness apunta al
+   servidor empaquetado, no al de dev).
+2. **`npm ci --ignore-scripts` con `working-directory: vscode-extension`**: la extensión tiene su
+   propio `package-lock.json` y sin sus dependencias `vsce` no está en PATH.
+3. **`npm run package:vscode` desde la raíz**, que es `npm --prefix vscode-extension run package`;
+   el `prepublish` de la extensión compila y empaqueta `cli/` dentro del VSIX. No se llama
+   `npm run package` desde la carpeta de la extensión: ese script vive en el `package.json` de
+   `vscode-extension/`, no en el de la raíz, y el guardia de `tests/workflows.test.ts` rechaza
+   cualquier `npm run <script>` del workflow que no exista en la raíz.
+4. VS Code portable (`win32-x64-archive`) en `.vscode-test/`, exportando `VSCODE_EXE` y `VSCODE_BIN`.
+5. `npm run test:vscode` con `GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}`.
+6. Subida de `test-results/vscode/` como artefacto `vscode-e2e-capturas`, con `if: always()`
+   (también en verde), retención de 7 días.
 
 Sigue necesitando mano humana:
 
