@@ -1,12 +1,18 @@
 # F4A · Extensión de VS Code — alcance mínimo y estado
 
-**Fecha:** 2026-11-24 · **Revisión:** 2026-11-30 · **Fase:** F4 (4A) · **Criterios:** 5 · **Medidos: 1/5** (C5)
+**Fecha:** 2026-11-24 · **Revisión:** 2026-11-30 · **Fase:** F4 (4A) · **Criterios:** 5 · **Medidos al 2026-11-30: 1/5** (C5) · **Al 2026-12-03: 4/5** (C1–C3)
 
 **Estado medido (2026-11-30).** C5 tiene evidencia ejecutada: el test de frontera (8/8) más la
 auditoría de greps del [recibo parcial](parity/receipts/F4A-VSCODE-2026-11-30.md). C1–C4 siguen
 `[ ]` en `ROADMAP.md` §3 porque exigen una corrida manual con clave de modelo en un VS Code real.
 Marcar C5 sale de la regla de cierre de §2.1 —cada criterio pasa a hecho con su propia
-evidencia— y **no** cierra 4A ni la fase: 4A queda **1/5** y F4 **7/11**, **Parcial**.
+evidencia— y **no** cierra 4A ni la fase: al 2026-11-30, 4A queda **1/5** y F4 **7/11**, **Parcial**.
+
+**Estado actual (2026-12-03).** C1–C3 quedaron medidos en el job `vscode-e2e` de CI (run #338,
+intento 2, `3 passed`), así que 4A va **4/5** y F4 **10/11**, todavía **Parcial** por C4. Cifras
+vivas en [ROADMAP.md §3](../ROADMAP.md) y evidencia en el
+[recibo §10](parity/receipts/F4A-VSCODE-2026-11-30.md). La medición del 2026-11-30 de arriba no
+se reescribe: es la foto de esa fecha.
 
 Regla de arquitectura para los cinco: la extensión es un **cliente fino** del
 CLI y del servidor reales. No hay bucle de agente, motor de permisos, parser de
@@ -213,8 +219,9 @@ de VS Code.
 - Marketplace, LSP propio, JetBrains/Zed/Xcode, VSIX multiplataforma (hoy se
   empaqueta el prebuild de `node-pty` de la máquina que empaqueta).
 
-Los cinco criterios están implementados y **uno medido**: C5, sostenido por
+Los cinco criterios están implementados. Al 2026-11-30 había **uno medido**: C5, sostenido por
 `tests/vscodeExtensionBoundary.test.ts` (8/8) y los greps del recibo parcial. Lo único pendiente
-es la evidencia manual de C1–C4 en un VS Code limpio con clave real (tres tareas, aprobación,
-refs y reopen), que requiere que la ejecute el usuario. Marcar C5 no cierra 4A (1/5) ni la fase
-F4 (7/11, Parcial): cierra el criterio, y nada más.
+es la evidencia manual de C4 (cerrar y reabrir el panel) en un VS Code limpio con clave real,
+que requiere que la ejecute el usuario; C1–C3 ya corrieron en CI el 2026-12-03 (arriba).
+Marcar C5 no cerraba 4A (1/5) ni la fase
+F4 (7/11, Parcial) al 2026-11-30: cierra el criterio, y nada más. Hoy 4A va 4/5 y F4 10/11.
