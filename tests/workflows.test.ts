@@ -645,3 +645,34 @@ test('CI: un Vitest en rojo deja su informe como artefacto', () => {
     );
   }
 });
+
+test('CI: vscode-e2e falla sin GEMINI_API_KEY en vez de saltarse C1-C3', () => {
+  const pasos = pasosDe(jobDe(ci, 'vscode-e2e'));
+
+  // Sin clave los tres specs se saltan y el job termina en verde sin haber
+  // probado nada: el preflight es lo único que convierte esa ausencia en rojo.
+  const preflight = pasoCon(pasos, 'GEMINI_API_KEY', 'exit 1');
+  assert.match(
+    preflight,
+    /\$\{\{\s*secrets\.GEMINI_API_KEY\s*\}\}/,
+    'la guardia mira el secreto del repo'
+  );
+  // Un secreto sin definir llega como cadena vacía, no como variable ausente.
+  assert.match(preflight, /IsNullOrWhiteSpace/, 'detecta el secreto vacío, no sólo su ausencia');
+  assert.match(preflight, /Write-Error/, 'deja el motivo en el log del paso');
+
+  // Antes de los builds: si no, se gastan ~10 minutos para acabar en «skipped».
+  const e2e = pasos.findIndex((p) => esComando(p, 'npm run test:vscode'));
+  assert.ok(e2e >= 0, 'falta el paso que corre `npm run test:vscode`');
+  assert.ok(pasos.indexOf(preflight) < e2e, 'la guardia corre antes del e2e');
+  // La guardia no sustituye al secreto del paso real: los specs lo necesitan.
+  assert.match(pasos[e2e], /secrets\.GEMINI_API_KEY/, 'el paso del e2e recibe el secreto');
+
+  // Y el harness no puede devolver un verde por la puerta de atrás: bajo CI,
+  // quedarse sin clave es un fallo, no un `test.skip`.
+  assert.match(
+    leer('tests/e2e/vscode/f4a.spec.ts'),
+    /if \(process\.env\.CI\) throw new Error/,
+    'bajo CI, sin clave el spec falla en vez de saltarse'
+  );
+});
