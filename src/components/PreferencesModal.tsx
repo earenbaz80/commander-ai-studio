@@ -69,6 +69,15 @@ export type SettingsSection =
   | 'ayuda'
   | 'acerca';
 
+/** Cadena de respaldo tal como la sirve `/api/gemini/fallback-models`. */
+type FallbackChain = {
+  models: string[];
+  defaultModels: string[];
+  configured: boolean;
+  source: 'project' | 'global' | 'default';
+  path: string | null;
+};
+
 export interface PreferencesModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -312,13 +321,7 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
 
   // Cadena de respaldo de Gemini: se lee y se guarda en el archivo que diga el
   // destino, no en el que aparezca primero desde el cwd del servidor.
-  const [fallback, setFallback] = React.useState<{
-    models: string[];
-    defaultModels: string[];
-    configured: boolean;
-    source: 'project' | 'global' | 'default';
-    path: string | null;
-  } | null>(null);
+  const [fallback, setFallback] = React.useState<FallbackChain | null>(null);
   // Destino del guardado: explícito, porque el servidor ya no lo adivina por cwd.
   const [fallbackTarget, setFallbackTarget] = React.useState<'project' | 'global'>('project');
   const [fallbackDraft, setFallbackDraft] = React.useState('');
@@ -464,6 +467,42 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
       cancelled = true;
     };
   }, [isOpen]);
+
+  // Texto bajo la cadena: sin fichero se usa la de fábrica; con fichero, el
+  // origen (global o proyecto) se nombra tanto si hay modelos como si el
+  // guardado los dejó vacíos.
+  const fallbackOriginText = (chain: FallbackChain): string => {
+    if (!chain.configured) {
+      return t('Usando la cadena por defecto.', 'Using the default chain.', 'Standardkette wird verwendet.');
+    }
+    const where =
+      chain.source === 'global'
+        ? {
+            saved: t(
+              'Guardada en la config global del usuario.',
+              'Saved in the user global config.',
+              'In der globalen Benutzerkonfiguration gespeichert.'
+            ),
+            disabled: t(
+              'Respaldo desactivado en la config global del usuario.',
+              'Fallback disabled in the user global config.',
+              'Ausweichen in der globalen Benutzerkonfiguration deaktiviert.'
+            ),
+          }
+        : {
+            saved: t(
+              'Guardada en el commander.json del proyecto.',
+              'Saved in the project commander.json.',
+              'In der commander.json des Projekts gespeichert.'
+            ),
+            disabled: t(
+              'Respaldo desactivado en el commander.json del proyecto.',
+              'Fallback disabled in the project commander.json.',
+              'Ausweichen in der commander.json des Projekts deaktiviert.'
+            ),
+          };
+    return chain.models.length === 0 ? where.disabled : where.saved;
+  };
 
   const saveFallback = async (models: string[]) => {
     setFallbackStatus('saving');
@@ -1722,35 +1761,7 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
                               </div>
                               <div className="flex items-center justify-between gap-2 text-[9px] opacity-70">
                                 <span title={fallback.path ?? undefined}>
-                                  {!fallback.configured
-                                    ? t(
-                                        'Usando la cadena por defecto.',
-                                        'Using the default chain.',
-                                        'Standardkette wird verwendet.'
-                                      )
-                                    : fallback.models.length === 0
-                                    ? fallback.source === 'global'
-                                      ? t(
-                                          'Respaldo desactivado en la config global del usuario.',
-                                          'Fallback disabled in the user global config.',
-                                          'Ausweichen in der globalen Benutzerkonfiguration deaktiviert.'
-                                        )
-                                      : t(
-                                          'Respaldo desactivado en el commander.json del proyecto.',
-                                          'Fallback disabled in the project commander.json.',
-                                          'Ausweichen in der commander.json des Projekts deaktiviert.'
-                                        )
-                                    : fallback.source === 'global'
-                                    ? t(
-                                        'Guardada en la config global del usuario.',
-                                        'Saved in the user global config.',
-                                        'In der globalen Benutzerkonfiguration gespeichert.'
-                                      )
-                                    : t(
-                                        'Guardada en el commander.json del proyecto.',
-                                        'Saved in the project commander.json.',
-                                        'In der commander.json des Projekts gespeichert.'
-                                      )}
+                                  {fallbackOriginText(fallback)}
                                 </span>
                                 {fallbackStatus === 'saving' && (
                                   <span>{t('Guardando…', 'Saving…', 'Speichern…')}</span>
