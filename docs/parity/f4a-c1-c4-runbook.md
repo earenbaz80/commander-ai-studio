@@ -329,3 +329,35 @@ Veredicto de 4A: **5/5**. F4: **11/11**.
 - No convierte el criterio 4 en «el escritorio se conecta a un servidor remoto»: sigue siendo la
   misma máquina y el mismo `serverUrl`.
 - Fuera del mínimo de 4A: marketplace, LSP propio, JetBrains/Zed/Xcode y VSIX multiplataforma.
+
+## 13 · Lo que ya está automatizado
+
+Fuera del pre-push a propósito: abre un editor real.
+
+### 13.1 · `npm run vscode:profile` — perfil limpio con el VSIX
+
+`scripts/vscode-clean-profile.mjs` crea un perfil temporal (`--user-data-dir` y `--extensions-dir`
+bajo `%TEMP%`), escribe los settings quietos, instala el `.vsix` más nuevo de `vscode-extension/` y
+**verifica**:
+
+- `--list-extensions` contra ese `extensions-dir` muestra `commander-ai-studio.commander-ai-studio`
+  y ninguna otra extensión;
+- la carpeta del artefacto quedó en el `extensions-dir` temporal (no en el perfil real);
+- el sha256 y el tamaño del `.vsix` son los del artefacto, y si se pasa `--sha256` coinciden
+  exactamente con ese valor.
+
+**Sale con 1** si algo de eso falla (falta la extensión, hay ajenas, el sha no coincide). El perfil
+real del usuario no se toca: todo va bajo el `%TEMP%` del perfil temporal. Imprime versión de VS
+Code, sha256, tamaño, extensiones instaladas y la ruta del perfil.
+
+| Flag | Efecto |
+| --- | --- |
+| `--vsix <ruta>` | usa ese artefacto en vez del más reciente |
+| `--dir <ruta>` | reutiliza/crea el perfil en esa ruta |
+| `--sha256 <hex>` | exige ese artefacto (también `F4A_VSIX_SHA256`) |
+| `--clean` | borra el perfil al final |
+| `--json` | salida legible por máquina (`clean`, `sha256Ok`, `problems`) |
+
+Ejemplo para el recibo: `npm run vscode:profile -- --sha256 afe29982c9e143827d3e1eeb7b7e86a3c2a48d98a17c1ed74e7380960315d6c0`.
+Es la mitad de C1 (y el paso 2 de C4: perfil limpio con el artefacto correcto) hecha comando.
+
