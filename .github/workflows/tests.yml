@@ -406,9 +406,14 @@ jobs:
       - name: Build CLI (servidor empaquetado)
         run: npm run build:cli
 
-      - name: Empaquetar la extensión (VSIX)
+      # La extensión trae su propio lockfile: sin sus dependencias `vsce` no
+      # está en PATH y el empaquetado falla antes de los tests.
+      - name: Dependencias de la extensión
         working-directory: vscode-extension
-        run: npm run package
+        run: npm ci --ignore-scripts
+
+      - name: Empaquetar la extensión (VSIX)
+        run: npm run package:vscode
 
       # El ZIP portable trae `Code.exe` en la raíz y el CLI en `bin/`: el
       # harness los toma de VSCODE_EXE / VSCODE_BIN.

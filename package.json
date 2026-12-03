@@ -30,6 +30,7 @@
     "check:electron-package": "node scripts/check-electron-package.mjs",
     "test:electron": "playwright test --config=playwright.electron.config.ts",
     "test:vscode": "playwright test --config=playwright.vscode.config.ts",
+    "package:vscode": "npm --prefix vscode-extension run package",
     "typecheck:e2e": "tsc -p tsconfig.check-e2e.json",
     "vscode:profile": "node scripts/vscode-clean-profile.mjs",
     "build:server:cjs": "npx esbuild server.ts --bundle --platform=node --format=cjs --target=node22 --external:vite --external:playwright --external:node-pty --outfile=electron/server.cjs",
