@@ -43,7 +43,8 @@ import {
  *
  * Lo que este spec **no** hace: elegir una clave ni juzgar si la explicación
  * del código es buena. Necesita una clave de proveedor (entorno o `.env`) y un
- * modelo con cuota; sin clave se salta con el motivo, no finje un pase.
+ * modelo con cuota; en local, sin clave se salta con el motivo; en CI eso es un
+ * fallo, no un pase.
  */
 const MODEL = process.env.F4A_MODEL?.trim() || 'gemini-3.5-flash-lite';
 const SHOTS = path.join(REPO_ROOT, 'test-results', 'vscode');
@@ -415,7 +416,12 @@ test.beforeAll(async () => {
   }
   const key = providerKey();
   if (!key) {
-    skipReason = 'sin clave de proveedor (GEMINI_API_KEY/ANTHROPIC_API_KEY/OPENROUTER_API_KEY o .env)';
+    const reason = 'sin clave de proveedor (GEMINI_API_KEY/ANTHROPIC_API_KEY/OPENROUTER_API_KEY o .env)';
+    // En CI un skip es un verde falso: el job se asegura el secreto, así que si
+    // falta la clave no corrieron C1–C3 y tiene que verse como rojo. En local sí
+    // se salta, para no romper a quien corre el resto de la suite sin clave.
+    if (process.env.CI) throw new Error(`F4A C1–C3 ${reason}: el job no puede salir verde sin haberlos corrido`);
+    skipReason = reason;
     return;
   }
   if (!fs.existsSync(path.join(REPO_ROOT, 'cli-dist', 'commander.mjs'))) {

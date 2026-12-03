@@ -381,8 +381,8 @@ jobs:
   # con perfil temporal, el VSIX recién empaquetado y el panel manejado por CDP.
   # Va aparte del pre-push y de `e2e` a propósito: necesita VS Code, el CLI
   # empaquetado y cuota real de modelo (medido: ~6-9 min por corrida con
-  # gemini-3.5-flash-lite). Si falta el secreto, los specs se saltan con el
-  # motivo en vez de fingir un pase.
+  # gemini-3.5-flash-lite). Sin el secreto el job falla en el primer paso: un
+  # verde tiene que significar que C1–C3 corrieron, no que se saltaron.
   vscode-e2e:
     name: E2E extensión VS Code (F4A C1–C3)
     timeout-minutes: 40
@@ -396,6 +396,20 @@ jobs:
         with:
           node-version: 22
           cache: npm
+
+      # Sin clave los specs se saltarían y el job saldría verde sin haber
+      # probado nada. Se corta acá, antes de los builds, y no diez minutos
+      # después con todo en «skipped».
+      - name: Verificar GEMINI_API_KEY
+        shell: pwsh
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:GEMINI_API_KEY)) {
+            Write-Error 'Falta el secreto GEMINI_API_KEY: sin clave no corren C1-C3 y el job no puede salir verde. Cargalo en Settings > Secrets and variables > Actions. En PRs desde un fork los secretos no llegan al job.'
+            exit 1
+          }
+          'GEMINI_API_KEY presente.'
 
       - run: npm ci --ignore-scripts
 

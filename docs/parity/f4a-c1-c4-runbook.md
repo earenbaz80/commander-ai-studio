@@ -400,18 +400,21 @@ Job **`vscode-e2e`** en [`.github/workflows/tests.yml`](../../.github/workflows/
 `e2e`, con `needs: lint-and-test`, en push y en PRs contra `main`, `windows-latest`, 40 minutos de
 tope. No está en el pre-push. Pasos, en orden:
 
-1. `npm ci --ignore-scripts`, `npm run build` y `npm run build:cli` en la raíz (el harness apunta al
+1. **`Verificar GEMINI_API_KEY`**: si el secreto falta, el job falla ahí mismo (con el motivo) en
+   vez de terminar verde con los specs saltados. Un verde del job significa que C1–C3 corrieron.
+2. `npm ci --ignore-scripts`, `npm run build` y `npm run build:cli` en la raíz (el harness apunta al
    servidor empaquetado, no al de dev).
-2. **`npm ci --ignore-scripts` con `working-directory: vscode-extension`**: la extensión tiene su
+3. **`npm ci --ignore-scripts` con `working-directory: vscode-extension`**: la extensión tiene su
    propio `package-lock.json` y sin sus dependencias `vsce` no está en PATH.
-3. **`npm run package:vscode` desde la raíz**, que es `npm --prefix vscode-extension run package`;
+4. **`npm run package:vscode` desde la raíz**, que es `npm --prefix vscode-extension run package`;
    el `prepublish` de la extensión compila y empaqueta `cli/` dentro del VSIX. No se llama
    `npm run package` desde la carpeta de la extensión: ese script vive en el `package.json` de
    `vscode-extension/`, no en el de la raíz, y el guardia de `tests/workflows.test.ts` rechaza
    cualquier `npm run <script>` del workflow que no exista en la raíz.
-4. VS Code portable (`win32-x64-archive`) en `.vscode-test/`, exportando `VSCODE_EXE` y `VSCODE_BIN`.
-5. `npm run test:vscode` con `GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}`.
-6. Subida de `test-results/vscode/` como artefacto `vscode-e2e-capturas`, con `if: always()`
+5. VS Code portable (`win32-x64-archive`) en `.vscode-test/`, exportando `VSCODE_EXE` y `VSCODE_BIN`.
+6. `npm run test:vscode` con `GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}`. El spec también falla
+   (en vez de saltarse) si corre bajo `CI` sin ninguna clave de proveedor.
+7. Subida de `test-results/vscode/` como artefacto `vscode-e2e-capturas`, con `if: always()`
    (también en verde), retención de 7 días.
 
 Sigue necesitando mano humana:
