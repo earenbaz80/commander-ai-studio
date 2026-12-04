@@ -205,7 +205,11 @@ Capturar: la salida de los cuatro comandos y el `git rev-parse HEAD` usado.
 | `ROADMAP.md` §10 | «Ahora»: F4A deja de figurar como pendiente de evidencia; queda sólo F3 (tras G2), PL3/G3 y G1 |
 
 Si además se decide el punto abierto de PL5 (`repo` vs `public_repo`), eso va en su propio
-commit: no se mezcla con el cierre de F4.
+commit: no se mezcla con el cierre de F4. PL5 tampoco se cierra aquí: sigue 6/7 porque el
+refresco real contra GitHub no está verificado —hace falta una GitHub App con tokens
+expirables y la corrida anotada en `receipts/PL5-GITHUB-REFRESH-<AAAA-MM-DD>.md`, con el
+guion en [`pl5-github-refresh-runbook.md`](pl5-github-refresh-runbook.md)—, y ese tramo va
+en su propio commit.
 
 ## 8 · Smoke headless del servidor empaquetado (opcional, no mueve casillas)
 
