@@ -8,13 +8,14 @@ nativas. Lo único automatizado de antemano es la construcción del `.vsix` y su
 **Estado al 2026-12-03 — C1–C3 ya no dependen de tu ventana.** Los tres criterios los corre el job
 `vscode-e2e` de [`.github/workflows/tests.yml`](../../.github/workflows/tests.yml) con el harness
 `npm run test:vscode` (§13.2), sobre un perfil temporal, el servidor empaquetado y `VS Code`
-portable. Lo único que falta para verlos en verde es cargar el secreto **`GEMINI_API_KEY`**
-(Settings → Secrets and variables → Actions): sin él el job falla en su primer paso, `Verificar
-GEMINI_API_KEY`, a propósito —un verde con los tres specs saltados sería un falso verde— y el
-resto de los pasos queda `skipped`. **C4 sigue siendo a mano** (§13.3): el harness no lo repite.
-Los tres criterios quedaron medidos el 2026-12-03 en el run
+portable. Lo único que faltaba era cargar el secreto **`GEMINI_API_KEY`** (Settings → Secrets and
+variables → Actions): sin él el job falla en su primer paso, `Verificar GEMINI_API_KEY`, a
+propósito —un verde con los tres specs saltados sería un falso verde— y el resto de los pasos queda
+`skipped` (así quedó medido en el run #337, §13.3). Con el secreto cargado, los tres criterios
+quedaron medidos el 2026-12-03 en el run
 [#338](https://github.com/earenbaz80/commander-ai-studio/actions/runs/47169422143), intento 2:
 `3 passed (1.9m)` y capturas en `vscode-e2e-capturas` ([recibo §10](receipts/F4A-VSCODE-2026-11-30.md)).
+**C4 sigue siendo a mano**: [`f4a-c4-runbook.md`](f4a-c4-runbook.md), porque el harness no lo repite.
 
 **Qué se gana:** C1–C3 ya están marcados (4A en **4/5**, F4 en **10/11**); marcar C4 deja 4A en **5/5** y la fase F4 en **11/11**
 (4B ya tiene sus seis criterios). C5 no se re-mide: sigue sostenido por
@@ -22,16 +23,17 @@ Los tres criterios quedaron medidos el 2026-12-03 en el run
 [recibo parcial](receipts/F4A-VSCODE-2026-11-30.md).
 
 El guion general de evidencia sigue siendo [`f4a-evidence-runbook.md`](f4a-evidence-runbook.md);
-éste es el camino corto y concreto para C1–C4 sobre este commit, con el recibo ya esqueletado.
+éste es el camino corto y concreto para C1–C4 sobre este commit, y el esqueleto del recibo vive en
+[§8 de `f4a-c4-runbook.md`](f4a-c4-runbook.md).
 
 ## 0 · Qué prueba cada criterio
 
 | # | Criterio del roadmap | Lo que hay que ver con los ojos | Se guarda en el recibo |
 | --- | --- | --- | --- |
-| C1 | VSIX instalado en un VS Code limpio + tres tareas reales (leer, editar, revisar) | Tres corridas completas en el panel, cada una con su `sesión sess_…`; `git status` igual tras leer y revisar | Tabla de tres filas con comando, id, estado, captura y `git status` |
+| C1 | VSIX instalado en un VS Code limpio + tres tareas reales (leer, editar, revisar) | Tres corridas completas en el panel, cada una con su id (`sess_…`) en la cabecera; `git status` igual tras leer y revisar | Tabla de tres filas con comando, id, estado, captura y `git status` |
 | C2 | Una aprobación aplica el diff y el archivo abierto lo refleja | Tarjeta con diff → **Denegar** no escribe → nueva edición → **Permitir** escribe y el editor abre el archivo cambiado | Captura de la tarjeta (diff), de la tarjeta denegada, de `git diff`, del archivo abierto |
 | C3 | «Ir a la definición» desde un resultado abre archivo y línea correctos | Botón `ruta:línea — texto` en un `tool_result`; al pulsarlo se abre el archivo con esa línea y el cursor en `Ln N, Col M` | Símbolo buscado, ref pulsada, posición final, captura |
-| C4 | La sesión de VS Code aparece en el escritorio con el mismo id | Mismo `id` en la cabecera del panel, en `GET /api/agent/sessions` y en el listado del escritorio; cerrar y reabrir el panel no crea otra | Id antes/después, salida del `curl`, captura del listado |
+| C4 | La sesión de VS Code aparece en el escritorio con el mismo id | Mismo `id` en la cabecera del panel y en `GET /api/agent/sessions` (y en el listado del escritorio, si está abierto); cerrar y reabrir el panel no crea otra | Id antes/después, salida del `curl`, captura del panel y del listado |
 
 ## 1 · Artefacto que se prueba (ya construido)
 
@@ -157,8 +159,10 @@ grep -c "AIza\|sk-\|apiKey" "$F4A/data/User/settings.json" || echo "sin claves e
 Abrí el panel una vez: **`Commander: Abrir chat del agente`**. Las tres tareas van como **tres
 turnos de la misma sesión**: la primera la crea (`POST /api/agent/sessions`) y las siguientes usan
 `POST …/message` sobre ese id. O sea que el `sess_…` de la cabecera **se repite** en las tres: es lo
-correcto, y conviene anotar el turno junto al id. Esperá a que el panel deje de girar; el estado se
-lee en la línea `sesión sess_… · completed` (o `error`).
+correcto, y conviene anotar el turno junto al id. Esperá a que el panel deje de girar: el fin del
+turno se lee en `— Listo (N paso/s) —` (o en la línea de error). La línea
+`— sesión sess_… · completed —` la pinta el panel al **reabrirse** (resync), no al terminar cada
+turno.
 
 Si querés además una sesión **distinta** para alguna tarea, reiniciá el panel (cerrar VS Code
 entero crea otra al volver, porque el servidor empaquetado se reinicia): no es necesario para C1 y
@@ -178,8 +182,8 @@ curl -s http://127.0.0.1:3280/api/agent/sessions \
 2. `Commander: Leer y explicar el archivo`.
 3. Mirar: explicación de qué hace y de qué depende; **ninguna** tarjeta de aprobación; `git status`
    sigue mostrando sólo `NOTAS.md` modificado (el cambio sin commitear de §3).
-4. Capturar: panel con la respuesta + `sesión sess_… · completed`, salida del `curl` con ese id y
-   `git status --short`.
+4. Capturar: panel con la respuesta, `— Listo (N paso/s) —` y el id de la cabecera; salida del
+   `curl` con ese id y `git status --short`.
 
 ### 5.2 Editar (produce la tarjeta para C2)
 
@@ -197,7 +201,7 @@ curl -s http://127.0.0.1:3280/api/agent/sessions \
    lanzá `Commander: Revisar los cambios sin commitear`.
 2. Mirar: lee `git diff` y menciona el cambio sin commitear de `NOTAS.md`; no escribe nada;
    `git status --short` idéntico al de antes.
-3. Capturar el panel con esa respuesta y su `sesión sess_…`.
+3. Capturar el panel con esa respuesta y el id de la cabecera (`sess_…`).
 
 ## 6 · C2 — denegar y permitir
 
@@ -356,16 +360,17 @@ Job **`vscode-e2e`** en [`.github/workflows/tests.yml`](../../.github/workflows/
 **Este job es el que corre C1–C3.** No hay que repetirlos a mano: su contenido es
 `npm run test:vscode`, es decir los tres tests del harness (§13.2) —perfil limpio, servidor
 empaquetado y CDP—, y el artefacto `vscode-e2e-capturas` guarda las capturas de cada paso. Lo
-único que falta para verlos en verde es el secreto `GEMINI_API_KEY`; **C4 no está en el job** y
-sigue siendo manual (ver el final de esta sección).
+único que faltaba era el secreto `GEMINI_API_KEY`; **C4 no está en el job** y sigue siendo manual
+([`f4a-c4-runbook.md`](f4a-c4-runbook.md)).
 
-Estado del 2026-12-03: el job ya corre, pero se corta en el paso 1. En el run
-[#337](https://github.com/earenbaz80/commander-ai-studio/actions/runs/47146176492) el log de
-`Verificar GEMINI_API_KEY` muestra `GEMINI_API_KEY: ` vacío, el `Write-Error` «Falta el secreto
-GEMINI_API_KEY: sin clave no corren C1-C3 y el job no puede salir verde» y
-`Process completed with exit code 1`; los pasos 2–7 quedaron `skipped`. En el mismo run el job
-general de Playwright salió en verde con el spec F4A excluido (`--grep-invert`), así que C1–C3
-tienen un solo camino en CI: este job.
+Estado previo al secreto (run
+[#337](https://github.com/earenbaz80/commander-ai-studio/actions/runs/47146176492), 2026-12-03): el
+job ya corría, pero se cortaba en el paso 1. El log de `Verificar GEMINI_API_KEY` muestra
+`GEMINI_API_KEY: ` vacío, el `Write-Error` «Falta el secreto GEMINI_API_KEY: sin clave no corren
+C1-C3 y el job no puede salir verde» y `Process completed with exit code 1`; los pasos 2–7 quedaron
+`skipped`. En el mismo run el job general de Playwright salió en verde con el spec F4A excluido
+(`--grep-invert`), así que C1–C3 tienen un solo camino en CI: este job. Con el secreto cargado, el
+run #338, intento 2, lo dejó en verde (`3 passed`, [recibo §10](receipts/F4A-VSCODE-2026-11-30.md)).
 
 Pasos, en orden:
 
@@ -395,8 +400,9 @@ el PR; el `if:` del job lo comprueba `tests/workflows.test.ts`.
 
 Sigue necesitando mano humana:
 
-- **C4**: lo cubre `tests/vscodeExtensionBoundary.test.ts` y `agentSessionReattach.test.ts`; el
-  harness no lo repite.
+- **C4**: el mecanismo lo cubre `tests/agentSessionReattach.test.ts` (crear, cerrar el cliente y
+  reengancharse al mismo id, con un turno nuevo por SSE); la evidencia del criterio es el guion
+  manual [`f4a-c4-runbook.md`](f4a-c4-runbook.md). El harness no lo repite.
 - **El recibo y el veredicto** (§9): leer las capturas, decidir si el panel «se ve bien» y firmar.
 - **La config global** (`~/.config/commander/config.json`): el harness usa un home propio y no la
   toca; comprobar que sigue intacta es parte del guion manual.

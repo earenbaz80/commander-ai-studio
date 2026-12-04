@@ -178,7 +178,8 @@ Protocolo completo, paso a paso y con lo que hay que capturar en cada criterio:
 [`parity/f4a-evidence-runbook.md`](parity/f4a-evidence-runbook.md). Para C1–C4 sobre el commit
 actual hay un [runbook corto](parity/f4a-c1-c4-runbook.md) con el VSIX pinneado (hash y tamaño), el
 workspace de prueba fuera del repo, las tres tareas con su prompt, la aprobación denegar/permitir,
-las refs, el cierre y reapertura del panel y el esqueleto de recibo. Lo ya medido y lo pendiente
+las refs, el cierre y reapertura del panel y, para C4, el
+[guion dedicado](parity/f4a-c4-runbook.md) con el bloque del recibo. Lo ya medido y lo pendiente
 con su motivo está en el [recibo parcial del 2026-11-30](parity/receipts/F4A-VSCODE-2026-11-30.md).
 
 | # | Criterio | Qué falta | Por qué no se ejecutó el 2026-11-30 |

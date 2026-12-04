@@ -9,9 +9,10 @@ y la auditoría de greps del [recibo parcial](receipts/F4A-VSCODE-2026-11-30.md)
 
 **Camino corto para C1–C4 (2026-12-03):** [`f4a-c1-c4-runbook.md`](f4a-c1-c4-runbook.md) — VSIX
 pinneado (commit `310a368`, sha256 `afe2998…`), workspace de prueba fuera del repo, las tres
-tareas, la aprobación denegar/permitir, las refs, el cierre y reapertura del panel y el esqueleto
-de recibo listo para completar. Este guion sigue siendo la referencia de los cinco criterios; el
-runbook corto sólo concreta C1–C4 sobre el artefacto actual.
+tareas, la aprobación denegar/permitir, las refs, el cierre y reapertura del panel y el bloque del
+recibo en [`f4a-c4-runbook.md`](f4a-c4-runbook.md), listo para completar. Este guion sigue siendo
+la referencia de los cinco criterios; el runbook corto sólo concreta C1–C4 sobre el artefacto
+actual.
 
 Completar las cinco casillas de 4A cierra la fase F4: de **7/11** al 2026-11-30 (con C5 medido) a
 **11/11**; hoy, con C1–C3 medidos en CI, va **10/11**.
