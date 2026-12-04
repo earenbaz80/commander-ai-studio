@@ -234,6 +234,8 @@ Adaptador, rutas y UI implementados; **no hay despliegue real**: la cobertura es
 
 Salas, presencia y eventos con tickets autenticados; el estado crítico queda en la base y realtime sólo notifica.
 
+**Sin proveedor elegido (2026-12-04).** Se empezó porque no dependía ni de G3 ni de la GitHub App: es la única fase abierta que se podía trabajar con el adaptador local en memoria (`deploy/realtime/localAdapter.ts`), las rutas `/api/realtime` y las dos suites (`tests/unit/realtimeTicket.test.ts`, `tests/realtimeEndpoints.test.ts`). Sigue abierto hasta G3: conectar un proveedor real —salas, presencia y tickets en su servicio— y medir la reconexión contra ese servicio. Hoy el adaptador local sólo se enciende con `COMMANDER_REALTIME_LOCAL=1` y sin la bandera la ruta responde deshabilitada; no finge un realtime, así que las casillas siguen `[ ]`.
+
 - [ ] Dos clientes autenticados en la misma sala reciben eventos.
 - [ ] Un cliente que no pertenece a la sala recibe 403.
 - [ ] El ticket expira y no se puede reutilizar.
