@@ -26,6 +26,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { loadMigrations, runSqliteMigrations } from '../../deploy/backend/migrations';
 import type { BackendMigration } from '../../deploy/backend/types';
+import { LocalRealtimeAdapter } from '../../deploy/realtime/localAdapter';
+import type { RealtimeStateStore } from '../../deploy/realtime/types';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_MIGRATIONS_DIR = path.join(HERE, 'migrations');
@@ -159,6 +161,57 @@ function sessionCookie(token: string, maxAgeSeconds: number): string {
   ].join('; ');
 }
 
+/**
+ * Sala de realtime de las notas de un usuario: una por proyecto y cuenta.
+ *
+ * La sala es del servidor: sale del `projectId` y del `userId` de la sesión,
+ * nunca de un campo del cliente.
+ */
+export function notesRoomId(projectId: string, userId: string): string {
+  return `notes:${projectId}:${userId}`;
+}
+
+function parseNotesRoom(roomId: string): { projectId: string; userId: string } | null {
+  const [kind, projectId, userId] = String(roomId ?? '').split(':');
+  if (kind !== 'notes' || !projectId || !userId) return null;
+  return { projectId, userId };
+}
+
+/**
+ * Almacén authoritative de las notas: **la base de la app**, no el adaptador
+ * de realtime (frontera decidida en PL4). `read` recarga el snapshot de la
+ * segunda pestaña desde SQLite y `write` inserta la nota allí; el adaptador sólo
+ * emite el evento después.
+ */
+class NotesStateStore implements RealtimeStateStore {
+  constructor(private readonly openProject: (projectId: string) => ProjectContext) {}
+
+  async read(roomId: string): Promise<Record<string, unknown>> {
+    const target = parseNotesRoom(roomId);
+    if (!target) return {};
+    const rows = this.openProject(target.projectId)
+      .db.prepare('SELECT id, body, created_at FROM app_notes WHERE user_id = ? ORDER BY created_at ASC')
+      .all(target.userId) as unknown as { id: string; body: string; created_at: number }[];
+    const state: Record<string, unknown> = {};
+    for (const row of rows) {
+      state[row.id] = { body: row.body, createdAt: new Date(row.created_at).toISOString() };
+    }
+    return state;
+  }
+
+  async write(roomId: string, key: string, value: unknown): Promise<void> {
+    const target = parseNotesRoom(roomId);
+    if (!target) throw new ExampleAppError(400, 'Sala desconocida');
+    const note = (value ?? {}) as { body?: unknown; createdAt?: unknown };
+    const body = typeof note.body === 'string' ? note.body : '';
+    if (!body) throw new ExampleAppError(400, 'body es obligatorio');
+    const createdAt = Number(note.createdAt) || Date.now();
+    this.openProject(target.projectId)
+      .db.prepare('INSERT INTO app_notes (id, user_id, body, created_at) VALUES (?,?,?,?)')
+      .run(String(key), target.userId, body, createdAt);
+  }
+}
+
 export function createExampleApp(options: ExampleAppOptions): ExampleApp {
   const dataDir = path.resolve(options.dataDir);
   const migrationsDir = options.migrationsDir ?? DEFAULT_MIGRATIONS_DIR;
@@ -201,6 +254,40 @@ export function createExampleApp(options: ExampleAppOptions): ExampleApp {
     };
     contexts.set(projectId, context);
     return context;
+  };
+
+  // Realtime local de las notas: el estado lo escribe la base (arriba) y el
+  // adaptador sólo notifica. Sin proveedor ni cuenta: es memoria del proceso.
+  const realtime = new LocalRealtimeAdapter({ stateStore: new NotesStateStore(openProject) });
+  /** Sesión de realtime por token de sesión; el cliente nunca la elige. */
+  const realtimeSessions = new Map<string, { id: string; expiresAt: number }>();
+
+  /**
+   * Sesión de realtime de la pestaña actual, creada de forma perezosa: al
+   * registrarse, al entrar o al volver con una cookie válida tras reiniciar.
+   */
+  const realtimeSessionFor = async (
+    project: ProjectContext,
+    session: SessionUser,
+    token: string
+  ): Promise<string> => {
+    const tokenHash = hashToken(token);
+    const cached = realtimeSessions.get(tokenHash);
+    if (cached && cached.expiresAt - 60_000 > Date.now()) return cached.id;
+    realtimeSessions.delete(tokenHash);
+    const roomId = notesRoomId(project.id, session.id);
+    await realtime.join(roomId, session.id);
+    const ticket = await realtime.createTicket({
+      projectId: project.id,
+      roomId,
+      userId: session.id,
+    });
+    const created = await realtime.redeem(ticket.token);
+    realtimeSessions.set(tokenHash, {
+      id: created.id,
+      expiresAt: Date.parse(created.expiresAt),
+    });
+    return created.id;
   };
 
   const app = express();
@@ -305,6 +392,8 @@ export function createExampleApp(options: ExampleAppOptions): ExampleApp {
     const token = String(res.locals.token ?? '');
     if (token) {
       project.db.prepare('DELETE FROM app_sessions WHERE token_hash = ?').run(hashToken(token));
+      // La sesión de realtime muere con la de la app: no sobrevive al logout.
+      realtimeSessions.delete(hashToken(token));
     }
     res.setHeader('Set-Cookie', sessionCookie('', 0));
     res.json({ success: true });
@@ -315,19 +404,21 @@ export function createExampleApp(options: ExampleAppOptions): ExampleApp {
     res.json({ success: true, user: session });
   });
 
-  app.post('/api/notes', (req, res) => {
+  app.post('/api/notes', async (req, res) => {
     const project = res.locals.project as ProjectContext;
     const session = requireSession(res);
     const body = requiredText(req.body?.body, 'body', 100_000);
-    const note = {
-      id: randomUUID(),
-      user_id: session.id,
-      body,
-      created_at: Date.now(),
-    };
-    project.db
-      .prepare('INSERT INTO app_notes (id, user_id, body, created_at) VALUES (?,?,?,?)')
-      .run(note.id, note.user_id, note.body, note.created_at);
+    const sessionId = await realtimeSessionFor(
+      project,
+      session,
+      String(res.locals.token ?? '')
+    );
+    const note = { id: randomUUID(), body, created_at: Date.now() };
+    // La nota la escribe la base (el store del adaptador); después, el evento.
+    await realtime.writeState(sessionId, {
+      key: note.id,
+      value: { body: note.body, createdAt: note.created_at },
+    });
     res.status(201).json({
       success: true,
       note: { id: note.id, body: note.body, createdAt: new Date(note.created_at).toISOString() },
@@ -369,8 +460,73 @@ export function createExampleApp(options: ExampleAppOptions): ExampleApp {
     });
   });
 
-  app.post(
-    '/api/files',
+    app.get('/api/realtime/sync', async (req, res) => {
+    const project = res.locals.project as ProjectContext;
+    const session = requireSession(res);
+    const sessionId = await realtimeSessionFor(
+      project,
+      session,
+      String(res.locals.token ?? '')
+    );
+    const raw = Number(req.query.afterSeq ?? 0);
+    const result = await realtime.sync(sessionId, Number.isFinite(raw) ? raw : 0);
+    res.json({ success: true, ...result });
+  });
+
+  // Stream de la pestaña: snapshot durable primero y eventos después. Dos
+  // pestañas del mismo usuario comparten sala, así que una ve lo de la otra.
+  app.get('/api/realtime/stream', async (req, res) => {
+    const project = res.locals.project as ProjectContext;
+    const session = requireSession(res);
+    const sessionId = await realtimeSessionFor(
+      project,
+      session,
+      String(res.locals.token ?? '')
+    );
+    const raw = Number(req.query.afterSeq ?? 0);
+    let afterSeq = Number.isFinite(raw) ? raw : 0;
+    res.status(200).set({
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
+    });
+
+    const send = (event: string, data: unknown) => {
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    };
+    const initial = await realtime.sync(sessionId, afterSeq);
+    send('snapshot', initial.snapshot);
+    afterSeq = initial.snapshot.seq;
+
+    let closed = false;
+    const timer = setInterval(async () => {
+      if (closed) return;
+      try {
+        const next = await realtime.sync(sessionId, afterSeq);
+        if (next.resync) {
+          send('snapshot', next.snapshot);
+          afterSeq = next.snapshot.seq;
+          return;
+        }
+        for (const event of next.events) {
+          send('event', event);
+          afterSeq = Math.max(afterSeq, event.seq);
+        }
+      } catch {
+        closed = true;
+        clearInterval(timer);
+        res.end();
+      }
+    }, 250);
+
+    req.on('close', () => {
+      closed = true;
+      clearInterval(timer);
+    });
+  });
+
+  app.post('/api/files',
     express.raw({ type: '*/*', limit: maxFileBytes }),
     (req, res) => {
       const project = res.locals.project as ProjectContext;
