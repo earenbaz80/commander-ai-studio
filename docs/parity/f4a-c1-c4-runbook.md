@@ -289,10 +289,10 @@ captura con el commit y el hash del VSIX, y veredicto explícito por criterio.
 - No convierte el criterio 4 en «el escritorio se conecta a un servidor remoto»: sigue siendo la
   misma máquina y el mismo `serverUrl`.
 - Fuera del mínimo de 4A: marketplace, LSP propio, JetBrains/Zed/Xcode y VSIX multiplataforma.
-- C1–C3 tienen un harness automático (§13) que repite este guion sin manos; el recibo y el
+- C1–C4 tienen un harness automático (§13) que repite este guion sin manos; el recibo y el
   veredicto siguen siendo de una persona.
 
-## 13 · Lo que ya está automatizado (C1–C3)
+## 13 · Lo que ya está automatizado (C1–C4)
 
 Dos piezas, ambas fuera del pre-push a propósito: abren un editor real y gastan cuota de modelo.
 
@@ -325,7 +325,7 @@ Es la mitad de C1 (y el paso 2 de C4: perfil limpio con el artefacto correcto) h
 
 ### 13.2 · `npm run test:vscode` — el harness
 
-`playwright.vscode.config.ts` corre `tests/e2e/vscode/f4a.spec.ts` (3 tests, en serie, sin
+`playwright.vscode.config.ts` corre `tests/e2e/vscode/f4a.spec.ts` (4 tests, en serie, sin
 reintentos, `test-results/vscode/`). Lo que hace:
 
 1. Perfil temporal + VSIX instalado; workspace git temporal (con `.commander/` ignorado) y el
@@ -340,6 +340,7 @@ reintentos, `test-results/vscode/`). Lo que hace:
 | **C1** | sólo nuestra extensión instalada · `Commander: Leer y explicar el archivo` y `Revisar los cambios sin commitear` completan un turno y no escriben (`git status` idéntico) · `Commander: Editar el archivo` abre la tarjeta de aprobación con el diff, y el id del panel es el de la sesión que lista el servidor |
 | **C2** | `Denegar` deja el estado en «denegado» y el archivo **sin** tocar · `Permitir` escribe `buenas, ` en disco, el editor abierto lo refleja y `git status` muestra `src/saludo.ts` |
 | **C3** | una tarea con `fs.grep` produce refs; pulsar `saludo.ts:N` abre el archivo y la barra marca `Ln N` |
+| **C4** | cierra el panel con `View: Close All Editors` (servidor vivo, `health` 200) y lo reabre con `Commander: Abrir chat del agente`: el panel repinta `sesión <id> · completed`, el id aparece una sola vez en el listado y pasos/turnos no cambian · un turno posterior usa el mismo id y sube pasos y turnos, sin crear otra sesión |
 
 Cada escenario arranca **sesión nueva**: cierra los editores, reinicia el servidor con un home
 limpio y reabre el panel. No es adorno — con `gemini-3.5-flash-lite` el modelo repite la respuesta
@@ -347,12 +348,13 @@ del turno anterior si arrastra contexto, y el escenario deja de ser determinista
 
 Variables: `F4A_MODEL` (por defecto `gemini-3.5-flash-lite`), `F4A_VSIX`, `F4A_KEEP=1` (conserva
 perfil y workspace para inspeccionar), `VSCODE_EXE` / `VSCODE_BIN`. Si falta el VSIX, VS Code, la
-clave o `cli-dist/commander.mjs`, los tres tests se **saltan con el motivo**. Las capturas de cada
+clave o `cli-dist/commander.mjs`, los cuatro tests se **saltan con el motivo**. Las capturas de cada
 paso quedan en `test-results/vscode/*.png` y son la evidencia visual del recibo.
 
 Cuota medida el 2026-12-03 con la clave gratuita: `gemini-3.5-flash` y `gemini-3.1-pro-preview`
 → 429, `gemini-3.8-flash` → 503; sólo `gemini-3.5-flash-lite` responde. Con ese modelo los tres
-tests tardan ~2–3 min.
+primeros tests tardaban ~2–3 min; C4 agrega dos turnos y corrió en local en ~1 min ([recibo
+§11](receipts/F4A-VSCODE-2026-11-30.md)).
 
 ### 13.3 · CI y lo que sigue siendo manual
 
@@ -360,11 +362,13 @@ Job **`vscode-e2e`** en [`.github/workflows/tests.yml`](../../.github/workflows/
 `e2e`, con `needs: lint-and-test`, en push y en PRs contra `main` **del propio repo**,
 `windows-latest`, 40 minutos de tope. No está en el pre-push.
 
-**Este job es el que corre C1–C3.** No hay que repetirlos a mano: su contenido es
-`npm run test:vscode`, es decir los tres tests del harness (§13.2) —perfil limpio, servidor
-empaquetado y CDP—, y el artefacto `vscode-e2e-capturas` guarda las capturas de cada paso. Lo
-único que faltaba era el secreto `GEMINI_API_KEY`; **C4 no está en el job** y sigue siendo manual
-([`f4a-c4-runbook.md`](f4a-c4-runbook.md)).
+**Este job es el que corre C1–C4.** No hay que repetirlos a mano: su contenido es
+`npm run test:vscode`, es decir los cuatro tests del harness (§13.2) —perfil limpio, servidor
+empaquetado y CDP—, y el artefacto `vscode-e2e-capturas` guarda las capturas de cada paso, incluido
+`c4`. Lo único que faltaba era el secreto `GEMINI_API_KEY`. **C4 ya está en el job** (cuarto test,
+`1d7f6b5`) y se midió en local el 2026-12-04 ([recibo §11](receipts/F4A-VSCODE-2026-11-30.md)); en
+CI sigue pendiente de una clave válida, y el [guion manual](f4a-c4-runbook.md) queda para
+reproducirlo o diagnosticar un rojo.
 
 Estado previo al secreto (run
 [#337](https://github.com/earenbaz80/commander-ai-studio/actions/runs/47146176492), 2026-12-03): el
@@ -372,13 +376,13 @@ job ya corría, pero se cortaba en el paso 1. El log de `Verificar GEMINI_API_KE
 `GEMINI_API_KEY: ` vacío, el `Write-Error` «Falta el secreto GEMINI_API_KEY: sin clave no corren
 C1-C3 y el job no puede salir verde» y `Process completed with exit code 1`; los pasos 2–7 quedaron
 `skipped`. En el mismo run el job general de Playwright salió en verde con el spec F4A excluido
-(`--grep-invert`), así que C1–C3 tienen un solo camino en CI: este job. Con el secreto cargado, el
+(`--grep-invert`), así que C1–C4 tienen un solo camino en CI: este job. Con el secreto cargado, el
 run #338, intento 2, lo dejó en verde (`3 passed`, [recibo §10](receipts/F4A-VSCODE-2026-11-30.md)).
 
 Pasos, en orden:
 
 1. **`Verificar GEMINI_API_KEY`**: si el secreto falta, el job falla ahí mismo (con el motivo) en
-   vez de terminar verde con los specs saltados. Un verde del job significa que C1–C3 corrieron.
+   vez de terminar verde con los specs saltados. Un verde del job significa que C1–C4 corrieron.
 2. `npm ci --ignore-scripts`, `npm run build` y `npm run build:cli` en la raíz (el harness apunta al
    servidor empaquetado, no al de dev).
 3. **`npm ci --ignore-scripts` con `working-directory: vscode-extension`**: la extensión tiene su
@@ -397,7 +401,7 @@ Pasos, en orden:
 
 **En PRs desde un fork el job no corre**: los secretos no llegan a esos jobs, así que el preflight
 fallaría siempre por una clave que el autor no puede cargar y el rojo permanente enseña a ignorar el
-rojo. Que C1–C3 no corrieron en ese PR se avisa en
+rojo. Que C1–C4 no corrieron en ese PR se avisa en
 [`.github/pull_request_template.md`](../../.github/pull_request_template.md), que es lo que ve quien abre
 el PR; el `if:` del job lo comprueba `tests/workflows.test.ts`.
 
