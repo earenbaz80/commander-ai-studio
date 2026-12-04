@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { LocalRealtimeAdapter } from '../../deploy/realtime/localAdapter.js';
+import { InMemoryRealtimeStateStore } from '../../deploy/realtime/stateStore.js';
 import { RealtimeError } from '../../deploy/realtime/types.js';
 
 /**
@@ -157,6 +158,40 @@ test('tras reconectar, el snapshot authoritative conserva el estado y no repite 
   const full = await adapter.sync(first.id, 0);
   assert.deepEqual(full.events.map((event) => event.seq), [wrote.seq]);
   assert.deepEqual(full.snapshot.state, { nota: 'hola' });
+});
+
+test('writeState delega en la base y el adaptador no guarda copia del estado', async () => {
+  const time = clock();
+  // Un solo store, dos adaptadores: el estado pertenece a la base (PL3), no a
+  // ninguno de los dos adaptadores.
+  const store = new InMemoryRealtimeStateStore();
+  const adapterA = new LocalRealtimeAdapter({ now: time.now, stateStore: store });
+  const adapterB = new LocalRealtimeAdapter({ now: time.now, stateStore: store });
+  await adapterA.join('sala-8', 'u-ana');
+  await adapterB.join('sala-8', 'u-ana');
+  const ticketA = await adapterA.createTicket({
+    projectId: 'app-1',
+    roomId: 'sala-8',
+    userId: 'u-ana',
+  });
+  const ticketB = await adapterB.createTicket({
+    projectId: 'app-1',
+    roomId: 'sala-8',
+    userId: 'u-ana',
+  });
+  const clienteA = await adapterA.redeem(ticketA.token);
+  const clienteB = await adapterB.redeem(ticketB.token);
+
+  await adapterA.writeState(clienteA.id, { key: 'contador', value: 9 });
+
+  // El segundo adaptador ve el estado escrito por el primero: vive en el store.
+  const syncB = await adapterB.sync(clienteB.id, 0);
+  assert.deepEqual(syncB.snapshot.state, { contador: 9 });
+  // Y un evento efímero no toca el estado authoritative.
+  await adapterA.publish(clienteA.id, { type: 'cursor', payload: { x: 1 } });
+  assert.deepEqual(await store.read('sala-8'), { contador: 9 });
+  const syncA = await adapterA.sync(clienteA.id, 0);
+  assert.deepEqual(syncA.snapshot.state, { contador: 9 });
 });
 
 test('una sesión desconocida no publica ni escribe estado', async () => {

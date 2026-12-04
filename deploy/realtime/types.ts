@@ -70,8 +70,20 @@ export interface RealtimeEvent {
 }
 
 /**
+ * Almacén authoritative del estado de una sala. **No es del adaptador de
+ * realtime:** la implementación pertenece a la base de la app publicada (PL3,
+ * `BackendAdapter`). Realtime sólo lee de aquí para el snapshot y emite un
+ * evento de notificación después de una escritura; nunca guarda una copia.
+ */
+export interface RealtimeStateStore {
+  read(roomId: string): Promise<Record<string, unknown>>;
+  write(roomId: string, key: string, value: unknown): Promise<void>;
+}
+
+/**
  * Snapshot authoritative de una sala. `state` es lo que la app escribió en su
- * base; `presence` son los usuarios con sesión vigente.
+ * base —no en el adaptador de realtime—; `presence` son los usuarios con
+ * sesión vigente.
  */
 export interface RealtimeSnapshot {
   roomId: string;
@@ -114,8 +126,10 @@ export interface RealtimeAdapter {
   sync(sessionId: string, afterSeq?: number): Promise<RealtimeSync>;
   publish(sessionId: string, input: RealtimePublishInput): Promise<RealtimeEvent>;
   /**
-   * Escritura authoritative: persiste en el almacén y **después** emite el
-   * evento de notificación. Es el único camino que cambia el snapshot.
+   * Escritura authoritative: **delega** en el `RealtimeStateStore` de la base
+   * y **después** emite el evento de notificación. El adaptador no guarda una
+   * copia del estado: es el único camino que cambia el snapshot y el snapshot
+   * se lee siempre del store.
    */
   writeState(sessionId: string, input: RealtimeStateInput): Promise<RealtimeEvent>;
   presence(sessionId: string): Promise<string[]>;

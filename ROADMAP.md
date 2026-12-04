@@ -236,6 +236,8 @@ Salas, presencia y eventos con tickets autenticados; el estado crítico queda en
 
 **Sin proveedor elegido (2026-12-04).** Se empezó porque no dependía ni de G3 ni de la GitHub App: es la única fase abierta que se podía trabajar con el adaptador local en memoria (`deploy/realtime/localAdapter.ts`), las rutas `/api/realtime` y las dos suites (`tests/unit/realtimeTicket.test.ts`, `tests/realtimeEndpoints.test.ts`). Sigue abierto hasta G3: conectar un proveedor real —salas, presencia y tickets en su servicio— y medir la reconexión contra ese servicio. Hoy el adaptador local sólo se enciende con `COMMANDER_REALTIME_LOCAL=1` y sin la bandera la ruta responde deshabilitada; no finge un realtime, así que las casillas siguen `[ ]`.
 
+**Frontera de `writeState` (2026-12-04).** Decidido: el adaptador de realtime **no guarda el estado**. `writeState` delega en un `RealtimeStateStore` cuya implementación pertenece a la base de la app publicada (PL3), y el snapshot de `sync` se lee de ahí; un evento publicado nunca lo cambia. La frontera se fija en la suite con dos adaptadores que comparten un store: el segundo ve lo escrito por el primero (`tests/unit/realtimeTicket.test.ts`).
+
 - [ ] Dos clientes autenticados en la misma sala reciben eventos.
 - [ ] Un cliente que no pertenece a la sala recibe 403.
 - [ ] El ticket expira y no se puede reutilizar.

@@ -134,7 +134,8 @@ export function createRealtimeRouter(adapter: RealtimeAdapter | null) {
     }
   });
 
-  // Escritura authoritative: sólo este camino cambia el snapshot.
+  // Escritura authoritative: delega en la base de la app publicada (PL3).
+  // El adaptador de realtime no guarda el estado; sólo emite la notificación.
   router.post('/state', async (req: Request, res: Response) => {
     if (!adapter) return notEnabled(res);
     try {

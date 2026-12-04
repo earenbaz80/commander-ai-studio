@@ -15,6 +15,7 @@
  *    nunca cambia el snapshot, sólo `writeState` lo hace.
  */
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { InMemoryRealtimeStateStore } from './stateStore';
 import {
   REALTIME_SESSION_TTL_MS,
   REALTIME_TICKET_TTL_MS,
@@ -27,6 +28,7 @@ import type {
   RealtimeSession,
   RealtimeSnapshot,
   RealtimeStateInput,
+  RealtimeStateStore,
   RealtimeSync,
   RealtimeTicket,
   RealtimeTicketRequest,
@@ -39,7 +41,6 @@ const MAX_EVENTS = 500;
 interface RoomState {
   members: Set<string>;
   seq: number;
-  state: Map<string, unknown>;
   events: RealtimeEvent[];
 }
 
@@ -64,6 +65,12 @@ export interface LocalRealtimeAdapterOptions {
   sessionTtlMs?: number;
   /** Clave HMAC del proceso; sin ella se genera una aleatoria por instancia. */
   secret?: Buffer;
+  /**
+   * Almacén authoritative del estado: la base de la app publicada (PL3), no el
+   * adaptador. Sin él se usa el doble en memoria, que sigue siendo un objeto
+   * aparte: el adaptador no guarda ninguna copia del estado.
+   */
+  stateStore?: RealtimeStateStore;
 }
 
 function requireText(value: unknown, field: string): string {
@@ -84,12 +91,14 @@ export class LocalRealtimeAdapter implements RealtimeAdapter {
   private readonly ticketTtlMs: number;
   private readonly sessionTtlMs: number;
   private readonly secret: Buffer;
+  private readonly stateStore: RealtimeStateStore;
 
   constructor(options: LocalRealtimeAdapterOptions = {}) {
     this.now = options.now ?? (() => new Date());
     this.ticketTtlMs = options.ticketTtlMs ?? REALTIME_TICKET_TTL_MS;
     this.sessionTtlMs = options.sessionTtlMs ?? REALTIME_SESSION_TTL_MS;
     this.secret = options.secret ?? randomBytes(32);
+    this.stateStore = options.stateStore ?? new InMemoryRealtimeStateStore();
   }
 
   async join(roomIdInput: string, userIdInput: string): Promise<void> {
@@ -181,7 +190,7 @@ export class LocalRealtimeAdapter implements RealtimeAdapter {
     const oldest = room.events.length > 0 ? room.events[0].seq : room.seq + 1;
     const resync = seq < oldest - 1 || seq > room.seq;
     return {
-      snapshot: this.snapshot(stored.roomId),
+      snapshot: await this.snapshot(stored.roomId),
       events: resync ? room.events.slice() : events,
       resync,
     };
@@ -199,14 +208,15 @@ export class LocalRealtimeAdapter implements RealtimeAdapter {
     const stored = this.requireSession(sessionId);
     const key = requireText(input?.key, 'key');
     const room = this.room(stored.roomId);
-    // Primero la base (estado authoritative), después la notificación.
-    room.state.set(key, input?.value ?? null);
+    // Primero la base (estado authoritative, fuera del adaptador), después la
+    // notificación. El adaptador no guarda ninguna copia del valor.
+    await this.stateStore.write(stored.roomId, key, input?.value ?? null);
     return this.append(room, stored.roomId, 'state', { key, value: input?.value ?? null });
   }
 
   async presence(sessionId: string): Promise<string[]> {
     const stored = this.requireSession(sessionId);
-    return this.snapshot(stored.roomId).presence;
+    return (await this.snapshot(stored.roomId)).presence;
   }
 
   private requireSession(sessionIdInput: string): StoredSession {
@@ -223,21 +233,21 @@ export class LocalRealtimeAdapter implements RealtimeAdapter {
   private room(roomId: string): RoomState {
     let room = this.rooms.get(roomId);
     if (!room) {
-      room = { members: new Set(), seq: 0, state: new Map(), events: [] };
+      room = { members: new Set(), seq: 0, events: [] };
       this.rooms.set(roomId, room);
     }
     return room;
   }
 
-  private snapshot(roomId: string): RealtimeSnapshot {
+  /** El estado sale del store authoritative, nunca de este adaptador. */
+  private async snapshot(roomId: string): Promise<RealtimeSnapshot> {
     const room = this.room(roomId);
     const presence = new Set<string>();
     const now = this.now().getTime();
     for (const stored of this.sessions.values()) {
       if (stored.roomId === roomId && stored.expiresAt > now) presence.add(stored.userId);
     }
-    const state: Record<string, unknown> = {};
-    for (const [key, value] of room.state) state[key] = value;
+    const state = await this.stateStore.read(roomId);
     return { roomId, seq: room.seq, state, presence: [...presence].sort() };
   }
 
