@@ -287,17 +287,23 @@ async function shot(name: string): Promise<void> {
  * Espera un turno: el texto del prompt tiene que estar en `turns` y la sesión
  * tiene que haber dejado de correr con algo detrás. Las tareas comparten
  * sesión (el `goal` es el de la primera), así que mirar el objetivo no alcanza.
+ * Con `sessionId` se sigue **esa** sesión y no la primera del listado: C4 no
+ * puede depender del orden si otra sesión quedó viva.
  */
 async function waitForTurn(
   marker: RegExp,
-  timeoutMs = 300_000
+  timeoutMs = 300_000,
+  sessionId?: string
 ): Promise<{ id: string; status: string; steps: number; state: any }> {
   if (!server) throw new Error('sin servidor');
   const deadline = Date.now() + timeoutMs;
   let last = 'sin sesiones';
   while (Date.now() < deadline) {
     const rows = await listSessions(server.baseUrl);
-    const row = rows[0];
+    const row = sessionId ? rows.find((entry) => entry.id === sessionId) : rows[0];
+    if (sessionId && !row) {
+      last = `sin la sesión ${sessionId}; listadas: ${rows.map((entry) => entry.id).join(', ') || 'ninguna'}`;
+    }
     if (row) {
       const data = await (await fetch(`${server.baseUrl}/api/agent/sessions/${row.id}`)).json().catch(() => null);
       const state = data?.state;
@@ -321,6 +327,26 @@ async function waitForTurn(
     await delay(1500);
   }
   throw new Error(`la sesión no completó el turno «${marker}» en ${timeoutMs / 1000}s (${last})`);
+}
+
+/**
+ * Id de la sesión que creó una tarea, buscado por el `goal` (el texto de su
+ * primera tarea) en vez de por la posición del listado.
+ */
+async function waitForSessionByGoal(goalMarker: RegExp, timeoutMs = 120_000): Promise<string> {
+  if (!server) throw new Error('sin servidor');
+  const deadline = Date.now() + timeoutMs;
+  let last = 'sin sesiones';
+  while (Date.now() < deadline) {
+    const rows = await listSessions(server.baseUrl);
+    const row = rows.find((entry) => entry.goal && goalMarker.test(entry.goal));
+    if (row) return row.id;
+    last = rows.map((entry) => entry.id).join(', ') || 'ninguna';
+    await delay(1000);
+  }
+  throw new Error(
+    `ninguna sesión con el goal «${goalMarker}» en ${timeoutMs / 1000}s (listadas: ${last})`
+  );
 }
 
 /** Espera a que la sesión deje de correr (p. ej. después de una negativa). */
@@ -712,12 +738,15 @@ test('C4 · cerrar y reabrir el panel conserva el id y un turno nuevo', async ()
     'Commander: Ejecutar agente sobre una tarea',
     'Responde sólo con la palabra listo. No leas, no busques y no edites archivos.'
   );
-  const first = await waitForTurn(/palabra listo/i);
+  // El id sale del `goal`, no de `rows[0]`: si quedó otra sesión viva, el
+  // listado puede devolverla primero.
+  const id = await waitForSessionByGoal(/palabra listo/i);
+  const first = await waitForTurn(/palabra listo/i, 300_000, id);
+  expect(first.id).toBe(id);
   expect(
     first.status,
     `el turno de partida cerró en ${first.status}: ${first.state?.error ?? 'sin error en el estado'}`
   ).not.toMatch(/failed|error/);
-  const id = first.id;
   const before = await sessionCounts(id);
   expect(before.steps, 'el turno de partida no dio pasos').toBeGreaterThan(0);
   expect(before.turns, 'el turno de partida no quedó en el historial').toBeGreaterThan(0);
@@ -760,7 +789,7 @@ test('C4 · cerrar y reabrir el panel conserva el id y un turno nuevo', async ()
     'Commander: Ejecutar agente sobre una tarea',
     'Sin leer ni editar nada, responde sólo «sigo en la misma sesión».'
   );
-  const second = await waitForTurn(/sigo en la misma sesión/i);
+  const second = await waitForTurn(/sigo en la misma sesión/i, 300_000, id);
   expect(second.id, 'el turno posterior creó otra sesión').toBe(id);
   expect(second.status).not.toMatch(/failed|error/);
   const after = await sessionCounts(id);
