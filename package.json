@@ -64,6 +64,8 @@
     "audit:loop-guard": "tsx scripts/audit-loop-guard.ts",
     "check:issue-status": "tsx scripts/sync-issue-status.ts --check",
     "check:criteria": "tsx scripts/check-issue-criteria.ts",
+    "check:pending": "tsx scripts/verify-pending.ts",
+    "verify:pending": "tsx scripts/verify-pending.ts --run",
     "check:mcp": "tsx scripts/check-mcp.ts",
     "check:playwright-report": "tsx scripts/check-playwright-report.ts",
     "ci:summary": "tsx scripts/ci-summary.ts",

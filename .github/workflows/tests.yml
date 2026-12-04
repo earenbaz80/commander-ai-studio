@@ -57,6 +57,13 @@ jobs:
       - name: Criterios de los issues cerrados
         run: npm run check:criteria
 
+      # Cada casilla `[ ]` del roadmap tiene su entrada y su requisito en
+      # scripts/verify-pending.ts. Sin credenciales sólo informa; falla si una
+      # casilla nueva no tiene entrada (o al revés). `verify:pending` corre los
+      # checks con el proveedor real y nunca marca casillas.
+      - name: Pendientes del roadmap (registro)
+        run: npm run check:pending
+
       # Gate de seguridad sobre lo que de verdad se empaqueta y se sirve.
       # Se omite dev a propósito: la cadena de tooling (ESLint, electron-builder)
       # arrastra un aviso de minimatch que sólo se parchea en la 11, y esa major

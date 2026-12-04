@@ -438,6 +438,25 @@ npm run test:node -- tests/apiRoutes.test.ts   # o los archivos focales del slic
 - **Qué imprime**: sólo `fichero ← VARIABLE`; nunca el valor, para que el propio error no sea otra fuga.
 - **Sin credenciales locales** pasa y avisa por consola de que no había nada que comparar.
 
+## Pendientes del roadmap (`check:pending` / `verify:pending`)
+
+Las 29 casillas `- [ ]` de `ROADMAP.md` (§3–§4) no se marcan a ojo: cada una tiene una entrada en `scripts/verify-pending.ts` con el requisito externo que la bloquea y, cuando existe, el comando real que la comprueba. Los dos scripts sólo informan o ejecutan ese comando; **ninguno escribe en `ROADMAP.md`**. Una casilla pasa a `[x]` únicamente con su corrida anotada en `docs/parity/receipts/`.
+
+```bash
+npm run check:pending              # informe + guardia de deriva (lo que corre CI)
+npm run verify:pending             # ejecuta los checks cuyo requisito está presente
+npm run verify:pending -- --expire-token   # PL5: fuerza el vencimiento del token antes de refrescar
+npm run check:pending -- --json    # mismo informe, legible por máquina
+```
+
+- **`check:pending`** (`tsx scripts/verify-pending.ts`, sin `--run`) lee cada `- [ ]` del roadmap y exige una correspondencia 1:1 con el registro: falla con exit 1 si una casilla nueva no tiene entrada, si una entrada ya no es una casilla pendiente o si una subcadena `match` casa con más de una casilla. No usa red ni credenciales y no toca el roadmap; en CI es el paso **Pendientes del roadmap (registro)**. Después del guard, imprime las 29 entradas con su estado: `verificada` (el check corrió en verde), `lista` (tiene check y le faltan sólo las credenciales para `--run`), `bloqueada` (tiene check y le falta su requisito; con `--json` se ven además las variables ausentes) o `manual` (no hay nada que ejecutar todavía y se muestra el requisito exacto).
+- **`verify:pending`** (`--run`) recorre el mismo registro y ejecuta sólo los checks cuyo requisito está presente; los demás quedan `bloqueada` con el motivo, sin fallar por ello. Sale con 1 si algún check corrió y falló. El script (no el comando npm, que ya pasa `--run`) rechaza `--expire-token` sin `--run` con exit 2.
+- **Qué ejecuta hoy**:
+  - **PL1 · preview** (`pl1-preview`; requiere `VERCEL_TOKEN` y `VERCEL_PROJECT_ID`, también desde `.env`): lanza el comando documentado `npm run deploy:example` (build de `examples/vite-static`, release local y deployment de preview), toma la URL que imprime y comprueba que la página responde HTML y que sus CSS y JS salen con sus content types. No reimplementa el adaptador ni el publisher: usa el mismo camino que una persona.
+  - **PL5 · refresco del token** (`pl5-refresh`, sin variables: lee el vault de GitHub del usuario): exige un token con `expiresAt` (GitHub App con «Expire user access tokens»), pide dos `getAccessToken('github')` concurrentes y comprueba un único POST de refresco, mismo token para ambas llamadas, refresh token rotado y expiración futura; luego un proceso hijo comprueba que el vault persistió el token nuevo. Con `--expire-token` fuerza antes el vencimiento, y por eso pide **el server parado** (escribe en el vault).
+  - El resto (**27 de 29**) es `manual` con su requisito: rollback y reinicio de PL1 no tienen comando documentado del que delegar, y F5, PL3, PL4, PL6 y PL7 esperan proveedor, adaptador o decisión de producto (G3). La evidencia local que no cuenta para la casilla —tests con `fetch` simulado, dobles, el adaptador realtime local— aparece como `note` en su entrada.
+- **Lo que no hace**: no marca casillas, no crea recibos, no decide si el criterio del roadmap se cumplió y no sustituye la revisión humana. Cuando un check pasa, el recibo con su salida se escribe a mano en `docs/parity/receipts/` y sólo entonces se toca el roadmap.
+
 ## Evaluaciones del agente
 
 `npm run eval` mide el agente con tareas reales del repo: `evals/tasks.ts` define el objetivo, el guion y las comprobaciones; `evals/harness.ts` las ejecuta sobre copias temporales de los ficheros (el repo no se toca).
