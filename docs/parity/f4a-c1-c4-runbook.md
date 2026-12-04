@@ -243,67 +243,19 @@ Pasos, comandos, capturas y el bloque del recibo: [`f4a-c4-runbook.md`](f4a-c4-r
 
 ## 9 · Qué anotar en el recibo
 
-Archivo: `docs/parity/receipts/F4A-VSCODE-2026-11-30.md` (hoy parcial; se completa con una sección
-nueva al final, p. ej. `## 9 · Cierre de C1–C4 (2026-12-03)`). Capturas en
-`docs/parity/evidence/f4a/` con nombre `c1-leer.png`, `c1-editar.png`, `c1-revisar.png`,
-`c2-denegar.png`, `c2-permitir.png`, `c2-diff.png`, `c3-refs.png`, `c4-id.png`.
-
-Reglas del recibo: nada de claves, tokens ni rutas de usuario completas (`<perfil>`, `<ws>`); cada
-captura con el commit y el hash del VSIX al lado; una fila por criterio con veredicto explícito
-(`cumple` / `no cumple` / `sin medir`), sin prosa que sustituya la captura.
-
-Esqueleto para pegar y rellenar:
-
-```markdown
-## 9 · Cierre de C1–C4 (2026-12-03)
-
-**Artefacto:** VSIX 0.4.0 · 9.749.076 bytes · sha256 `afe2998…` · commit `310a368`
-**Entorno:** VS Code <versión> · win32-x64 · perfil `<perfil>` (sin extensiones) ·
-workspace `<ws>` · servidor en `127.0.0.1:3280` (<camino A: empaquetado | camino B: escritorio>) ·
-modelo `<modelo>`
-
-### C1 · instalación y tres tareas
-
-| Tarea | Comando | `sesión` (turno) | Estado final | `git status` antes → después | Captura | Veredicto |
-| --- | --- | --- | --- | --- | --- | --- |
-| Leer | `Commander: Leer y explicar el archivo` | `sess_…` (1) | completed | `M NOTAS.md` → `M NOTAS.md` | `c1-leer.png` | cumple |
-| Editar | `Commander: Editar el archivo…` | `sess_…` (2) | completed | `M NOTAS.md` → `M NOTAS.md` | `c1-editar.png` | cumple |
-| Revisar | `Commander: Revisar los cambios sin commitear` | `sess_…` (3) | completed | `M NOTAS.md` → `M NOTAS.md` | `c1-revisar.png` | cumple |
-
-Instalación: `--list-extensions` → sólo `commander-ai-studio.commander-ai-studio@0.4.0`;
-`command -v commander` sin salida; clave ausente de `settings.json` (`<perfil>/User/settings.json`).
-
-### C2 · la aprobación aplica el diff
-
-| Paso | Qué se vio | Evidencia | Veredicto |
-| --- | --- | --- | --- |
-| Tarjeta con diff | `⚠ Aprobación: fs.edit · src/saludo.ts`, diff con `-`/`+` | `c1-editar.png` | cumple |
-| Denegar | estado `denegado`; `git diff` vacío | `c2-denegar.png` | cumple |
-| Permitir | estado `permitido: el servidor aplica el cambio`; editor abre el archivo cambiado | `c2-permitir.png` | cumple |
-| En disco | `git diff` con `-hola` / `+buenas`; `cat src/saludo.ts` | `c2-diff.png` | cumple |
-
-### C3 · «ir a la definición»
-
-Símbolo buscado: `saludar` · ref pulsada: `src/saludo.ts:1` · posición final: `Ln 1, Col 17`
-Evidencia: `c3-refs.png` · Veredicto: cumple
-
-### C4 · mismo id
-
-| Comprobación | Antes | Después de reabrir | Veredicto |
-| --- | --- | --- | --- |
-| Cabecera del panel | `sess_…` | `sess_…` (mismo) | cumple |
-| `GET /api/agent/sessions` | 1 vez | 1 vez | cumple |
-| Listado del escritorio | `sess_…` | `sess_…` | cumple |
-| Turno posterior | — | responde con el mismo id | cumple |
-
-Veredicto de 4A: **5/5**. F4: **11/11**.
-```
+El bloque listo para pegar, con la tabla de C4 y los nombres de captura, está en
+[§8 de `f4a-c4-runbook.md`](f4a-c4-runbook.md); C1–C3 ya tienen la suya en el recibo (§10).
+Archivo destino: `docs/parity/receipts/F4A-VSCODE-2026-11-30.md`, capturas en
+`docs/parity/evidence/f4a/`. Reglas: sin claves ni rutas completas (`<perfil>`, `<ws>`), cada
+captura con el commit y el hash del VSIX, y veredicto explícito por criterio.
 
 ## 10 · Después de la corrida
 
-1. Completar el recibo (§9) y subir las capturas a `docs/parity/evidence/f4a/`.
-2. Marcar las cuatro casillas en `ROADMAP.md` §3 → `#### 4A · Extensión de VS Code útil (5)`, y
-   actualizar la fila/estado de [`../vscode-extension-f4a.md`](../vscode-extension-f4a.md)
+1. Completar el recibo con el bloque de [§8 de `f4a-c4-runbook.md`](f4a-c4-runbook.md) y subir las
+   capturas a `docs/parity/evidence/f4a/`.
+2. Marcar **sólo la casilla de C4** en `ROADMAP.md` §3 → `#### 4A · Extensión de VS Code útil (5)`
+   (C1–C3 ya están), y actualizar 4A a **5/5** y F4 a **11/11** en esa sección y en la
+   fila/estado de [`../vscode-extension-f4a.md`](../vscode-extension-f4a.md)
    (`Medidos: 5/5`) y la cabecera de [`f4a-evidence-runbook.md`](f4a-evidence-runbook.md).
 3. Chequeos de docs: `npm run check:criteria` y `npm run check:index`. `check:issue-status` toca
    GitHub y sin token está limitado a 60 peticiones/hora: si falla por 403, se corre en CI.
