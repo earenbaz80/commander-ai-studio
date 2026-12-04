@@ -1,6 +1,6 @@
 # F4A · Extensión de VS Code — alcance mínimo y estado
 
-**Fecha:** 2026-11-24 · **Revisión:** 2026-11-30 · **Fase:** F4 (4A) · **Criterios:** 5 · **Medidos al 2026-11-30: 1/5** (C5) · **Al 2026-12-03: 4/5** (C1–C3)
+**Fecha:** 2026-11-24 · **Revisión:** 2026-12-04 · **Fase:** F4 (4A) · **Criterios:** 5 · **Medidos al 2026-11-30: 1/5** (C5) · **Al 2026-12-03: 4/5** (C1–C3) · **Al 2026-12-04: 5/5** (C4)
 
 **Estado medido (2026-11-30).** C5 tiene evidencia ejecutada: el test de frontera (8/8) más la
 auditoría de greps del [recibo parcial](parity/receipts/F4A-VSCODE-2026-11-30.md). C1–C4 siguen
@@ -8,11 +8,13 @@ auditoría de greps del [recibo parcial](parity/receipts/F4A-VSCODE-2026-11-30.m
 Marcar C5 sale de la regla de cierre de §2.1 —cada criterio pasa a hecho con su propia
 evidencia— y **no** cierra 4A ni la fase: al 2026-11-30, 4A queda **1/5** y F4 **7/11**, **Parcial**.
 
-**Estado actual (2026-12-03).** C1–C3 quedaron medidos en el job `vscode-e2e` de CI (run #338,
-intento 2, `3 passed`), así que 4A va **4/5** y F4 **10/11**, todavía **Parcial** por C4. Cifras
-vivas en [ROADMAP.md §3](../ROADMAP.md) y evidencia en el
-[recibo §10](parity/receipts/F4A-VSCODE-2026-11-30.md). La medición del 2026-11-30 de arriba no
-se reescribe: es la foto de esa fecha.
+**Estado actual (2026-12-04).** C1–C3 quedaron medidos en el job `vscode-e2e` de CI (run #338,
+intento 2, `3 passed`) y C4 en el cuarto test del harness, corrido en **local** el 2026-12-04 con
+VS Code 1.149.0 y `nvidia/mistralai/mistral-large-4-1t-a52b` (`1 passed (1.1m)`): 4A queda **5/5** y
+F4 **11/11**. C4 **no** se midió en CI: el secreto de Gemini estaba vencido, así que esa corrida
+todavía falta. Cifras vivas en [ROADMAP.md §3](../ROADMAP.md) y evidencia en el
+[recibo §10–§11](parity/receipts/F4A-VSCODE-2026-11-30.md). Las mediciones del 2026-11-30 y del
+2026-12-03 de arriba no se reescriben: son la foto de esas fechas.
 
 Regla de arquitectura para los cinco: la extensión es un **cliente fino** del
 CLI y del servidor reales. No hay bucle de agente, motor de permisos, parser de
@@ -172,15 +174,16 @@ segundo vacío; tres `while` en `chatPanel.ts:235`, `server.ts:148` y
 hash del VSIX, el perfil limpio y las salidas están en el
 [recibo parcial](parity/receipts/F4A-VSCODE-2026-11-30.md).
 
-## Evidencia que falta para cerrar C1–C4
+## Evidencia de C1–C4
 
 Protocolo completo, paso a paso y con lo que hay que capturar en cada criterio:
 [`parity/f4a-evidence-runbook.md`](parity/f4a-evidence-runbook.md). Para C1–C4 sobre el commit
 actual hay un [runbook corto](parity/f4a-c1-c4-runbook.md) con el VSIX pinneado (hash y tamaño), el
 workspace de prueba fuera del repo, las tres tareas con su prompt, la aprobación denegar/permitir,
 las refs, el cierre y reapertura del panel y, para C4, el
-[guion dedicado](parity/f4a-c4-runbook.md) con el bloque del recibo. Lo ya medido y lo pendiente
-con su motivo está en el [recibo parcial del 2026-11-30](parity/receipts/F4A-VSCODE-2026-11-30.md).
+[guion dedicado](parity/f4a-c4-runbook.md) con el bloque del recibo. C1–C3 están en el [recibo §10](parity/receipts/F4A-VSCODE-2026-11-30.md) (run #338 de CI) y C4 en
+su [§11](parity/receipts/F4A-VSCODE-2026-11-30.md) (corrida local del 2026-12-04); la tabla de abajo
+es la foto del 2026-11-30, cuando los cuatro seguían sin ejecutar.
 
 | # | Criterio | Qué falta | Por qué no se ejecutó el 2026-11-30 |
 | --- | --- | --- | --- |
@@ -220,9 +223,8 @@ de VS Code.
 - Marketplace, LSP propio, JetBrains/Zed/Xcode, VSIX multiplataforma (hoy se
   empaqueta el prebuild de `node-pty` de la máquina que empaqueta).
 
-Los cinco criterios están implementados. Al 2026-11-30 había **uno medido**: C5, sostenido por
-`tests/vscodeExtensionBoundary.test.ts` (8/8) y los greps del recibo parcial. Lo único pendiente
-es la evidencia manual de C4 (cerrar y reabrir el panel) en un VS Code limpio con clave real,
-que requiere que la ejecute el usuario; C1–C3 ya corrieron en CI el 2026-12-03 (arriba).
-Marcar C5 no cerraba 4A (1/5) ni la fase
-F4 (7/11, Parcial) al 2026-11-30: cierra el criterio, y nada más. Hoy 4A va 4/5 y F4 10/11.
+Los cinco criterios están implementados y medidos: C5 con
+`tests/vscodeExtensionBoundary.test.ts` (8/8) y los greps del recibo; C1–C3 en CI (run #338);
+C4 en el cuarto test del harness, en local el 2026-12-04 (recibo §11). 4A queda **5/5** y la fase
+F4 **11/11**. Al 2026-11-30 había uno solo (C5) y marcar C5 no cerraba 4A (1/5) ni F4 (7/11):
+esa foto se conserva arriba y no se reescribe.

@@ -2,8 +2,10 @@
 
 **Fase:** F4 (4A) · **Criterio:** C4 de 5 (C1–C3 y C5 ya medidos) · **Quién ejecuta:** el job
 `vscode-e2e` de CI, cuarto test de `tests/e2e/vscode/f4a.spec.ts`; este guion queda como respaldo
-manual y diagnóstico. · **Estado:** automatizado y **sin corrida en verde todavía**: la casilla
-sigue `[ ]` hasta que el job pase con C4. Es lo único que falta para 4A **5/5** y F4 **11/11**.
+manual y diagnóstico. · **Estado:** automatizado y **medido en local el 2026-12-04** (`1 passed`,
+modelo `nvidia/mistralai/mistral-large-4-1t-a52b`, VS Code 1.149.0); la casilla pasó a `[x]` y
+4A quedó en **5/5** y F4 en **11/11**. Falta su corrida en verde en CI, porque el secreto de Gemini
+del job estaba vencido ([recibo §11](receipts/F4A-VSCODE-2026-11-30.md)).
 
 El harness cierra y reabre el panel con `View: Close All Editors`, exige el mismo id en
 `sesión <id> · <status>`, pasos y turnos intactos tras reabrir y que un turno posterior los suba

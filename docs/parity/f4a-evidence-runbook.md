@@ -2,10 +2,11 @@
 
 **Fase:** F4 (4A) · **Criterios:** 5 · **Estado del código:** los cinco implementados
 (`vscode-extension/src`, ver [`../vscode-extension-f4a.md`](../vscode-extension-f4a.md)) ·
-**Estado de las casillas:** **1/5 medida** al 2026-11-30 — C5, sostenido por el test de frontera
-y la auditoría de greps del [recibo parcial](receipts/F4A-VSCODE-2026-11-30.md); C1–C4 siguen
-`[ ]` en esa fecha porque el ROADMAP exige evidencia ejecutada, no código; C1–C3 se midieron el
-2026-12-03 en CI (run #338) y sólo C4 sigue `[ ]`.
+**Estado de las casillas:** **5/5 medidas** al 2026-12-04 — C5 al 2026-11-30 (test de frontera y
+auditoría de greps), C1–C3 el 2026-12-03 en CI (run #338) y C4 el 2026-12-04 en el cuarto test
+del harness, en **local** (VS Code 1.149.0, modelo `nvidia/mistralai/mistral-large-4-1t-a52b`,
+`1 passed`). C4 todavía no corrió en CI: el secreto de Gemini del job estaba vencido. Todo en el
+[recibo §10–§11](receipts/F4A-VSCODE-2026-11-30.md).
 
 **Camino corto para C1–C4 (2026-12-03):** [`f4a-c1-c4-runbook.md`](f4a-c1-c4-runbook.md) — VSIX
 pinneado (commit `310a368`, sha256 `afe2998…`), workspace de prueba fuera del repo, las tres
@@ -14,8 +15,8 @@ recibo en [`f4a-c4-runbook.md`](f4a-c4-runbook.md), listo para completar. Este g
 la referencia de los cinco criterios; el runbook corto sólo concreta C1–C4 sobre el artefacto
 actual.
 
-Completar las cinco casillas de 4A cierra la fase F4: de **7/11** al 2026-11-30 (con C5 medido) a
-**11/11**; hoy, con C1–C3 medidos en CI, va **10/11**.
+Completar las cinco casillas de 4A cerró la fase F4: de **7/11** al 2026-11-30 (con C5 medido) a
+**11/11** al 2026-12-04.
 Al 2026-11-30 había **1/5**: marcar C5 sale de §2.1 —cada criterio pasa a hecho con su propia evidencia— y
 **no** cierra 4A ni la fase. El resto se ejecuta **una vez, a mano, con clave de modelo real**;
 lo que salga se guarda en [`receipts/F4A-VSCODE-2026-11-30.md`](receipts/F4A-VSCODE-2026-11-30.md),
@@ -200,7 +201,7 @@ Capturar: la salida de los cuatro comandos y el `git rev-parse HEAD` usado.
 | `docs/parity/receipts/F4A-VSCODE-2026-11-30.md` | Recibo: hoy parcial (C5 medido); se completa con la evidencia de C1–C4 |
 | `docs/vscode-extension-f4a.md` | Estado final: los cinco criterios verificados en VS Code limpio, enlace al recibo; reemplazar «Evidencia que falta» y la nota de «no se ejecutaron las tres tareas» |
 | `ROADMAP.md` §3 · F4 | Encabezado `7/11` → `11/11` y «Parcial» → «Hecho y verificado en VS Code»; las casillas C1–C4 de 4A pasan a `[x]` (C5 ya está) |
-| `ROADMAP.md` §1 | Paridad `36/47` → `40/47`; total `70/95 (74 %)` → `74/95 (78 %)`; «4 fases cerradas» → «5 fases cerradas» (F0, PL0, UX 1.0, F2, F4); «7 parciales» → «6 parciales», de donde sale F4 |
+| `ROADMAP.md` §1 | Paridad `39/47` → `40/47`; total `73/95 (77 %)` → `74/95 (78 %)`; «4 fases cerradas» → «5 fases cerradas» (F0, PL0, UX 1.0, F2, F4); «7 parciales» → «6 parciales», de donde sale F4 — **hecho el 2026-12-04** |
 | `ROADMAP.md` §10 | «Ahora»: F4A deja de figurar como pendiente de evidencia; queda sólo F3 (tras G2), PL3/G3 y G1 |
 
 Si además se decide el punto abierto de PL5 (`repo` vs `public_repo`), eso va en su propio
@@ -382,13 +383,15 @@ corre dentro de `npm run test:node` y de CI) más los tres greps de §6, con su 
 por falta de clave de modelo y porque esa parte exige manejar la ventana de VS Code. Por §2.1,
 esto no cierra 4A ni la fase: al 2026-11-30, 4A queda **1/5** y F4 **7/11**, **Parcial**.
 
-**Estado actual (2026-12-03).** C1–C3 quedaron medidos en el job `vscode-e2e` de CI (run #338,
-intento 2, `3 passed`): 4A va **4/5** y F4 **10/11**, **Parcial** por C4. Cifras vivas en
-[`ROADMAP.md` §3](../../ROADMAP.md); evidencia en el [recibo §10](receipts/F4A-VSCODE-2026-11-30.md).
+**Estado actual (2026-12-04).** C1–C3 quedaron medidos en el job `vscode-e2e` de CI (run #338,
+intento 2, `3 passed`) y C4 en el cuarto test del harness, corrido en **local** (VS Code 1.149.0,
+`nvidia/mistralai/mistral-large-4-1t-a52b`, `1 passed`): 4A queda **5/5** y F4 **11/11**. C4
+todavía no corrió en CI. Cifras vivas en [`ROADMAP.md` §3](../../ROADMAP.md); evidencia en el
+[recibo §10–§11](receipts/F4A-VSCODE-2026-11-30.md).
 
 La tabla de «Archivos a actualizar» arranca de las cifras del 2026-11-30 (`7/11`, `36/47`, `70/95`);
-con C1–C3 medidos son `10/11`, `39/47` y `73/95`, y las de llegada (`11/11`, `40/47`, `74/95`) sólo
-aplican cuando C1–C4 tengan su evidencia. Antes
+con C1–C3 medidos eran `10/11`, `39/47` y `73/95`, y las de llegada (`11/11`, `40/47`, `74/95`) son
+las que rigen desde el 2026-12-04, con C4 medido. Antes
 de tocar §1, recalcularlo desde las casillas y volver a correr
 `tests/unit/roadmapFigures.test.ts`: el guard exige que la fila del total sea la suma de los
 frentes y que el porcentaje se derive de ella.

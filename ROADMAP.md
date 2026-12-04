@@ -12,18 +12,18 @@ No promete fechas; los esfuerzos son órdenes de magnitud. Una fase o un criteri
 
 | Frente | Fases | Cerradas | Criterios en alcance |
 | --- | ---: | ---: | ---: |
-| Paridad | 7 | 1 (F0) | 39/47 |
+| Paridad | 7 | 2 (F0, F4) | 40/47 |
 | Plataforma | 8 | 1 (PL0) | 24/38 |
 | UX | 1 | 1 (UX 1.0) | 10/10 |
-| **Total** | **16** | **4/13 en alcance** | **73/95 (77 %)** |
+| **Total** | **16** | **5/13 en alcance** | **74/95 (78 %)** |
 
-- **4 fases cerradas:** F0, PL0, UX 1.0 y F2.
-- **7 parciales:** F1, F3, F4, PL2, PL3, PL5 y PL6.
+- **5 fases cerradas:** F0, PL0, UX 1.0, F2 y F4.
+- **6 parciales:** F1, F3, PL2, PL3, PL5 y PL6.
 - **2 pendientes:** F5 y PL4.
 - **Fuera del cómputo:** PL1 (fuera de alcance hasta G3) y F6/PL7 (opcionales).
 - **Puertas:** G0 cerrada; G1 abierta (dogfooding ejecutado; **no retiene fases**, §2.1); G2 no iniciada con revisión propuesta y sin firma; G3 no iniciada.
 
-El 77 % cuenta criterios de fase, no esfuerzo, tiempo ni valor de producto. Tampoco dice que la app esté al 77 %: dice que 73 de los 95 criterios en alcance tienen evidencia. Cada criterio es una casilla de este documento: cuenta el `[x]` o la cobertura que la fase declara (F2 cerró con sus siete criterios y su verificación en Electron; F3 suma ocho: seis con test y las dos de C8 con la corrida de dos dispositivos); los `[—]`, las fases opcionales y PL1 quedan fuera del numerador y del denominador. F0 cerró G0 con una baseline NVIDIA válida de 24 corridas (8/24, 0 timeouts y 0 inválidas); la paridad es baja. El dogfooding de G1 se ejecutó el 2026-11-12 (17/28, 60,7 %) y la puerta sigue abierta por una sola regla: el p95 de aprobación.
+El 78 % cuenta criterios de fase, no esfuerzo, tiempo ni valor de producto. Tampoco dice que la app esté al 78 %: dice que 74 de los 95 criterios en alcance tienen evidencia. Cada criterio es una casilla de este documento: cuenta el `[x]` o la cobertura que la fase declara (F2 cerró con sus siete criterios y su verificación en Electron; F3 suma ocho: seis con test y las dos de C8 con la corrida de dos dispositivos); los `[—]`, las fases opcionales y PL1 quedan fuera del numerador y del denominador. F0 cerró G0 con una baseline NVIDIA válida de 24 corridas (8/24, 0 timeouts y 0 inválidas); la paridad es baja. El dogfooding de G1 se ejecutó el 2026-11-12 (17/28, 60,7 %) y la puerta sigue abierta por una sola regla: el p95 de aprobación.
 
 **El norte no es la cifra, es el producto:** un agente que corre local-first, que pide aprobación con diff antes de escribir, que deja evidencia revisable de lo que hizo y que puede instalarse y publicarse sin cuenta. Lo que sigue a §2 mide cuánto de eso está verificado.
 
@@ -120,7 +120,7 @@ Continuar la misma sesión desde el móvil o el navegador con la misma política
 
 **Qué falta para G2.** El recorrido T1–T12 está hecho y propone **pasa con condiciones, limitado a loopback**. Faltan la firma humana (residuales A3/A5 y parámetros abiertos), las condiciones C1, C2 y C7 —la evidencia de C8 ya está en §14 del recibo: el móvil aprueba el diff sobre `sess_cdeb8ccd`, 5 `steps` iguales en las dos vistas y la captura a 390×844 con las decisiones— y el proveedor TLS de G3. Sin firma no se publica `--remote`: los ocho criterios marcados no cierran la fase.
 
-### F4 · Editor y ecosistema — Parcial · 10/11 · P1 · 12–15 d
+### F4 · Editor y ecosistema — Hecho y verificado en VS Code · 11/11 · P1 · 12–15 d
 
 **Alcance 4A (extensión VS Code).** Compilar e instalar el `.vsix`, arrancar/reutilizar el servidor embebido sin exigir `npx` en producción, webview de chat con streaming, modelo/modo, selección de código como contexto, plan y approvals con diff; abrir archivo/línea desde un resultado de tool, mostrar diagnósticos del editor y conservar la misma sesión del escritorio, sin duplicar el bucle del agente.
 
@@ -133,8 +133,8 @@ Llevar el agente al editor dominante y convertir la extensibilidad en una API es
 - [x] Instalación del VSIX en un VS Code limpio y tres tareas reales (leer, editar, revisar) completadas. — job `vscode-e2e` de CI (`.github/workflows/tests.yml`) con el harness `tests/e2e/vscode/f4a.spec.ts` sobre un perfil temporal, el servidor empaquetado y VS Code portable: run [#338](https://github.com/earenbaz80/commander-ai-studio/actions/runs/47169422143) (intento 2, `8db4f3d`), `3 passed (1.9m)` y capturas en el artefacto `vscode-e2e-capturas`; [`receipts/F4A-VSCODE-2026-11-30.md`](docs/parity/receipts/F4A-VSCODE-2026-11-30.md) §10.
 - [x] Una aprobación aplica el diff al workspace y el archivo abierto refleja el cambio. — mismo run: el spec pulsa **Denegar** (el archivo conserva `hola, `) y después **Permitir** (disco y editor con `buenas, `); capturas `c2-denegar` y `c2-permitir` del artefacto.
 - [x] “Ir a la definición” desde un resultado abre el archivo y la línea correctos. — mismo run: la ref `src/saludo.ts:<línea>` del `tool_result` abre la pestaña y la barra de estado marca `Ln N`; capturas `c3-refs` y `c3-definicion`.
-- [ ] La sesión iniciada en VS Code aparece en el escritorio con el mismo id.
-- [x] No hay una segunda implementación del loop ni del motor de permisos. — `tests/vscodeExtensionBoundary.test.ts` (8/8, dentro de `npm run test:node` y de CI) recorre el AST de `vscode-extension/src`: un solo `spawn` (`server.ts:129`, `serve` del CLI empaquetado), cero símbolos de tools/permisos y cero imports del agente. Auditoría de greps del 2026-11-30 en [`receipts/F4A-VSCODE-2026-11-30.md`](docs/parity/receipts/F4A-VSCODE-2026-11-30.md) §3: `child_process` sólo en `server.ts:2`, segundo grep vacío y los tres `while` citados. C1–C3 (tareas reales, aprobación y refs) quedaron medidos en el job `vscode-e2e` (run #338, recibo §10); C4 (reopen) sigue sin evidencia ejecutada.
+- [x] La sesión iniciada en VS Code aparece en el escritorio con el mismo id. — Cuarto test del harness `tests/e2e/vscode/f4a.spec.ts`, corrido el 2026-12-04 en local sobre el VSIX 0.4.0 (sha256 `afe2998…`, commit `310a368`) con VS Code 1.149.0 y `nvidia/mistralai/mistral-large-4-1t-a52b` (no CI: el secreto de Gemini estaba vencido): `1 passed (1.1m)`, cierre y reapertura del panel con el mismo `sess_…`, pasos y turnos intactos, y un turno posterior que los sube sin duplicar la sesión; capturas `c4-antes`, `c4-reabierto` y `c4-turno` en [`evidence/f4a/`](docs/parity/evidence/f4a/), [`receipts/F4A-VSCODE-2026-11-30.md`](docs/parity/receipts/F4A-VSCODE-2026-11-30.md) §11.
+- [x] No hay una segunda implementación del loop ni del motor de permisos. — `tests/vscodeExtensionBoundary.test.ts` (8/8, dentro de `npm run test:node` y de CI) recorre el AST de `vscode-extension/src`: un solo `spawn` (`server.ts:129`, `serve` del CLI empaquetado), cero símbolos de tools/permisos y cero imports del agente. Auditoría de greps del 2026-11-30 en [`receipts/F4A-VSCODE-2026-11-30.md`](docs/parity/receipts/F4A-VSCODE-2026-11-30.md) §3: `child_process` sólo en `server.ts:2`, segundo grep vacío y los tres `while` citados. C1–C3 (tareas reales, aprobación y refs) quedaron medidos en el job `vscode-e2e` (run #338, recibo §10); C4 (reopen) quedó medido el 2026-12-04 en el cuarto test del harness, en local (recibo §11).
 
 #### 4B · Hooks, plugins y política MCP (6)
 
@@ -326,7 +326,7 @@ Lo que estos números dicen y lo que no:
 
 - **Un cierre `completed` no prueba una corrida válida.** `sess_e2c3e86a` cerró `model`/`completed`, escribió el archivo y pasó los diez chequeos de entonces, pero el último turno lo produjo el motor local: el proveedor agotó la cuota en el segundo turno y el tercer pedido recibió 429. Por eso el smoke falla ahora si `answeredBy === 'local'` y muestra `modelCalls`.
 - **El coste de las tres corridas completas es de 3 llamadas al modelo y 2 herramientas** (`fs.read` y `fs.edit`): el camino corto no es lo que falla.
-- **T2 sigue 0/2.** Las dos corridas válidas que faltan no se ejecutaron: la cuota gratuita de Gemini es de 20 peticiones/día por proyecto y modelo, y volvía a las 08:00Z del 2026-12-02. Nada de esto mueve las casillas de F4A: C1–C4 siguen `[ ]`.
+- **T2 sigue 0/2.** Las dos corridas válidas que faltan no se ejecutaron: la cuota gratuita de Gemini es de 20 peticiones/día por proyecto y modelo, y volvía a las 08:00Z del 2026-12-02. Estas corridas no movieron ninguna casilla de F4A. **Estado actual:** C1–C4 ya están `[x]` — C1–C3 en el job `vscode-e2e` (run #338, recibo §10) y C4 en local el 2026-12-04 (recibo §11).
 
 ## 7. Vista gráfica y mapeo de etiquetas
 
@@ -507,7 +507,7 @@ Una fase termina sólo si:
 
 **Después**
 
-4. F3 está en 8/8 y no espera a G1: la prueba de dos dispositivos y la vista a 390×844 ya están corridas (C8, §14 del [recibo G2](docs/parity/receipts/G2-REVIEW-2026-11-25.md)); faltan C1, C2 y C7 y la firma de G2 para habilitar `--remote`; F4A (VS Code) en paralelo.
+4. F3 está en 8/8 y no espera a G1: la prueba de dos dispositivos y la vista a 390×844 ya están corridas (C8, §14 del [recibo G2](docs/parity/receipts/G2-REVIEW-2026-11-25.md)); faltan C1, C2 y C7 y la firma de G2 para habilitar `--remote`. F4A (VS Code) quedó cerrada con C4 (recibo §11) y F4 en **11/11**.
 5. Decidir proveedor en G3.
 6. F5A (SSR/Workers) y 5B (backend gestionado).
 

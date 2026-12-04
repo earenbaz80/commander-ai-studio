@@ -15,10 +15,13 @@ propósito —un verde con los tres specs saltados sería un falso verde— y el
 quedaron medidos el 2026-12-03 en el run
 [#338](https://github.com/earenbaz80/commander-ai-studio/actions/runs/47169422143), intento 2:
 `3 passed (1.9m)` y capturas en `vscode-e2e-capturas` ([recibo §10](receipts/F4A-VSCODE-2026-11-30.md)).
-**C4 sigue siendo a mano**: [`f4a-c4-runbook.md`](f4a-c4-runbook.md), porque el harness no lo repite.
+**C4 ya corre en el harness** (cuarto test, `1d7f6b5`) y se midió en local el 2026-12-04 con
+`nvidia/mistralai/mistral-large-4-1t-a52b`, porque la clave de Gemini del `.env` estaba vencida:
+[recibo §11](receipts/F4A-VSCODE-2026-11-30.md). El [guion dedicado](f4a-c4-runbook.md) queda para
+reproducirlo o diagnosticar un rojo, y **C4 todavía no corrió en CI**.
 
-**Qué se gana:** C1–C3 ya están marcados (4A en **4/5**, F4 en **10/11**); marcar C4 deja 4A en **5/5** y la fase F4 en **11/11**
-(4B ya tiene sus seis criterios). C5 no se re-mide: sigue sostenido por
+**Qué se gana:** C4 quedó marcado, así que 4A está en **5/5** y la fase F4 en **11/11** (4B ya
+tiene sus seis criterios). C5 no se re-mide: sigue sostenido por
 [`../vscode-extension-f4a.md`](../vscode-extension-f4a.md) y el
 [recibo parcial](receipts/F4A-VSCODE-2026-11-30.md).
 
