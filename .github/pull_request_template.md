@@ -15,3 +15,10 @@ secretos no llegan a los jobs de un PR desde un fork, así que el preflight de
 contra `main` desde el propio repo, el job sí corre y necesita el secreto cargado
 en Settings → Secrets and variables → Actions. Detalle en
 [docs/parity/f4a-c1-c4-runbook.md](docs/parity/f4a-c1-c4-runbook.md).
+
+## Evidencia y runbooks
+
+Los runbooks operativos y los recibos están indexados en
+[docs/parity/README.md](docs/parity/README.md). Si el PR toca los conectores de GitHub o mueve
+un criterio de PL5, el refresco real tiene su procedimiento en
+[docs/parity/pl5-github-refresh-runbook.md](docs/parity/pl5-github-refresh-runbook.md).
