@@ -671,7 +671,7 @@ test('CI: vscode-e2e falla sin GEMINI_API_KEY en vez de saltarse C1-C3', () => {
 
   // Y el job no puede quedarse rojo para siempre en un PR desde un fork, donde
   // los secretos no llegan: un rojo que el autor no puede arreglar enseña a
-  // ignorar el rojo. Ahí no corre, y el aviso de que C1–C3 no se midieron vive
+  // ignorar el rojo. Ahí no corre, y el aviso de que C1–C4 no se midieron vive
   // en la plantilla del PR, que es lo que ve quien lo abre.
   assert.match(
     job,
@@ -681,7 +681,7 @@ test('CI: vscode-e2e falla sin GEMINI_API_KEY en vez de saltarse C1-C3', () => {
   assert.match(job, /github\.base_ref == 'main'/, 'en PRs del repo sigue limitado a `main`');
   assert.match(job, /github\.event_name != 'pull_request'/, 'en push corre siempre');
   const plantilla = leer('.github/pull_request_template.md');
-  assert.match(plantilla, /C1–C3/, 'la plantilla del PR dice que C1–C3 no corren en forks');
+  assert.match(plantilla, /C1–C4/, 'la plantilla del PR dice que C1–C4 no corren en forks');
   assert.match(plantilla, /fork/i, 'y por qué: los secretos no llegan');
 
   // Y el harness no puede devolver un verde por la puerta de atrás: bajo CI una

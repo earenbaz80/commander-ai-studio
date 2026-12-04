@@ -30,21 +30,22 @@ import {
 } from './helpers';
 
 /**
- * F4A C1–C3 sin ventana humana.
+ * F4A C1–C4 sin ventana humana.
  *
  * C1 · instalación en un perfil limpio y tres tareas reales (leer, editar,
  *      revisar) lanzadas desde la paleta de comandos.
  * C2 · la tarjeta de aprobación del webview: **Denegar** no escribe y
  *      **Permitir** aplica el diff; el editor abre el archivo cambiado.
  * C3 · el botón de un `tool_result` abre el archivo en su línea.
- *
- * C4 sigue fuera: lo cubre `tests/agentSessionReattach.test.ts` contra el
- * servidor real (id mostrado = id listado, cerrar y reabrir sin duplicar).
+ * C4 · cerrar y reabrir el panel con el servidor vivo conserva el id, y un
+ *      turno posterior lo usa sin crear otra sesión (id = el del listado,
+ *      pasos y turnos que suben). `tests/agentSessionReattach.test.ts` cubre
+ *      el mismo mecanismo contra el servidor, sin editor.
  *
  * Lo que este spec **no** hace: elegir una clave ni juzgar si la explicación
  * del código es buena. Necesita una clave de proveedor (entorno o `.env`) y un
  * modelo con cuota. Si falta cualquiera de esas precondiciones, en local el spec
- * se salta con el motivo y en CI falla: un verde tiene que significar que C1–C3
+ * se salta con el motivo y en CI falla: un verde tiene que significar que C1–C4
  * corrieron.
  */
 const MODEL = process.env.F4A_MODEL?.trim() || 'gemini-3.5-flash-lite';
@@ -684,4 +685,95 @@ test('C3 · el botón de un resultado abre el archivo en su línea', async () =>
   expect(bar, `la barra de estado no marca la línea ${line}: ${bar}`).toMatch(new RegExp(`(Ln|Lín)\\s*${line}\\b`));
   test.info().annotations.push({ type: 'C3', description: `ref pulsada: ${ref!.text} · barra: ${bar.slice(0, 160)}` });
   await shot('c3-definicion');
+});
+
+/**
+ * Estado de una sesión, contado del lado del servidor. `steps` y `turns` son
+ * los dos contadores que el guion manual de C4 compara antes/después.
+ */
+async function sessionCounts(id: string): Promise<{ status: string; steps: number; turns: number }> {
+  if (!server) throw new Error('sin servidor');
+  const data = await (await fetch(`${server.baseUrl}/api/agent/sessions/${id}`)).json().catch(() => null);
+  const state = data?.state ?? {};
+  return {
+    status: String(state.status ?? ''),
+    steps: Array.isArray(state.steps) ? state.steps.length : 0,
+    turns: Array.isArray(state.turns) ? state.turns.length : 0,
+  };
+}
+
+test('C4 · cerrar y reabrir el panel conserva el id y un turno nuevo', async () => {
+  test.skip(!!skipReason, skipReason);
+  if (!workspace || !server) throw new Error('sin preparación');
+
+  // Sesión nueva para no heredar el contexto de C1–C3.
+  await freshSession();
+  await runCommandWithInput(
+    'Commander: Ejecutar agente sobre una tarea',
+    'Responde sólo con la palabra listo. No leas, no busques y no edites archivos.'
+  );
+  const first = await waitForTurn(/palabra listo/i);
+  expect(
+    first.status,
+    `el turno de partida cerró en ${first.status}: ${first.state?.error ?? 'sin error en el estado'}`
+  ).not.toMatch(/failed|error/);
+  const id = first.id;
+  const before = await sessionCounts(id);
+  expect(before.steps, 'el turno de partida no dio pasos').toBeGreaterThan(0);
+  expect(before.turns, 'el turno de partida no quedó en el historial').toBeGreaterThan(0);
+
+  // 1 · el id del panel es el que lista el servidor, una sola vez.
+  expect(await panelText(), 'el panel no muestra el id de la sesión').toContain(id);
+  const listed = await listSessions(server.baseUrl);
+  expect(listed.filter((row) => row.id === id)).toHaveLength(1);
+  await shot('c4-antes');
+
+  // 2 · cerrar el panel sin tocar el servidor ni reiniciar VS Code.
+  await runCommand('View: Close All Editors');
+  await delay(2000);
+  const health = await fetch(`${server.baseUrl}/api/health`);
+  expect(health.status, 'el servidor no puede caerse al cerrar el panel').toBe(200);
+  const closed = await sessionCounts(id);
+  expect(closed.status, 'la sesión cambió de estado al cerrar el panel').toBe(before.status);
+  expect(closed.steps, 'cerrar el panel no puede tocar los pasos').toBe(before.steps);
+  expect(
+    (await listSessions(server.baseUrl)).filter((row) => row.id === id),
+    'el id desapareció del listado al cerrar el panel'
+  ).toHaveLength(1);
+
+  // 3 · reabrir: `attach` recupera el id guardado y repinta su estado.
+  await runCommand('Commander: Abrir chat del agente');
+  const reopened = await waitForPanel(
+    'la sesión recuperada',
+    (text) => text.includes(`sesión ${id}`) && /completed/i.test(text),
+    120_000
+  );
+  expect(reopened, 'el panel reabierto no repinta la sesión guardada').toContain(id);
+  const attached = await sessionCounts(id);
+  expect(attached.status).toBe(before.status);
+  expect(attached.steps, 'reabrir el panel no puede sumar pasos').toBe(before.steps);
+  expect(attached.turns, 'reabrir el panel no puede sumar turnos').toBe(before.turns);
+  await shot('c4-reabierto');
+
+  // 4 · un turno más sobre la misma sesión: mismo id, más pasos y turnos.
+  await runCommandWithInput(
+    'Commander: Ejecutar agente sobre una tarea',
+    'Sin leer ni editar nada, responde sólo «sigo en la misma sesión».'
+  );
+  const second = await waitForTurn(/sigo en la misma sesión/i);
+  expect(second.id, 'el turno posterior creó otra sesión').toBe(id);
+  expect(second.status).not.toMatch(/failed|error/);
+  const after = await sessionCounts(id);
+  expect(after.steps, 'el turno posterior no avanzó los pasos').toBeGreaterThan(before.steps);
+  expect(after.turns, 'el turno posterior no quedó en el historial').toBeGreaterThan(before.turns);
+  expect(
+    (await listSessions(server.baseUrl)).filter((row) => row.id === id),
+    'la sesión quedó duplicada en el listado'
+  ).toHaveLength(1);
+  expect(await panelText(), 'el panel cambió de id tras el turno').toContain(id);
+  test.info().annotations.push({
+    type: 'C4',
+    description: `sesión ${id}: pasos ${before.steps}→${after.steps}, turnos ${before.turns}→${after.turns}, status ${after.status}`,
+  });
+  await shot('c4-turno');
 });

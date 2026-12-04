@@ -308,7 +308,7 @@ jobs:
           PLAYWRIGHT_BLOB_OUTPUT_NAME: agent.zip
 
       # La suite general excluye ese spec porque ya corrió arriba; en Firefox y
-      # móvil se salta por diseño. También excluye `f4a.spec.ts`: sus C1–C3
+      # móvil se salta por diseño. También excluye `f4a.spec.ts`: sus C1–C4
       # necesitan el VSIX y este runner no lo construye, así que con el spec
       # lanzando en CI (un skip sería verde falso) el job salía rojo por una
       # precondición que nunca iba a tener. Ese spec sólo corre en `vscode-e2e`.
@@ -380,14 +380,14 @@ jobs:
           path: playwright-report/
           retention-days: 7
 
-  # C1–C3 de F4A contra la extensión instalada de verdad: un VS Code portable
+  # C1–C4 de F4A contra la extensión instalada de verdad: un VS Code portable
   # con perfil temporal, el VSIX recién empaquetado y el panel manejado por CDP.
   # Va aparte del pre-push y de `e2e` a propósito: necesita VS Code, el CLI
   # empaquetado y cuota real de modelo (medido: ~6-9 min por corrida con
   # gemini-3.5-flash-lite). Sin el secreto el job falla en el primer paso: un
-  # verde tiene que significar que C1–C3 corrieron, no que se saltaron.
+  # verde tiene que significar que C1–C4 corrieron, no que se saltaron.
   vscode-e2e:
-    name: E2E extensión VS Code (F4A C1–C3)
+    name: E2E extensión VS Code (F4A C1–C4)
     timeout-minutes: 40
     needs: lint-and-test
     # En un PR desde un fork los secretos no llegan al job: el preflight de
@@ -412,7 +412,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           if ([string]::IsNullOrWhiteSpace($env:GEMINI_API_KEY)) {
-            Write-Error 'Falta el secreto GEMINI_API_KEY: sin clave no corren C1-C3 y el job no puede salir verde. Cargalo en Settings > Secrets and variables > Actions.'
+            Write-Error 'Falta el secreto GEMINI_API_KEY: sin clave no corren C1-C4 y el job no puede salir verde. Cargalo en Settings > Secrets and variables > Actions.'
             exit 1
           }
           'GEMINI_API_KEY presente.'
@@ -445,7 +445,7 @@ jobs:
           "VSCODE_EXE=$PWD/.vscode-test/Code.exe" | Out-File -FilePath $env:GITHUB_ENV -Append
           "VSCODE_BIN=$PWD/.vscode-test/bin/code.cmd" | Out-File -FilePath $env:GITHUB_ENV -Append
 
-      - name: E2E de la extensión (C1–C3)
+      - name: E2E de la extensión (C1–C4)
         run: npm run test:vscode
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}

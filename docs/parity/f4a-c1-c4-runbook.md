@@ -400,10 +400,11 @@ el PR; el `if:` del job lo comprueba `tests/workflows.test.ts`.
 
 Sigue necesitando mano humana:
 
-- **C4**: el mecanismo lo cubre `tests/agentSessionReattach.test.ts` (crear, cerrar el cliente y
-  reengancharse al mismo id, con un turno nuevo por SSE); la evidencia del criterio es el guion
-  manual [`f4a-c4-runbook.md`](f4a-c4-runbook.md). El harness no lo repite.
-- **El recibo y el veredicto** (§9): leer las capturas, decidir si el panel «se ve bien» y firmar.
+- **El recibo y el veredicto** (§9): leer las capturas del artefacto (incluidas `c4-antes`,
+  `c4-reabierto` y `c4-turno`) y firmar la §11 del recibo. C4 ya corre como cuarto test del harness
+  —cierre y reapertura del panel, mismo id, pasos/turnos intactos y un turno posterior—; el guion
+  manual [`f4a-c4-runbook.md`](f4a-c4-runbook.md) queda para reproducirlo o diagnosticar un rojo.
+- **Decidir si el panel «se ve bien»**: las capturas del artefacto son la prueba de lo que se vio.
 - **La config global** (`~/.config/commander/config.json`): el harness usa un home propio y no la
   toca; comprobar que sigue intacta es parte del guion manual.
 - **Fuera de Windows**: el harness usa `taskkill` y `%TEMP%`; no se midió en macOS/Linux.

@@ -1,10 +1,14 @@
 # F4A · Guion manual de C4 — mismo id tras cerrar y reabrir el panel
 
-**Fase:** F4 (4A) · **Criterio:** C4 de 5 (C1–C3 y C5 ya medidos) · **Quién ejecuta:** el usuario,
-en la ventana real de VS Code. · **Estado:** C4 es lo único que falta para 4A **5/5** y F4
-**11/11**.
+**Fase:** F4 (4A) · **Criterio:** C4 de 5 (C1–C3 y C5 ya medidos) · **Quién ejecuta:** el job
+`vscode-e2e` de CI, cuarto test de `tests/e2e/vscode/f4a.spec.ts`; este guion queda como respaldo
+manual y diagnóstico. · **Estado:** automatizado y **sin corrida en verde todavía**: la casilla
+sigue `[ ]` hasta que el job pase con C4. Es lo único que falta para 4A **5/5** y F4 **11/11**.
 
-Este guion es el camino corto para C4 sobre la corrida de C1–C3: una sola sesión viva, el panel
+El harness cierra y reabre el panel con `View: Close All Editors`, exige el mismo id en
+`sesión <id> · <status>`, pasos y turnos intactos tras reabrir y que un turno posterior los suba
+sin crear otra sesión. Si preferís hacerlo a mano (o el job falla y hay que diagnosticar), este
+guion es el camino corto sobre la corrida de C1–C3: una sola sesión viva, el panel
 cerrado y reabierto sin tocar el servidor, y un turno más sobre el mismo id. El protocolo general
 sigue en [`f4a-c1-c4-runbook.md`](f4a-c1-c4-runbook.md) (§8) y [`f4a-evidence-runbook.md`](f4a-evidence-runbook.md)
 (§5); lo que se anota en el recibo está en §8 de este documento.
