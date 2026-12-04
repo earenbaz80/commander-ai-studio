@@ -235,21 +235,11 @@ Si el modelo no usa `fs.grep`/`code.analyze` y no produce `refs`, pedilo explíc
 
 ## 8 · C4 — mismo id en el escritorio
 
-1. Con una sesión abierta, anotar el id de la cabecera del panel (`sesión sess_…`).
-2. `curl -s http://127.0.0.1:3280/api/agent/sessions` → ese id aparece **una sola vez**.
-   Si elegiste el camino B, abrí el listado del escritorio y capturá el mismo id ahí.
-3. Cerrar el panel y reabrirlo con `Commander: Abrir chat del agente`: la cabecera muestra **el
-   mismo id** y el panel avisa del estado recuperado; el `curl` sigue listándolo una sola vez.
-4. Enviar otro turno (`¿qué archivo acabas de cambiar?`): responde sobre la misma sesión, con SSE
-   nuevo y mismo id; el listado sigue sin duplicados.
+Mismo id en la cabecera del panel y en `GET /api/agent/sessions` al cerrar y reabrir el panel con el
+servidor vivo, más un turno sobre la misma sesión. Sin reiniciar VS Code ni matar el proceso: el
+servidor empaquetado se reinicia con la extensión y el listado general quedaría vacío.
 
-**No reinicies VS Code ni mates el servidor en este paso.** Al desactivarse la extensión se detiene
-el servidor empaquetado: el id se conserva en `workspaceState`, pero el proceso nuevo arranca sin
-sesiones en memoria y el listado general queda vacío hasta que algo la recargue
-(`GET /api/agent/sessions/:id`, que es lo que hace el panel al reabrir). Para el criterio alcanza
-con cerrar y reabrir el panel con el servidor vivo.
-
-Capturar: cabecera antes y después, `curl` antes y después, respuesta del turno posterior.
+Pasos, comandos, capturas y el bloque del recibo: [`f4a-c4-runbook.md`](f4a-c4-runbook.md).
 
 ## 9 · Qué anotar en el recibo
 
