@@ -54,6 +54,14 @@ GITHUB_CLIENT_SECRET=<client secret de la GitHub App>
 # COMMANDER_VAULT_KEY=<32 bytes base64 o 64 hex>
 ```
 
+> **Cuidado con `COMMANDER_VAULT_DIR`.** Una carpeta nueva genera su propio
+> `vault.key`, así que el `integrations.json` que haya dentro no se podrá
+> descifrar con otra clave y el script dirá que no hay token (o fallará al
+> descifrar). Para medir el **token real**, usa el vault por defecto
+> (`~/.commander/vault`) o copia `integrations.json` **y** `vault.key` juntos a
+> la carpeta temporal; nunca sólo uno de los dos. Al terminar, restaura el
+> `COMMANDER_VAULT_DIR` que tuviera el servidor.
+
 Reinicia el servidor con `PORT=3280` para que cargue el `.env` y comprueba
 `GET /api/integrations`: `github.configured: true`. Conecta desde
 **Ajustes → Extensiones → Integraciones** y verifica en
