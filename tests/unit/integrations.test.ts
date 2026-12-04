@@ -246,6 +246,76 @@ describe('OAuth GitHub', () => {
     expect(stored?.expiresAt).toBeUndefined();
     await expect(getAccessToken('github')).resolves.toBe('gh_token');
   });
+
+  it('refresca una sola vez con dos llamadas concurrentes y conserva el refresh token', async () => {
+    process.env.GITHUB_CLIENT_ID = 'gh_client';
+    process.env.GITHUB_CLIENT_SECRET = 'gh_secret';
+    saveToken(
+      'github',
+      token({
+        accessToken: 'gh_vencido',
+        refreshToken: 'gh_refresh_viejo',
+        expiresAt: Date.now() - 1_000,
+      }),
+    );
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({ access_token: 'gh_refrescado', token_type: 'bearer', expires_in: 3600 }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const [first, second] = await Promise.all([
+      getAccessToken('github'),
+      getAccessToken('github'),
+    ]);
+
+    expect(first).toBe('gh_refrescado');
+    expect(second).toBe('gh_refrescado');
+    expect(fetchMock, 'dos llamadas concurrentes deben compartir un solo vuelo').toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('https://github.com/login/oauth/access_token');
+    const body = new URLSearchParams(String(init?.body));
+    expect(body.get('grant_type')).toBe('refresh_token');
+    expect(body.get('refresh_token')).toBe('gh_refresh_viejo');
+    expect(body.get('client_id')).toBe('gh_client');
+    expect(body.get('client_secret')).toBe('gh_secret');
+    expect(getToken('github')?.accessToken).toBe('gh_refrescado');
+    expect(getToken('github')?.refreshToken).toBe('gh_refresh_viejo');
+  });
+
+  it('guarda el refresh token cuando GitHub lo rota', async () => {
+    process.env.GITHUB_CLIENT_ID = 'gh_client';
+    process.env.GITHUB_CLIENT_SECRET = 'gh_secret';
+    saveToken(
+      'github',
+      token({
+        accessToken: 'gh_vencido',
+        refreshToken: 'gh_refresh_viejo',
+        expiresAt: Date.now() - 1_000,
+      }),
+    );
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          access_token: 'gh_refrescado',
+          refresh_token: 'gh_refresh_nuevo',
+          token_type: 'bearer',
+          expires_in: 3600,
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(getAccessToken('github')).resolves.toBe('gh_refrescado');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const stored = getToken('github');
+    expect(stored?.accessToken).toBe('gh_refrescado');
+    expect(stored?.refreshToken).toBe('gh_refresh_nuevo');
+    expect(stored?.expiresAt).toBeGreaterThan(Date.now());
+  });
 });
 
 describe('revocación remota', () => {
