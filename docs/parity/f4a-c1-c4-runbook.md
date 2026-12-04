@@ -5,17 +5,17 @@
 VS Code lo hacen tus manos: este guion no conduce la ventana real ni lee capturas de apps
 nativas. Lo único automatizado de antemano es la construcción del `.vsix` y su hash (§1).
 
-**Estado al 2026-12-03 — C1–C3 ya no dependen de tu ventana.** Los tres criterios los corre el job
+**Estado al 2026-12-04 — C1–C4 ya no dependen de tu ventana.** Los cuatro criterios los corre el job
 `vscode-e2e` de [`.github/workflows/tests.yml`](../../.github/workflows/tests.yml) con el harness
 `npm run test:vscode` (§13.2), sobre un perfil temporal, el servidor empaquetado y `VS Code`
-portable. Lo único que faltaba era cargar el secreto **`GEMINI_API_KEY`** (Settings → Secrets and
-variables → Actions): sin él el job falla en su primer paso, `Verificar GEMINI_API_KEY`, a
-propósito —un verde con los tres specs saltados sería un falso verde— y el resto de los pasos queda
-`skipped` (así quedó medido en el run #337, §13.3). Con el secreto cargado, los tres criterios
-quedaron medidos el 2026-12-03 en el run
+portable. Lo único que falta para verlos en verde en CI es una **`GEMINI_API_KEY`** vigente en
+Settings → Secrets and variables → Actions: sin ella el job falla en su primer paso, `Verificar
+GEMINI_API_KEY`, a propósito —un verde con los specs saltados sería un falso verde— y el resto de
+los pasos queda `skipped` (así quedó medido en el run #337, §13.3). C1–C3 quedaron medidos el
+2026-12-03 en el run
 [#338](https://github.com/earenbaz80/commander-ai-studio/actions/runs/47169422143), intento 2:
 `3 passed (1.9m)` y capturas en `vscode-e2e-capturas` ([recibo §10](receipts/F4A-VSCODE-2026-11-30.md)).
-**C4 ya corre en el harness** (cuarto test, `1d7f6b5`) y se midió en local el 2026-12-04 con
+C4 es el cuarto test del harness (`1d7f6b5`) y se midió en local el 2026-12-04 con
 `nvidia/mistralai/mistral-large-4-1t-a52b`, porque la clave de Gemini del `.env` estaba vencida:
 [recibo §11](receipts/F4A-VSCODE-2026-11-30.md). El [guion dedicado](f4a-c4-runbook.md) queda para
 reproducirlo o diagnosticar un rojo, y **C4 todavía no corrió en CI**.
@@ -251,7 +251,7 @@ Pasos, comandos, capturas y el bloque del recibo: [`f4a-c4-runbook.md`](f4a-c4-r
 ## 9 · Qué anotar en el recibo
 
 El bloque listo para pegar, con la tabla de C4 y los nombres de captura, está en
-[§8 de `f4a-c4-runbook.md`](f4a-c4-runbook.md); C1–C3 ya tienen la suya en el recibo (§10).
+[§8 de `f4a-c4-runbook.md`](f4a-c4-runbook.md); C1–C4 ya tienen la suya en el recibo (§10–§11).
 Archivo destino: `docs/parity/receipts/F4A-VSCODE-2026-11-30.md`, capturas en
 `docs/parity/evidence/f4a/`. Reglas: sin claves ni rutas completas (`<perfil>`, `<ws>`), cada
 captura con el commit y el hash del VSIX, y veredicto explícito por criterio.
@@ -260,10 +260,10 @@ captura con el commit y el hash del VSIX, y veredicto explícito por criterio.
 
 1. Completar el recibo con el bloque de [§8 de `f4a-c4-runbook.md`](f4a-c4-runbook.md) y subir las
    capturas a `docs/parity/evidence/f4a/`.
-2. Marcar **sólo la casilla de C4** en `ROADMAP.md` §3 → `#### 4A · Extensión de VS Code útil (5)`
-   (C1–C3 ya están), y actualizar 4A a **5/5** y F4 a **11/11** en esa sección y en la
-   fila/estado de [`../vscode-extension-f4a.md`](../vscode-extension-f4a.md)
-   (`Medidos: 5/5`) y la cabecera de [`f4a-evidence-runbook.md`](f4a-evidence-runbook.md).
+2. La casilla de C4 ya está marcada en `ROADMAP.md` §3 → `#### 4A · Extensión de VS Code útil (5)`,
+   junto con C1–C3: 4A quedó en **5/5** y F4 en **11/11** en esa sección y en la fila/estado de
+   [`../vscode-extension-f4a.md`](../vscode-extension-f4a.md) (`Medidos: 5/5`) y la cabecera de
+   [`f4a-evidence-runbook.md`](f4a-evidence-runbook.md).
 3. Chequeos de docs: `npm run check:criteria` y `npm run check:index`. `check:issue-status` toca
    GitHub y sin token está limitado a 60 peticiones/hora: si falla por 403, se corre en CI.
 4. Si tocaste código además de docs: `tsc --noEmit`, `vite build` y `npm run test:node`.
