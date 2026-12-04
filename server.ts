@@ -144,6 +144,8 @@ import { createTenantBackendRouter } from './backend/routes';
 import { createBackendRouter } from './deploy/backend/routes';
 import { injectBackendEnv } from './deploy/backend/releaseEnv';
 import { createConfiguredBackendAdapter } from './deploy/backend/configuredAdapter';
+import { createRealtimeRouter } from './deploy/realtime/routes';
+import { createConfiguredRealtimeAdapter } from './deploy/realtime/configuredAdapter';
 import { safeFetch } from './ssrf';
 import {
   LocalModelDownloadManager,
@@ -3556,6 +3558,13 @@ app.use('/api/integrations', createIntegrationsRouter());
 // responde deshabilitada y no finge un backend. Va antes del router
 // multiinquilino, que ocupa `/api/backend` completo con su propio catch-all.
 app.use('/api/backend/manage', createBackendRouter(createConfiguredBackendAdapter()));
+
+// Realtime de las apps publicadas (PL4): tickets de un solo uso, salas con
+// membresía y snapshot authoritative. Sin proveedor elegido, el único adaptador
+// es el local y sólo existe con `COMMANDER_REALTIME_LOCAL=1`; sin la bandera la
+// ruta responde deshabilitada y no finge un realtime. Va antes del router
+// multiinquilino, que ocupa `/api/backend` con su propio catch-all.
+app.use('/api/realtime', createRealtimeRouter(createConfiguredRealtimeAdapter()));
 
 // Backend de datos multiinquilino: auth bearer, registros y archivos aislados
 // por inquilino. Se monta antes del estático/Vite para que ninguna ruta SPA

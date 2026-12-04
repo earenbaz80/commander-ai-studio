@@ -464,6 +464,10 @@ export async function spawnServer(options: SpawnServerOptions = {}): Promise<Ser
       // producción la bandera no se define y `/api/backend/manage` responde
       // deshabilitado. Es memoria del proceso, sin credenciales ni red.
       COMMANDER_BACKEND_FAKE: '1',
+      // El realtime de apps (PL4) también se enciende sólo en el arnés: en
+      // producción la bandera no se define y `/api/realtime` responde
+      // deshabilitado. Es memoria del proceso, sin credenciales ni red.
+      COMMANDER_REALTIME_LOCAL: '1',
       // Aunque el shell tenga credenciales, la suite nunca debe publicar en
       // una cuenta Vercel real. Los tests del adaptador usan un servidor local.
       VERCEL_TOKEN: '',
