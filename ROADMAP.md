@@ -254,7 +254,7 @@ OAuth con PKCE, vault AES-256-GCM, refresh y revocación remota. GitHub verifica
 - [x] `src/mcp/oauth.ts` deja de ser la única vía de tokens persistentes.
 - [x] Dos conectores comparten vault, callback y flujo PKCE.
 
-Pendiente real: revisar los scopes de GitHub (`repo` es amplio) y decidir si se ofrece `public_repo`.
+**Decisión de scopes (2026-12-04): se mantiene `repo`; `public_repo` no se ofrece.** El conector hace tres llamadas: `GET /repos/{owner}/{repo}/pulls/{n}`, `GET …/pulls/{n}/files` y `POST …/issues/{n}/comments`. No lista repos, no lee el árbol ni crea PRs. `public_repo` alcanza para esas llamadas sólo en repos públicos: con uno privado GitHub responde 404 —a propósito, para no revelar que existe— y el conector parecería roto justo en el caso normal de trabajar sobre el proyecto del usuario. El riesgo de `repo` es real (el token puede leer y escribir en todo lo que el usuario alcanza), y se asume porque el scope se muestra antes de autorizar, el token vive cifrado en el vault, la revocación es explícita y el comentario siempre pide aprobación; no se piden scopes de administración. Si alguna vez se quiere `public_repo`, será un flujo explícito y separado, no el default. **Consecuencia:** PL5 sigue 6/7 y su único criterio abierto pasa a ser el refresco real; no cambia el recuento (74/95, 78 %) ni la vista (71 %, 16/27 pasos), porque la decisión no crea casilla nueva.
 
 ### PL6 · Skills de cuenta y plantillas — Parcial · P2 · 1–2 sem · 0/6
 

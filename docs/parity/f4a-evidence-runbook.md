@@ -204,12 +204,12 @@ Capturar: la salida de los cuatro comandos y el `git rev-parse HEAD` usado.
 | `ROADMAP.md` §1 | Paridad `39/47` → `40/47`; total `73/95 (77 %)` → `74/95 (78 %)`; «4 fases cerradas» → «5 fases cerradas» (F0, PL0, UX 1.0, F2, F4); «7 parciales» → «6 parciales», de donde sale F4 — **hecho el 2026-12-04** |
 | `ROADMAP.md` §10 | «Ahora»: F4A deja de figurar como pendiente de evidencia; queda sólo F3 (tras G2), PL3/G3 y G1 |
 
-Si además se decide el punto abierto de PL5 (`repo` vs `public_repo`), eso va en su propio
-commit: no se mezcla con el cierre de F4. PL5 tampoco se cierra aquí: sigue 6/7 porque el
-refresco real contra GitHub no está verificado —hace falta una GitHub App con tokens
-expirables y la corrida anotada en `receipts/PL5-GITHUB-REFRESH-<AAAA-MM-DD>.md`, con el
-guion en [`pl5-github-refresh-runbook.md`](pl5-github-refresh-runbook.md)—, y ese tramo va
-en su propio commit.
+El punto de PL5 sobre los scopes ya está decidido (2026-12-04: se mantiene `repo`; ver
+`ROADMAP.md` §4 · PL5), así que no hay nada que mezclar aquí. PL5 tampoco se cierra en F4:
+sigue 6/7 porque el refresco real contra GitHub no está verificado —hace falta una GitHub App
+con tokens expirables y la corrida anotada en `receipts/PL5-GITHUB-REFRESH-<AAAA-MM-DD>.md`,
+con el guion en [`pl5-github-refresh-runbook.md`](pl5-github-refresh-runbook.md)—, y ese
+tramo va en su propio commit.
 
 ## 8 · Smoke headless del servidor empaquetado (opcional, no mueve casillas)
 
