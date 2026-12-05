@@ -276,9 +276,23 @@ Sobre el 1/24 del 30B:
 - Esa única pasada es del 2026-11-30 sobre `2b178ba`, con 4/4 checks y `stopReason: completed`, pero **sin `diffs` ni `toolNames`**: la instrumentación llegó en `71f57aa`, así que no se puede saber qué editó.
 - De las 24 filas, **ninguna registra diffs**: el 30B no aplicó un solo cambio en T2 en las corridas instrumentadas. Los cierres se reparten entre `null` (9, filas previas a `closeReason`), `model` (6), `gate` (6), `cap` (2) y `no-progress` (1).
 - Las 15 corridas posteriores a los gates no incluyen ninguna pasada, mientras que las 9 anteriores a los gates incluyen una. La diferencia no es significativa con esta muestra y queda como pregunta abierta, no como regresión demostrada.
-- El A/B del 2026-12-05 con el modelo de la baseline —3 corridas en `2b178ba`, donde había pasado, y 3 en `b8261ca`— dio **0/3 en los dos lados**: la pasada no se reprodujo. En `2b178ba` las tres cerraron `stopReason: completed` sin trabajo aplicado, que es exactamente el cierre que el gate ahora rechaza; en HEAD cerraron `no-progress`, `cap` y `gate`, con un diff en T2-2.
+- El A/B del 2026-12-05 con el modelo de la baseline —3 corridas en `2b178ba`, donde había pasado, y 3 en `b8261ca`— dio **0/3 en los dos lados**: la pasada no se reprodujo. En `2b178ba` las tres cerraron `stopReason: completed` sin trabajo aplicado, que es exactamente el cierre que el gate ahora rechaza; en HEAD cerraron `no-progress`, `cap` y `gate`, con un diff en T2-2. Se amplió después a 6 + 6 (abajo).
 - Por eso el 0/3 de las tandas se lee como «no reproducible con 3 corridas», no como «T2 es imposible para este modelo»: hace falta subir la muestra (6–9 corridas por lado) para estimar la tasa.
 - Las filas mezclan esquemas (nueve sin `closeReason` ni `diffs`), así que cualquier agregado histórico hay que leerlo con esa salvedad.
+
+### A/B controlado del 30B (6 + 6, 2026-12-05)
+
+Mismo modelo, mismo comando y mismo presupuesto en los dos lados: `BASELINE_MODEL='nvidia/nvidia/nemotron-3.5-lightning-30b-a3b' EVAL_PORT=3280 npx tsx evals/baseline.ts --only T2 --runs 6`, primero sobre `2b178ba` (checkout detached) y después sobre `10e7574` (HEAD). Las filas están en `evals/baseline-results.jsonl` (commit `106aede`).
+
+| Lado | Corridas | Pasadas | Pasos | Cierres | Diffs | Checks |
+| --- | ---: | ---: | --- | --- | --- | --- |
+| `2b178ba` | 6 | **0/6** | 7–32 | `stopReason: completed` en las seis, sin `closeReason` | 0 en todas | 1/4 |
+| `10e7574` (HEAD) | 6 | **0/6** | 30–54 | `gate` 3, `no-progress` 2, `cap` 1 | `slug.mjs` en dos corridas | 3/4 en dos, 1/4 en cuatro |
+
+- **El commit viejo cierra en falso**: una corrida “completó” con 7 pasos y 2 tool calls y otra con 23 pasos, ninguna con diff aplicado. Es el bug de G1, no una pasada legítima.
+- **HEAD cierra con motivo**: tres rechazos del gate, dos cortes por falta de progreso y un tope de pasos; dos corridas sí editaron `slug.mjs` y se quedaron sin el test (3/4).
+- **El presupuesto de pasos no se endureció**: `budgetedStepCount()` excluye los avisos de repetición, así que hay más margen que cuando se comparaba `steps.length`; que HEAD use más pasos es conducta del modelo, no un límite más ajustado.
+- Con esto, la pasada única del 2026-11-30 sigue siendo una entre 9 corridas pre-gate (3 de la primera sonda + 6 de este A/B): los gates no la explican. Los cuatro checks de T2, su enunciado y la casilla quedan intactos.
 
 ## Evidencia de la instrumentación
 
