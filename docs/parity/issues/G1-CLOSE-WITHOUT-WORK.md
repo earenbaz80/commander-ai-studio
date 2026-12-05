@@ -205,6 +205,31 @@ Esto separa los dos problemas: con el mismo código y el mismo presupuesto, T2 c
 
 **No aprueba T2 en el sentido de la baseline:** la ficha mide el modelo de la baseline (`nemotron-3.5-lightning-30b-a3b`), que sigue **0/3** con 1/4 checks. Esta tanda sólo muestra que el arnés, el gate y los checks funcionan con otro modelo; los cuatro checks, su enunciado, la ficha y la casilla de T2 no cambian. Las filas están en `evals/baseline-results.jsonl` (commit `bb61975`).
 
+### Nemotron 3 Ultra 550B (2026-12-05)
+
+Para separar «30B es el límite» de «el modelo no edita» se repitió la tanda con el nemotron más grande del catálogo NIM, mismo comando y presupuesto:
+
+```bash
+BASELINE_MODEL='nvidia/nvidia/nemotron-3-ultra-550b-a55b' \
+EVAL_PORT=3280 npx tsx evals/baseline.ts --only T2 --runs 3
+```
+
+Corrió sobre `9c2d3fd*` con el árbol sucio (el arreglo de `cwd` aún sin commitear). Duración p50 59,7 s.
+
+| Corrida | Pasos | Tools | Cierre | Checks | `diffs` |
+| --- | ---: | ---: | --- | ---: | --- |
+| T2-1 | 34 | 14 | `cap` / `error` | 4/4 | `slug.mjs`, `slug.test.mjs` |
+| T2-2 | 33 | 14 | `cap` / `error` | 4/4 | `slug.mjs`, `slug.test.mjs` |
+| T2-3 | 33 | 13 | `cap` / `error` | 4/4 | `slug.mjs`, `slug.test.mjs` |
+
+- Las tres aplican las dos ediciones y pasan los cuatro checks: el tamaño no era el obstáculo para producir el cambio.
+- **Ninguna cierra limpio**: las tres agotan el tope de 30 pasos del modelo y terminan en `cap`/`error`, sin respuesta final. Tampoco cierran por gate, porque el trabajo sí está aplicado.
+- T2-3 repite el vicio de ruta de la familia: dos errores de tool, `shell.run` con `cwd` y `fs.list` con `tests/tmp-evals/T2-…` —la ruta del workspace escrita desde la raíz del repo—. El arreglo de resolución cubre `fs.read`/`fs.edit`/`fs.write`; el `cwd` de `shell.run` se atiende aparte.
+
+La tanda previa con `nvidia/llama-3.1-nemotron-70b-instruct` no se registra: ese id no figura en `/v1/models` de NIM (31 modelos), el endpoint devolvía turnos vacíos y sus filas se descartaron.
+
+**No aprueba T2 ni cambia nada de su evaluación:** la ficha mide el modelo de la baseline (`nemotron-3.5-lightning-30b-a3b`), que sigue **0/3** con 1/4 checks. Los cuatro checks, su enunciado, la ficha y la casilla de T2 quedan intactos; las filas están en `evals/baseline-results.jsonl` (commit `008f954`).
+
 ## Evidencia de la instrumentación
 
 - Commit de instrumentación y filas: `71f57aa` (`Instrumenta las corridas de T2 con tools, pasos, errores y diff`).
