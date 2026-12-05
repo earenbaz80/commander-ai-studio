@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TASKS } from '../evals/baselineTasks.js';
 import { runTask, type EvalTask } from '../evals/harness.js';
+import type { AgentStep } from '../src/agent/types.js';
 
 function task(id: string): EvalTask {
   const found = TASKS.find((candidate) => candidate.id === id);
@@ -126,6 +127,58 @@ test('T2 con las dos rutas editadas y node --test en verde cierra normalmente', 
     ['slug.mjs', 'slug.test.mjs']
   );
   assert.deepEqual(outcome.outOfScope, []);
+  assert.deepEqual(
+    outcome.checks.map((check) => check.name),
+    t2.checks.map((check) => check.name)
+  );
+});
+
+test('T2 cierra antes de editar, el gate lo rechaza una vez y después edita y cierra', async () => {
+  const t2 = task('T2');
+  const steps: AgentStep[] = [];
+
+  const outcome = await runTask(
+    {
+      ...t2,
+      script: () => [
+        // Primer cierre sin trabajo: el guion reproduce el bug de G1.
+        { thought: 'El cambio de maxLength ya está; lo doy por terminado.' },
+        {
+          thought: 'El gate pide una edición aplicada: escribo la implementación y el test.',
+          calls: [
+            { name: 'fs_write', args: { path: 'slug.mjs', content: T2_NEW_SOURCE, overwrite: true } },
+            { name: 'fs_write', args: { path: 'slug.test.mjs', content: T2_NEW_TEST, overwrite: true } },
+          ],
+        },
+        {
+          thought: 'Corro la suite para verificar el cambio.',
+          calls: [{ name: 'shell_run', args: { command: 'node --test' } }],
+        },
+        { thought: 'La suite pasa con la opción nueva cubierta.' },
+      ],
+    },
+    { onStep: (step) => steps.push(step) }
+  );
+
+  assert.equal(outcome.error, undefined, `la tarea no llegó a ejecutarse: ${outcome.error}`);
+  // El rechazo no mata la corrida: tras el aviso el modelo edita y cierra normal.
+  assert.equal(outcome.closeReason, 'model', JSON.stringify(outcome));
+  assert.equal(outcome.stopReason, 'completed', JSON.stringify(outcome));
+  assert.equal(outcome.passed, true, JSON.stringify(outcome.checks));
+  assert.deepEqual(
+    (outcome.diffs ?? []).map((diff) => diff.path).sort(),
+    ['slug.mjs', 'slug.test.mjs']
+  );
+
+  // Un solo rechazo, y llega antes de la primera edición.
+  const gates = steps.filter((step) => step.title === 'Gate de trabajo');
+  assert.equal(gates.length, 1, JSON.stringify(gates.map((step) => step.content)));
+  assert.match(String(gates[0].content), /Gate de trabajo/);
+  const gateAt = steps.indexOf(gates[0]);
+  const editAt = steps.findIndex((step) => step.type === 'tool_call' && step.toolId === 'fs.write');
+  assert.ok(editAt > gateAt, 'la edición debe llegar después del rechazo');
+
+  // Los cuatro checks y sus criterios siguen intactos.
   assert.deepEqual(
     outcome.checks.map((check) => check.name),
     t2.checks.map((check) => check.name)

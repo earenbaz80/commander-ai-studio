@@ -937,6 +937,76 @@ test('el gate de verificación bloquea el cierre sin verificar (escritorio)', as
   }
 });
 
+test('el aviso del gate de trabajo llega al historial antes de la edición', async () => {
+  const dir = tempProject('commander-work-gate-');
+  const { orchestrator, steps } = createMockOrchestrator(dir);
+  const llamadas: string[] = [];
+  stubTools(orchestrator, llamadas);
+  // Se captura el historial del turno que pide la edición, no el de después.
+  const historyAtEdit: string[] = [];
+  let turns = 0;
+  const client: AgentLLMClient = {
+    callJson: async (ctx) => {
+      turns += 1;
+      if (turns === 1) return { thought: 'ya está, cierro', finish: true, answer: 'listo' };
+      if (turns === 2) {
+        historyAtEdit.push(...(ctx.history ?? []).map((turn) => String(turn.content)));
+        return {
+          thought: 'el gate pide trabajo aplicado: edito',
+          toolCalls: [
+            { id: 'w1', tool: 'fs.write', input: { path: 'gate-loop.mjs', content: 'export const valor = 1;\n' } },
+          ],
+        };
+      }
+      if (turns === 3) {
+        return {
+          thought: 'verifico',
+          toolCalls: [{ id: 'v1', tool: 'shell.run', input: { command: 'node --test' } }],
+        };
+      }
+      return { thought: 'listo, quedó hecho', finish: true, answer: 'listo' };
+    },
+    callTools: async () => {
+      throw new Error('este modelo no usa tool-calling nativo');
+    },
+  };
+  // Modelo sin tool-calling nativo: el bucle va directo a la vía JSON, que es la
+  // que expone `ctx.history` (la nativa pasa `ctx.turns`).
+  const loop = new AgentLoop(orchestrator, 'pollinations/openai', client);
+  try {
+    await loop.start({
+      id: 'work-gate-1',
+      goal: 'editar el archivo',
+      cwd: dir,
+      maxSteps: 20,
+      persistThread: false,
+      workContract: { requiredPaths: ['gate-loop.mjs'] },
+    });
+    const closed = await waitFor(() => loop.getCloseReason() === 'model', 20_000);
+    assert.ok(closed, 'tras el rechazo la corrida debe cerrar normalmente, no morir en el gate');
+
+    const historial = historyAtEdit.join('\n');
+    assert.match(historial, /SISTEMA: Gate de trabajo/, 'el aviso debe estar en ctx.history antes de editar');
+    assert.match(historial, /gate-loop\.mjs/);
+    // El stub sustituye el límite de la tool, así que el orden se lee de las
+    // llamadas y del propio historial, no de pasos `tool_call`.
+    // El bucle lee contexto del proyecto antes del primer turno; lo que se
+    // mide es lo que pide el modelo: primero la edición y luego la verificación.
+    assert.deepEqual(
+      llamadas.filter((tool) => tool !== 'fs.read'),
+      ['fs.write', 'shell.run'],
+      `edición y verificación en ese orden: ${JSON.stringify(llamadas)}`
+    );
+
+    const rechazos = steps.filter((step) => step.title === 'Gate de trabajo');
+    assert.equal(rechazos.length, 1, 'el gate rechaza una vez; el modelo después cumple');
+    assert.ok(steps.indexOf(rechazos[0]) < steps.length - 1, 'el rechazo no es el final de la corrida');
+  } finally {
+    loop.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('AgentLoop emite el lifecycle del navegador', async () => {
   const { orchestrator } = createMockOrchestrator();
   const events: string[] = [];
