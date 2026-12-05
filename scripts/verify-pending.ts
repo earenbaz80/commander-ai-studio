@@ -4,11 +4,16 @@
  * Cada casilla `- [ ]` de ROADMAP.md tiene una entrada en `PENDING_CHECKS`:
  * qué requisito externo falta y, cuando se puede, el comando real que la
  * comprueba. Sin `--run` sólo informa; con `--run` ejecuta los checks cuyo
- * requisito está presente (credenciales de Vercel para el preview de PL1,
- * token de una GitHub App en el vault) y deja el resto como bloqueado con el
- * requisito exacto. Un check sólo existe si delega en un comando o API ya
+ * requisito está presente (credenciales de Vercel para el preview de PL1) y
+ * deja el resto como bloqueado con el requisito exacto. Un check sólo existe
+ * si delega en un comando o API ya
  * documentados; si habría que reimplementar el adaptador o el publisher sin
  * una corrida real, la entrada queda manual.
+ *
+ * Con --run, cada check en verde deja además un borrador en
+ * `docs/parity/receipts/<PREFIJO>-<AAAA-MM-DD>.md` con lo que imprimió. El
+ * borrador nunca pisa un archivo existente: si ya hay uno para esa fecha, avisa
+ * y no escribe.
  *
  * Qué NO hace: no escribe en ROADMAP.md, no marca casillas y no sustituye un
  * recibo. Una casilla sólo se marca con su corrida anotada en
@@ -16,29 +21,20 @@
  * casilla nueva sin entrada o una entrada sin casilla), sale 1.
  *
  * Uso:
- *   npm run check:pending                 # informe y guardia de deriva
- *   npm run verify:pending                # ejecuta los checks con requisito
- *   npm run verify:pending -- --expire-token  # PL5: fuerza el vencimiento
- *   tsx scripts/verify-pending.ts --token-digest  # uso interno
+ *   npm run check:pending       # informe y guardia de deriva
+ *   npm run verify:pending      # ejecuta los checks con requisito
  */
 // Mismo origen de credenciales que `deploy-example.ts`: .env, no sólo el entorno.
 import 'dotenv/config';
 import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { localDate, writeDraftReceipt } from './pendingReceipts';
 
 const ROADMAP = 'ROADMAP.md';
+const RECEIPTS_DIR = path.resolve('docs/parity/receipts');
 const DEPLOY_EXAMPLE = path.resolve('scripts/deploy-example.ts');
 const DEPLOY_TIMEOUT_MS = 180_000;
-const SCRIPT_PATH = fileURLToPath(import.meta.url);
-
-interface CheckContext {
-  /** true sólo con `--expire-token`; escribe en el vault y exige el server parado. */
-  expireToken: boolean;
-  log: (message: string) => void;
-}
 
 interface CheckOutcome {
   summary: string;
@@ -51,7 +47,28 @@ interface PendingCheck {
   env: string[];
   /** Efectos reales del check, para que nadie lo corra por curiosidad. */
   effects: string;
-  run: (context: CheckContext) => Promise<CheckOutcome>;
+  /** Si existe, un check en verde deja un borrador de recibo con este prefijo. */
+  receipt?: { prefix: string; title: string };
+  run: () => Promise<CheckOutcome>;
+}
+
+interface ResultRow {
+  phase: string;
+  text: string;
+  /** `lista` es un check con credenciales pero sin `--run`. */
+  kind: 'verificada' | 'lista' | 'bloqueada' | 'manual';
+  requirement: string;
+  /** Variables de entorno ausentes cuando está bloqueada por credenciales. */
+  missing?: string[];
+  summary?: string;
+  details?: string[];
+  failure?: string;
+  /** Borrador escrito en docs/parity/receipts/ por un check en verde. */
+  draft?: string;
+  /** Borrador no escrito porque ya había un recibo para esa fecha. */
+  draftSkipped?: string;
+  /** Fallo al escribir el borrador; no invalida el check. */
+  draftError?: string;
 }
 
 interface PendingEntry {
@@ -116,6 +133,7 @@ const PENDING_CHECKS: PendingEntry[] = [
     check: {
       id: 'pl1-preview',
       env: ['VERCEL_TOKEN', 'VERCEL_PROJECT_ID'],
+      receipt: { prefix: 'PL1-VERCEL-PREVIEW', title: 'PL1 · Preview en Vercel' },
       effects:
         'ejecuta `npm run deploy:example` (build + release + deployment de preview) y comprueba la URL que imprime',
       run: runPl1Preview,
@@ -180,21 +198,6 @@ const PENDING_CHECKS: PendingEntry[] = [
     match: 'Los eventos no se usan como fuente de verdad',
     requirement: 'no hay proveedor realtime real (G3); el adaptador local no cuenta',
     note: '`tests/unit/realtimeTicket.test.ts` con el adaptador local',
-  },
-
-  // PL5 · Conectores nativos (§4)
-  {
-    phase: 'PL5',
-    match: 'El token sobrevive a un reinicio',
-    requirement: 'falta una GitHub App con «Expire user access tokens» y la cuenta conectada',
-    note: '`tests/unit/integrations.test.ts` fija vuelo único y rotación con `fetch` simulado',
-    check: {
-      id: 'pl5-refresh',
-      env: [],
-      effects:
-        'lee el token del vault, pide dos refrescos concurrentes a GitHub y, con --expire-token, fuerza antes su vencimiento (server parado)',
-      run: runPl5Refresh,
-    },
   },
 
   // PL6 · Skills de cuenta y plantillas (§4)
@@ -301,30 +304,23 @@ function checkRegistryDrift(rows: PendingRow[]): string[] {
   return problems;
 }
 
-function digest(value?: string): string {
-  if (!value) return '—';
-  return crypto.createHash('sha256').update(value).digest('hex').slice(0, 12);
+function gitText(args: string[]): string {
+  const result = spawnSync('git', args, { encoding: 'utf8' });
+  return result.status === 0 ? String(result.stdout || '').trim() : '';
 }
 
-function runChildScript(args: string[]): string {
-  // `node --import tsx` evita el shim `.cmd` de Windows y sus comillas con
-  // espacios en la ruta; el proceso hijo hereda el entorno y el cwd.
-  const result = spawnSync(process.execPath, ['--import', 'tsx', SCRIPT_PATH, ...args], {
-    encoding: 'utf8',
-    timeout: 120_000,
-    cwd: process.cwd(),
-  });
-  if (result.status !== 0) {
-    const detail = String(result.stderr || result.error || '').trim().slice(0, 400);
-    throw new Error(`el proceso hijo falló (${result.status}): ${detail || 'sin detalle'}`);
-  }
-  const line = String(result.stdout || '')
-    .split(/\r?\n/)
-    .filter((item) => item.trim().startsWith('{'))
-    .pop();
-  if (!line) throw new Error('el proceso hijo no imprimió JSON');
-  return line;
+/** Identificación de la corrida que va al borrador de recibo. */
+function runContext() {
+  return {
+    whenUtc: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+    commit: gitText(['rev-parse', 'HEAD']) || 'desconocido',
+    dirty: gitText(['status', '--porcelain']) !== '',
+    node: process.version,
+    platform: `${process.platform}-${process.arch}`,
+    command: 'npm run verify:pending',
+  };
 }
+
 
 /**
  * Ejecuta `npm run deploy:example` (el script documentado) y devuelve su salida.
@@ -391,119 +387,10 @@ async function runPl1Preview(): Promise<CheckOutcome> {
   };
 }
 
-interface Pl5TokenDigest {
-  access: string;
-  refresh: string;
-  expiresAt: number | null;
-}
-
-async function runPl5Refresh(context: CheckContext): Promise<CheckOutcome> {
-  const { getToken, saveToken } = await import('../src/integrations/tokenVault');
-  const { getAccessToken } = await import('../src/integrations/oauth');
-
-  const token = getToken('github');
-  if (!token) {
-    throw new Error('no hay token de GitHub en el vault: conecta una GitHub App (no una OAuth App)');
-  }
-  if (!token.expiresAt) {
-    throw new Error(
-      'el token no trae expiresAt: falta una GitHub App con «Expire user access tokens» activo'
-    );
-  }
-
-  const remainingMs = token.expiresAt - Date.now();
-  if (remainingMs > 60_000 && !context.expireToken) {
-    throw new Error(
-      `el token vence en ${Math.round(remainingMs / 1000)} s; corre con --expire-token (server parado) para forzar el refresco`
-    );
-  }
-  context.log(
-    remainingMs > 60_000
-      ? 'el token no estaba por vencer: se fuerza su vencimiento antes del refresco'
-      : 'el token ya vencía: se refresca sin tocarlo'
-  );
-  if (remainingMs > 60_000) {
-    saveToken('github', { ...token, expiresAt: Date.now() - 1_000 });
-  }
-
-  const before = getToken('github');
-  if (!before) throw new Error('el token desapareció del vault antes del refresco');
-  let posts = 0;
-  const realFetch = globalThis.fetch;
-  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
-    if (String(input).includes('/login/oauth/access_token')) posts += 1;
-    return realFetch(input, init);
-  }) as typeof fetch;
-
-  let first = '';
-  let second = '';
-  try {
-    [first, second] = await Promise.all([getAccessToken('github'), getAccessToken('github')]);
-  } finally {
-    globalThis.fetch = realFetch;
-  }
-
-  const after = getToken('github');
-  const rotated = digest(after?.refreshToken) !== digest(before.refreshToken);
-  const failures: string[] = [];
-  if (posts !== 1) failures.push(`posts=${posts}: las dos llamadas no compartieron un vuelo único`);
-  if (first !== second) failures.push('las dos llamadas concurrentes no devolvieron el mismo token');
-  if (!rotated) failures.push('GitHub no rotó el refresh token en el refresco');
-  if (!after?.expiresAt || after.expiresAt <= Date.now()) {
-    failures.push('el token refrescado no trae una expiración futura');
-  }
-
-  const child = JSON.parse(runChildScript(['--token-digest'])) as Pl5TokenDigest;
-  if (child.access !== digest(after?.accessToken)) {
-    failures.push('otro proceso no ve el mismo access token: el vault no persistió el refresco');
-  }
-  if (failures.length > 0) throw new Error(failures.join('; '));
-
-  return {
-    summary: `un POST para dos refrescos, mismo token y refresh rotado; otro proceso lee el token guardado`,
-    details: [
-      `posts ${posts}`,
-      `access ${digest(after?.accessToken)} · refresh ${digest(after?.refreshToken)}`,
-      `expira en ${Math.round(((after?.expiresAt ?? 0) - Date.now()) / 60_000)} min`,
-      `antes access ${digest(before.accessToken)} · refresh ${digest(before.refreshToken)}`,
-    ],
-  };
-}
-
-function printTokenDigest(): void {
-  void (async () => {
-    const { getToken } = await import('../src/integrations/tokenVault');
-    const token = getToken('github');
-    const digestOrNull = (value?: string): string | null =>
-      value ? crypto.createHash('sha256').update(value).digest('hex').slice(0, 12) : null;
-    console.log(
-      JSON.stringify({
-        access: digestOrNull(token?.accessToken),
-        refresh: digestOrNull(token?.refreshToken),
-        expiresAt: token?.expiresAt ?? null,
-      })
-    );
-  })().catch((error) => {
-    console.error(error instanceof Error ? error.message : String(error));
-    process.exit(1);
-  });
-}
-
 function main(): void {
   const args = process.argv.slice(2);
-  if (args[0] === '--token-digest') {
-    printTokenDigest();
-    return;
-  }
-
   const run = args.includes('--run');
   const json = args.includes('--json');
-  const expireToken = args.includes('--expire-token');
-  if (expireToken && !run) {
-    console.error('[check:pending] --expire-token sólo tiene sentido con --run');
-    process.exitCode = 2;
-    return;
-  }
 
   const rows = readPendingRows();
   const problems = checkRegistryDrift(rows);
@@ -517,18 +404,9 @@ function main(): void {
   }
 
   void (async () => {
-    const results: Array<{
-      phase: string;
-      text: string;
-      /** `lista` es un check con credenciales pero sin `--run`. */
-      kind: 'verificada' | 'lista' | 'bloqueada' | 'manual';
-      requirement: string;
-      /** Variables de entorno ausentes cuando está bloqueada por credenciales. */
-      missing?: string[];
-      summary?: string;
-      details?: string[];
-      failure?: string;
-    }> = [];
+    const results: ResultRow[] = [];
+    const date = localDate();
+    const context = run ? runContext() : null;
 
     for (const row of rows) {
       const entry = PENDING_CHECKS.find((item) => row.text.includes(item.match));
@@ -550,11 +428,30 @@ function main(): void {
       }
 
       try {
-        const outcome = await entry.check.run({
-          expireToken,
-          log: (message) => console.log(`  ${message}`),
-        });
-        results.push({ ...base, kind: 'verificada', ...outcome });
+        const outcome = await entry.check.run();
+        const verified: ResultRow = { ...base, kind: 'verificada', ...outcome };
+        const receipt = entry.check.receipt;
+        if (receipt && context) {
+          try {
+            const draft = writeDraftReceipt({
+              phase: entry.phase,
+              checkId: entry.check.id,
+              prefix: receipt.prefix,
+              title: receipt.title,
+              criterion: row.text,
+              summary: outcome.summary,
+              details: outcome.details,
+              date,
+              receiptsDir: RECEIPTS_DIR,
+              context,
+            });
+            if (draft.written) verified.draft = draft.path;
+            else verified.draftSkipped = draft.path;
+          } catch (error) {
+            verified.draftError = error instanceof Error ? error.message : String(error);
+          }
+        }
+        results.push(verified);
       } catch (error) {
         results.push({
           ...base,
@@ -587,6 +484,15 @@ function main(): void {
         } else if (item.kind === 'verificada') {
           console.log(`  ${item.phase.padEnd(4)} verificada ${item.summary}`);
           for (const detail of item.details ?? []) console.log(`            ${detail}`);
+          if (item.draft) console.log(`            borrador de recibo: ${item.draft}`);
+          if (item.draftSkipped) {
+            console.log(`            no se escribió el borrador: ya hay un recibo para esa fecha`);
+            console.log(`            ${item.draftSkipped}`);
+            console.log('            revisalo o renombrá el existente antes de volver a correr');
+          }
+          if (item.draftError) {
+            console.log(`            aviso: no se pudo escribir el borrador: ${item.draftError}`);
+          }
         } else if (item.kind === 'lista') {
           console.log(`  ${item.phase.padEnd(4)} lista      ${item.requirement}`);
         } else if (item.kind === 'bloqueada') {
@@ -600,6 +506,9 @@ function main(): void {
       );
       console.log(
         'El roadmap no cambia: una casilla se marca con su recibo en docs/parity/receipts/, nunca desde este script.'
+      );
+      console.log(
+        'Un borrador no es evidencia hasta que se revisa y se completa; si ya había uno para la fecha, no se pisó.'
       );
     }
 

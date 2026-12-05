@@ -5,8 +5,14 @@
 > `getAccessToken('github')` concurrentes comparten **un solo** POST y que el
 > refresh token rotado se guarda sin perder el anterior.
 >
-> **Qué NO hace este runbook.** No mueve la casilla de PL5 por sí solo ni
-> sustituye al recibo. La casilla se marca sólo con la corrida anotada en
+> **Estado: cerrado.** PL5 quedó en 7/7 el 2026-12-04 con la corrida anotada en
+> [`receipts/PL5-GITHUB-REFRESH-2026-12-04.md`](receipts/PL5-GITHUB-REFRESH-2026-12-04.md),
+> y la casilla de `ROADMAP.md` se marcó citándolo. Lo de abajo es el
+> procedimiento tal como se escribió antes de esa corrida; **§5.1** cuenta cómo
+> se usó de verdad y **§5.2** qué quedó sin medir.
+>
+> **Qué NO hace este runbook.** No mueve la casilla por sí solo ni sustituye al
+> recibo. Una casilla se marca sólo con una corrida anotada en
 > `docs/parity/receipts/`.
 >
 > **Precondición de código:** `src/integrations/github.ts` ya envía
@@ -185,6 +191,61 @@ Archivo `docs/parity/receipts/PL5-GITHUB-REFRESH-<AAAA-MM-DD>.md`, con:
 - **Efecto en ROADMAP:** con `posts: 1`, `sameResult: true` y `rotated: true`,
   marcar la casilla de PL5 y citar el recibo; si falla un campo, dejar la
   viñeta en parcial con el motivo exacto.
+
+### 5.1 Cómo se usó de verdad (corrida del 2026-12-04)
+
+El procedimiento de §3 no se corrió como script suelto: el chequeo se integró al
+verificador de pendientes y se ejecutó una sola vez, con el servidor detenido.
+
+- **Comando:** `npm run verify:pending -- --expire-token`, con `VERCEL_TOKEN=` y
+  `VERCEL_PROJECT_ID=` vacíos para que no disparara PL1 (quedó `bloqueada` en ese
+  log, como se esperaba; no es un fallo de PL5).
+- **Un paso en vez de tres:** el check lee la línea base, fuerza `expiresAt` al
+  pasado, hace las dos llamadas concurrentes y comprueba la persistencia en el
+  mismo proceso, en lugar de los modos `show`/`expire`/`refresh` de §3.
+- **Persistencia:** el propio check lanza un proceso hijo con `--token-digest` y
+  compara su huella con la del padre, así que no hizo falta un segundo comando a
+  mano para leer el vault.
+- **Salida real:** `posts`, las huellas `access`/`refresh` de antes y después, y
+  los minutos restantes. El log quedó en `.commander/pl5-run-2026-12-04.log`
+  (ignorado por git) y el recibo lo cita con su tamaño y SHA-256.
+- **Lo que no se imprimió:** `sameResult` es una condición del check (falla si
+  los dos tokens difieren), no un campo de salida, y `elapsedMs` no se mide. Por
+  eso el recibo los deduce del exit 0 en vez de anotar números.
+- **La App se infirió, no se leyó:** App ID, installation id y `expires_in`
+  exacto no se registraron. La expiración activa se dedujo del `expiresAt` del
+  vault y de la expiración nueva (≈ 8 h) que devolvió el refresco.
+- **Corrida previa descartada:** hubo una corrida del mismo check antes de
+  capturar la salida; rotó el token, así que el «antes» del recibo es el token
+  que dejó esa corrida y no la autorización original. No se usa como evidencia.
+
+> **Los flags de aquella corrida ya no existen.** Al cerrarse PL5, `pl5-refresh`
+> salió del registro de `scripts/verify-pending.ts` (el guard exige una entrada
+> por casilla `[ ]`), y con él `--expire-token` y `--token-digest`. Para repetir
+> la medición hay que volver al script temporal de §3 o reañadir un check con su
+> casilla abierta.
+
+### 5.2 Qué quedó sin medir
+
+El recibo cierra el criterio en su parte de refresco real; estos puntos siguen
+abiertos y no deben darse por cubiertos:
+
+- **Reinicio con el token refrescado.** El servidor estaba detenido durante la
+  corrida: se probó que otro proceso lee el token persistido, no que el servidor
+  arranque con él y lo use. La parte de «sobrevive a un reinicio» viene de una
+  medición anterior con un token sintético en dos procesos.
+- **Scopes reales de la App.** No se llamó a la API de GitHub con el token, así
+  que los `scope` efectivos frente a `GITHUB_SCOPES` (`repo`, `read:user`) no se
+  observaron. Mantener `repo` es una decisión de producto (ver `ROADMAP.md` §4 ·
+  PL5), no una medición.
+- **Revocación de la App.** No se probó `disconnect` con una GitHub App: no se
+  sabe si `DELETE /applications/{client_id}/token` devuelve error, si la UI
+  muestra el `warning` en ese caso, ni si el token se revoca del lado de GitHub.
+- **Concurrencia entre procesos** distintos escribiendo el vault, y el resto de
+  proveedores (Linear no está configurado), como ya decía §5.
+
+Cerrar cualquiera de estos puntos requiere una corrida nueva con su propio
+recibo; no cambia el estado de PL5, que ya cita estos límites.
 
 ## 6. Cierre
 

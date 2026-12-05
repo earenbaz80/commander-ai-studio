@@ -205,11 +205,10 @@ Capturar: la salida de los cuatro comandos y el `git rev-parse HEAD` usado.
 | `ROADMAP.md` §10 | «Ahora»: F4A deja de figurar como pendiente de evidencia; queda sólo F3 (tras G2), PL3/G3 y G1 |
 
 El punto de PL5 sobre los scopes ya está decidido (2026-12-04: se mantiene `repo`; ver
-`ROADMAP.md` §4 · PL5), así que no hay nada que mezclar aquí. PL5 tampoco se cierra en F4:
-sigue 6/7 porque el refresco real contra GitHub no está verificado —hace falta una GitHub App
-con tokens expirables y la corrida anotada en `receipts/PL5-GITHUB-REFRESH-<AAAA-MM-DD>.md`,
-con el guion en [`pl5-github-refresh-runbook.md`](pl5-github-refresh-runbook.md)—, y ese
-tramo va en su propio commit.
+`ROADMAP.md` §4 · PL5), así que no hay nada que mezclar aquí. PL5 tampoco se cerró en F4: su
+7/7 llegó por separado, con la corrida real contra GitHub del 2026-12-04 anotada en
+[`receipts/PL5-GITHUB-REFRESH-2026-12-04.md`](receipts/PL5-GITHUB-REFRESH-2026-12-04.md)
+(guion en [`pl5-github-refresh-runbook.md`](pl5-github-refresh-runbook.md)).
 
 ## 8 · Smoke headless del servidor empaquetado (opcional, no mueve casillas)
 

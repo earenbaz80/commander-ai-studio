@@ -14,7 +14,7 @@ con mock; hace falta un recibo verificable en [`receipts/`](receipts/).
 | [`f4a-evidence-runbook.md`](f4a-evidence-runbook.md) | Guion de evidencia manual de F4A en VS Code. |
 | [`f4a-c1-c4-runbook.md`](f4a-c1-c4-runbook.md) | Cómo cerrar C1–C4 de F4A (incluye el job `vscode-e2e`). |
 | [`f4a-c4-runbook.md`](f4a-c4-runbook.md) | Guion manual de C4: el mismo `sessionId` tras cerrar y reabrir el panel. |
-| [`pl5-github-refresh-runbook.md`](pl5-github-refresh-runbook.md) | Refresco real de GitHub (PL5): GitHub App con tokens expirables, corrida y recibo. Es el camino para pasar PL5 de 6/7 a 7/7. |
+| [`pl5-github-refresh-runbook.md`](pl5-github-refresh-runbook.md) | Refresco real de GitHub (PL5): GitHub App con tokens expirables, corrida y recibo. Es el camino que llevó PL5 de 6/7 a 7/7; la corrida está en [`receipts/PL5-GITHUB-REFRESH-2026-12-04.md`](receipts/PL5-GITHUB-REFRESH-2026-12-04.md). |
 | [`g1-approval-cal4-human-runbook.md`](g1-approval-cal4-human-runbook.md) | Repetición de CAL4 con operador humano. |
 | [`g1-approval-remeasure.md`](g1-approval-remeasure.md) | Protocolo para re-medir el p95 de aprobación. |
 
