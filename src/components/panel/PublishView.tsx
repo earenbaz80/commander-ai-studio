@@ -159,7 +159,7 @@ export function PublishView({ projectPath, lang = 'es' }: PublishViewProps) {
         });
         const remoteData = await remoteRes.json().catch(() => ({}));
         const provider =
-          typeof remoteData.provider === 'string' && remoteData.provider
+          typeof remoteData.provider === 'string' && remoteData.provider && remoteData.provider !== 'none'
             ? remoteData.provider
             : '';
         setRemoteProvider(provider);
@@ -326,12 +326,16 @@ export function PublishView({ projectPath, lang = 'es' }: PublishViewProps) {
         throw new Error(data.error || t('El despliegue falló', 'Deployment failed', 'Deployment fehlgeschlagen'));
       }
       if (data.status) setRemoteStatus(data.status as RemoteStatus);
+      const remoteLabel =
+        remoteStatus?.provider ||
+        remoteProvider ||
+        t('sin proveedor', 'no provider', 'kein Anbieter');
       setNotice(
         kind === 'preview'
           ? t(
-              `Preview desplegada en ${remoteStatus?.provider || remoteProvider}`,
-              `Preview deployed to ${remoteStatus?.provider || remoteProvider}`,
-              `Preview in ${remoteStatus?.provider || remoteProvider} bereitgestellt`,
+              `Preview desplegada en ${remoteLabel}`,
+              `Preview deployed to ${remoteLabel}`,
+              `Preview in ${remoteLabel} bereitgestellt`,
             )
           : kind === 'production'
             ? t('Producción remota actualizada', 'Remote production updated', 'Remote-Produktion aktualisiert')
@@ -591,18 +595,20 @@ export function PublishView({ projectPath, lang = 'es' }: PublishViewProps) {
                     )}
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => void deployRemotePreview()}
-            disabled={!canUse || !remoteConfigured || !status?.preview || !preflight?.ok || preflightLoading}
-            className="nc-button !px-2 !py-1 text-[9px] flex items-center gap-1 disabled:opacity-50"
-            title={t('Desplegar la release local de preview', 'Deploy the local preview release', 'Lokale Preview-Release bereitstellen')}
-          >
-            <UploadCloud className="w-3 h-3" />
-            {busy === 'remote-preview'
-              ? t('Desplegando…', 'Deploying…', 'Wird bereitgestellt…')
-              : t('Desplegar preview', 'Deploy preview', 'Preview bereitstellen')}
-          </button>
+          {remoteConfigured && (
+            <button
+              type="button"
+              onClick={() => void deployRemotePreview()}
+              disabled={!canUse || !status?.preview || !preflight?.ok || preflightLoading}
+              className="nc-button !px-2 !py-1 text-[9px] flex items-center gap-1 disabled:opacity-50"
+              title={t('Desplegar la release local de preview', 'Deploy the local preview release', 'Lokale Preview-Release bereitstellen')}
+            >
+              <UploadCloud className="w-3 h-3" />
+              {busy === 'remote-preview'
+                ? t('Desplegando…', 'Deploying…', 'Wird bereitgestellt…')
+                : t('Desplegar preview', 'Deploy preview', 'Preview bereitstellen')}
+            </button>
+          )}
         </div>
         <div className="border border-[var(--nc-border-dark)] bg-[var(--nc-bg-main)] p-2 flex flex-col gap-1">
           <div className="flex items-center justify-between gap-2">
@@ -627,9 +633,9 @@ export function PublishView({ projectPath, lang = 'es' }: PublishViewProps) {
           {!status?.preview && (
             <div className="text-[9px] text-[var(--nc-text-dim)]">
               {t(
-                'Crea una release local para revisarla antes de desplegar.',
-                'Create a local release to inspect it before deploying.',
-                'Erstelle eine lokale Release, um sie vor dem Deployment zu prüfen.'
+                'Crea una release local para revisarla antes de publicar.',
+                'Create a local release to inspect it before publishing.',
+                'Erstelle eine lokale Release, um sie vor dem Veröffentlichen zu prüfen.'
               )}
             </div>
           )}
@@ -637,9 +643,9 @@ export function PublishView({ projectPath, lang = 'es' }: PublishViewProps) {
             <div className="text-[9px] text-[var(--nc-text)] flex items-center gap-1">
               <ShieldCheck className="w-3 h-3 text-[var(--nc-text-accent)]" />
               {t(
-                'Release lista para desplegar',
-                'Release ready to deploy',
-                'Release bereit zur Bereitstellung'
+                'Preflight local en verde',
+                'Local preflight passed',
+                'Lokales Preflight bestanden'
               )}
             </div>
           )}
@@ -675,10 +681,12 @@ export function PublishView({ projectPath, lang = 'es' }: PublishViewProps) {
             </div>
           )}
         </div>
-        <div className="grid grid-cols-1 gap-2">
-          {remoteCard('preview', remotePreview)}
-          {remoteCard('production', remoteProduction)}
-        </div>
+        {remoteConfigured && (
+          <div className="grid grid-cols-1 gap-2">
+            {remoteCard('preview', remotePreview)}
+            {remoteCard('production', remoteProduction)}
+          </div>
+        )}
         {remoteLog && (
           <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-all text-[9px] text-[var(--nc-text-dim)] border border-[var(--nc-border-dark)] bg-black/20 p-1.5">
             {remoteLog}

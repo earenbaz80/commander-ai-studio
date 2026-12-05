@@ -154,7 +154,7 @@ describe('PublishView', () => {
     global.fetch = fetchMock as any;
 
     render(<PublishView projectPath="C:/tmp/mi-app" />);
-    await waitFor(() => expect(screen.getByText('Release lista para desplegar')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('Preflight local en verde')).toBeInTheDocument());
     expect(screen.getByText('Promover remoto')).toBeInTheDocument();
 
     fireEvent.click(screen.getByText('Desplegar preview'));
@@ -214,7 +214,12 @@ describe('PublishView', () => {
     await waitFor(() =>
       expect(screen.getByText(/Publicación remota desactivada/)).toBeInTheDocument()
     );
-    expect(screen.getByRole('button', { name: /Desplegar preview/ })).toBeDisabled();
+    expect(screen.getByText('sin proveedor')).toBeInTheDocument();
+    expect(screen.queryByText('none')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Desplegar preview/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Preview remota/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Producción remota/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Sin deployment remoto')).not.toBeInTheDocument();
     expect(screen.queryByText(/fake/i)).not.toBeInTheDocument();
   });
 
