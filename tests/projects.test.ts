@@ -19,6 +19,7 @@ const {
   isInsideRoots,
   normalizeRoot,
   removableRoots,
+  workspaceRelativeSuggestion,
 } = await import('../projects.js');
 
 // Sandbox temporal: dos "proyectos" de prueba fuera del repo.
@@ -125,13 +126,43 @@ test('projects: rootHint no permite escapar del root hinted', () => {
   assert.throws(() => resolveProjectPath('../../windows', projA), /fuera de los proyectos/);
 });
 
-test('projects: prefiere la raíz donde el archivo existe y no duplica la ruta', () => {
+test('projects: con rootHint una relativa no sale del workspace a otra raíz', () => {
+  // `projB` tiene el archivo y el workspace no: antes de este ajuste la
+  // preferencia por existencia lo resolvía en `projB` y un `fs.edit` habría
+  // editado otro proyecto.
+  const workspace = path.join(projA, 'src');
+  fs.writeFileSync(path.join(projB, 'compartido.txt'), 'otro proyecto', 'utf8');
+  try {
+    const r = resolveProjectPath('compartido.txt', workspace);
+    assert.equal(r.abs, path.join(workspace, 'compartido.txt'));
+    assert.equal(r.root, workspace);
+    assert.equal(fs.existsSync(r.abs), false, 'no debe apuntar al archivo de projB');
+  } finally {
+    fs.rmSync(path.join(projB, 'compartido.txt'), { force: true });
+  }
+});
+
+test('projects: con rootHint una ruta absoluta sí puede ir a otra raíz registrada', () => {
+  const otron = path.join(projB, 'absoluto.txt');
+  fs.writeFileSync(otron, 'x', 'utf8');
+  try {
+    const r = resolveProjectPath(otron, projA);
+    assert.equal(fs.realpathSync.native(r.abs), fs.realpathSync.native(otron));
+    assert.equal(fs.realpathSync.native(r.root), fs.realpathSync.native(projB));
+  } finally {
+    fs.rmSync(otron, { force: true });
+  }
+});
+
+test('projects: recorta el prefijo del workspace y no duplica la ruta', () => {
   // Caso T2: el workspace es una carpeta anidada y el modelo pasa la ruta
   // relativa a la raíz del repo. Antes se devolvía `projA/src/src/app.ts`.
   const workspace = path.join(projA, 'src');
   const r = resolveProjectPath('src/app.ts', workspace);
   assert.equal(fs.realpathSync.native(r.abs), fs.realpathSync.native(path.join(projA, 'src', 'app.ts')));
-  assert.equal(fs.realpathSync.native(r.root), fs.realpathSync.native(projA));
+  // La relativa se queda en el workspace, aunque el recorte la resuelva contra
+  // la raíz que lo contiene: no salta a `projA`.
+  assert.equal(fs.realpathSync.native(r.root), fs.realpathSync.native(workspace));
 });
 
 test('projects: una ruta repetida que existe de verdad no se corrige', () => {
@@ -174,6 +205,27 @@ test('projects: src/../x no se recorta como prefijo del workspace', () => {
   assert.equal(r.abs, path.join(workspace, 'x.mjs'));
   assert.equal(r.root, workspace);
   assert.equal(fs.existsSync(path.join(projA, 'x.mjs')), false);
+});
+
+test('projects: sugiere la ruta relativa al workspace tras el prefijo del repo', () => {
+  // Caso T2: el modelo pasa `src/slug.mjs` con workspace `projA/src`; la
+  // sugerencia es lo que debió escribir, no la ruta duplicada.
+  const workspace = path.join(projA, 'src');
+  assert.equal(workspaceRelativeSuggestion('src/slug.mjs', workspace), 'slug.mjs');
+  assert.equal(workspaceRelativeSuggestion('src/../x.mjs', workspace), null);
+});
+
+test('projects: sugiere la relativa de una ruta absoluta dentro del workspace', () => {
+  const workspace = path.join(projA, 'src');
+  const abs = path.join(workspace, 'dentro', 'nota.mjs');
+  assert.equal(workspaceRelativeSuggestion(abs, workspace), 'dentro/nota.mjs');
+  assert.equal(workspaceRelativeSuggestion(path.join(projB, 'fuera.mjs'), workspace), null);
+});
+
+test('projects: no sugiere nada si la ruta ya es relativa al workspace', () => {
+  const workspace = path.join(projA, 'src');
+  assert.equal(workspaceRelativeSuggestion('slug.mjs', workspace), null);
+  assert.equal(workspaceRelativeSuggestion('', workspace), null);
 });
 
 test('projects: un destino nuevo sin prefijo del workspace no se reescribe', () => {

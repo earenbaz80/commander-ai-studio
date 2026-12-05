@@ -169,11 +169,12 @@ export function isInsideRoots(abs: string, roots = listRoots()): boolean {
 
 /**
  * Resuelve una ruta de input contra los roots permitidos.
- * - rutas relativas: se prueban contra cada root; gana el primero donde el
- *   archivo existe y, si no existe en ninguno, el primero que la contiene
+ * - rutas relativas con `rootHint`: sólo contra el workspace; gana el archivo
+ *   que existe allí y, si no existe, se prueba sin el prefijo del workspace
+ * - rutas absolutas o sin `rootHint`: se prueban contra cada root
  * - si la ruta literal no existe y empieza con la ruta del workspace medida
  *   desde una raíz registrada, se prueba sin ese prefijo (destino nuevo)
- * - rutas absolutas: deben caer dentro de un root
+ * - las rutas absolutas deben caer dentro de un root
  * Lanza si escapa del sandbox.
  */
 /** Primer root donde la ruta existe, ya canonicalizada; `null` si no existe. */
@@ -244,6 +245,41 @@ function withoutWorkspacePrefix(raw: string, rootHint: string | undefined, roots
   return null;
 }
 
+/**
+ * Ruta relativa al workspace que el modelo parece haber querido escribir:
+ * la original sin el prefijo del repo, o el equivalente relativo de una ruta
+ * absoluta dentro del workspace. Devuelve `null` si no hay nada que sugerir.
+ */
+export function workspaceRelativeSuggestion(
+  requested: string,
+  workspace: string,
+  roots: string[] = listRoots()
+): string | null {
+  const raw = String(requested || '').trim();
+  if (!raw) return null;
+  let ws: string;
+  try {
+    ws = normalizeRoot(workspace);
+  } catch {
+    return null;
+  }
+  const same = (a: string, b: string) =>
+    process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
+
+  if (path.isAbsolute(raw)) {
+    const abs = path.resolve(raw);
+    if (!withinRoot(abs, ws)) return null;
+    const rel = path.relative(ws, abs).split(path.sep).join('/');
+    return rel && !same(rel, raw) ? rel : null;
+  }
+
+  const stripped = withoutWorkspacePrefix(raw, ws, dedupe([ws, ...roots]));
+  if (!stripped) return null;
+  const abs = path.resolve(ws, stripped);
+  if (!withinRoot(abs, ws)) return null;
+  return same(stripped, raw) ? null : stripped;
+}
+
 export function resolveProjectPath(
   inputPath: string,
   rootHint?: string,
@@ -265,18 +301,24 @@ export function resolveProjectPath(
   // medida desde la raíz del repo— no tiene por qué existir bajo el `rootHint`;
   // devolverla igual la duplicaba (`workspace/tests/tmp-evals/…`). Manda la ruta
   // tal cual si existe; después la misma sin el prefijo del workspace, que es lo
-  // que cubre `fs.write` de un archivo nuevo; y si ninguna existe, la primera
-  // raíz que contiene el destino por crear.
-  const direct = resolveExisting(raw, roots);
+  // que cubre `fs.write` de un archivo nuevo.
+  //
+  // Con `rootHint`, las relativas se quedan en el workspace: si no existe allí,
+  // es un destino por crear, no una excusa para resolver contra otro proyecto
+  // registrado (un typo acabaría editando el archivo de otro). El resto de roots
+  // sigue disponible para rutas absolutas o cuando no hay workspace.
+  const scope = rootHint && !path.isAbsolute(raw) ? [roots[0]] : roots;
+
+  const direct = resolveExisting(raw, scope);
   if (direct) return direct;
 
   const stripped = withoutWorkspacePrefix(raw, rootHint, roots);
   if (stripped) {
-    const repaired = resolveExisting(stripped, roots);
+    const repaired = resolveExisting(stripped, scope);
     if (repaired) return repaired;
   }
 
-  const pending = resolvePending(stripped ?? raw, roots);
+  const pending = resolvePending(stripped ?? raw, scope);
   if (pending) return pending;
   throw new Error('Path fuera de los proyectos permitidos');
 }

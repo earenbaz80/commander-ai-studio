@@ -18,7 +18,7 @@ import { splitPipeline } from './src/agent/shellCommand';
 import { listJobs, readJobChunk, readJobLog, runPipeline, startJob, stopJob, writeJob } from './shellJobs';
 import { closePty, isDeniedExecutable, listPtys, openPty, readPty, resizePty, resolveExecutable, writePty } from './ptySessions';
 import { assertSafeOutboundUrl, safeFetch } from './ssrf';
-import { displayPath, listRoots, resolveProjectPath } from './projects';
+import { displayPath, listRoots, resolveProjectPath, workspaceRelativeSuggestion } from './projects';
 import { createWorktree } from './worktrees';
 import { snapshotPath } from './checkpoints';
 import { commentOnPullRequest, parsePullRequest, pullRequestData } from './github';
@@ -105,9 +105,13 @@ function agentSafePath(p: string, root?: string): string {
  * modelo respondió releyendo archivos hasta agotar el presupuesto.
  */
 function missingPathError(requested: string, resolved: { abs: string; root: string }): string {
+  // La ruta relativa correcta evita el turno perdido: antes el modelo releía
+  // archivos hasta agotar pasos en vez de reescribir la ruta.
+  const suggestion = workspaceRelativeSuggestion(requested, resolved.root);
   return (
     `No existe: ${requested} (resuelta a ${resolved.abs}; workspace ${resolved.root}). ` +
-    'Comprueba la ruta con fs.list o fs.glob y usa una ruta relativa al workspace.'
+    'Comprueba la ruta con fs.list o fs.glob y usa una ruta relativa al workspace.' +
+    (suggestion ? ` Quizá querías \`${suggestion}\`.` : '')
   );
 }
 
