@@ -201,7 +201,7 @@ Capturar: la salida de los cuatro comandos y el `git rev-parse HEAD` usado.
 | `docs/parity/receipts/F4A-VSCODE-2026-11-30.md` | Recibo: hoy parcial (C5 medido); se completa con la evidencia de C1–C4 |
 | `docs/vscode-extension-f4a.md` | Estado final: los cinco criterios verificados en VS Code limpio, enlace al recibo; reemplazar «Evidencia que falta» y la nota de «no se ejecutaron las tres tareas» |
 | `ROADMAP.md` §3 · F4 | Encabezado `7/11` → `11/11` y «Parcial» → «Hecho y verificado en VS Code»; las casillas C1–C4 de 4A pasan a `[x]` (C5 ya está) |
-| `ROADMAP.md` §1 | Paridad `39/47` → `40/47`; total `73/95 (77 %)` → `74/95 (78 %)`; «4 fases cerradas» → «5 fases cerradas» (F0, PL0, UX 1.0, F2, F4); «7 parciales» → «6 parciales», de donde sale F4 — **hecho el 2026-12-04** |
+| `ROADMAP.md` §1 | Al cerrar F4 se actualizó el recuento de esa fecha; el estado vigente está en §1 (62/62) — **hecho el 2026-12-04** |
 | `ROADMAP.md` §10 | «Ahora»: F4A deja de figurar como pendiente de evidencia; F3, G2 y PL3 se retiraron el 2026-12-05, así que sólo queda G1 |
 
 Las cifras de esta tabla son las de esa actualización (2026-12-04); el estado vigente está en
@@ -393,9 +393,8 @@ intento 2, `3 passed`) y C4 en el cuarto test del harness, corrido en **local** 
 todavía no corrió en CI. Cifras vivas en [`ROADMAP.md` §3](../../ROADMAP.md); evidencia en el
 [recibo §10–§11](receipts/F4A-VSCODE-2026-11-30.md).
 
-La tabla de «Archivos a actualizar» arranca de las cifras del 2026-11-30 (`7/11`, `36/47`, `70/95`);
-con C1–C3 medidos eran `10/11`, `39/47` y `73/95`, y las de llegada (`11/11`, `40/47`, `74/95`) fueron
-las que rigieron desde el 2026-12-04, con C4 medido. Antes
+La tabla de «Archivos a actualizar» es el registro de la actualización del 2026-12-04; sus cifras de
+fase y total son históricas. El recuento vigente está en `ROADMAP.md` §1 (62/62). Antes
 de tocar §1, recalcularlo desde las casillas y volver a correr
 `tests/unit/roadmapFigures.test.ts`: el guard exige que la fila del total sea la suma de los
 frentes y que el porcentaje se derive de ella.
