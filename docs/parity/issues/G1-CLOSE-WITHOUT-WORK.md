@@ -262,6 +262,8 @@ Repetición con el mismo modelo y presupuesto, sobre `5f177c5*` con el árbol su
 
 El criterio de T2 se mide contra el modelo de la baseline, `nvidia/nvidia/nemotron-3.5-lightning-30b-a3b`. Las tandas con otros modelos son sondas de diagnóstico, no una segunda baseline: no se suman a su porcentaje ni cambian la casilla.
 
+**Un 0/3 por tanda no es una imposibilidad.** El 30B pasó T2 una vez, el 2026-11-30 sobre `2b178ba`; lo que muestran las tandas es que la pasada es rara, no que el modelo no pueda lograrla.
+
 | Modelo | Clase | Corridas T2 | Resultado | Uso |
 | --- | --- | ---: | --- | --- |
 | `nvidia/nvidia/nemotron-3.5-lightning-30b-a3b` | baseline | 24 | **1 pasada**, 0 con diffs | criterio de T2 |
@@ -274,6 +276,8 @@ Sobre el 1/24 del 30B:
 - Esa única pasada es del 2026-11-30 sobre `2b178ba`, con 4/4 checks y `stopReason: completed`, pero **sin `diffs` ni `toolNames`**: la instrumentación llegó en `71f57aa`, así que no se puede saber qué editó.
 - De las 24 filas, **ninguna registra diffs**: el 30B no aplicó un solo cambio en T2 en las corridas instrumentadas. Los cierres se reparten entre `null` (9, filas previas a `closeReason`), `model` (6), `gate` (6), `cap` (2) y `no-progress` (1).
 - Las 15 corridas posteriores a los gates no incluyen ninguna pasada, mientras que las 9 anteriores a los gates incluyen una. La diferencia no es significativa con esta muestra y queda como pregunta abierta, no como regresión demostrada.
+- El A/B del 2026-12-05 con el modelo de la baseline —3 corridas en `2b178ba`, donde había pasado, y 3 en `b8261ca`— dio **0/3 en los dos lados**: la pasada no se reprodujo. En `2b178ba` las tres cerraron `stopReason: completed` sin trabajo aplicado, que es exactamente el cierre que el gate ahora rechaza; en HEAD cerraron `no-progress`, `cap` y `gate`, con un diff en T2-2.
+- Por eso el 0/3 de las tandas se lee como «no reproducible con 3 corridas», no como «T2 es imposible para este modelo»: hace falta subir la muestra (6–9 corridas por lado) para estimar la tasa.
 - Las filas mezclan esquemas (nueve sin `closeReason` ni `diffs`), así que cualquier agregado histórico hay que leerlo con esa salvedad.
 
 ## Evidencia de la instrumentación
