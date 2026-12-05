@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LocalRealtimeAdapter } from '../../deploy/realtime/localAdapter.js';
-import { InMemoryRealtimeStateStore } from '../../deploy/realtime/stateStore.js';
-import { RealtimeError } from '../../deploy/realtime/types.js';
+import { LocalRealtimeAdapter } from '../deploy/realtime/localAdapter.js';
+import { InMemoryRealtimeStateStore } from '../deploy/realtime/stateStore.js';
+import { RealtimeError } from '../deploy/realtime/types.js';
 
 /**
  * Contrato del realtime de apps (PL4): ticket firmado de un solo uso, salas con
