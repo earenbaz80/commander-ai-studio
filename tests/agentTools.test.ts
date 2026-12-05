@@ -236,6 +236,30 @@ test('shell.run respeta cwd dentro del workspace', async () => {
   fs.rmSync(path.join(TEST_DIR, 'sub'), { recursive: true, force: true });
 });
 
+test('shell.run resuelve un cwd relativo al repo cuando el workspace está anidado', async () => {
+  // Caso T2-3: el modelo escribe `tests/tmp/sub` (ruta desde la raíz del repo)
+  // con un workspace anidado; antes respondía «cwd no es un directorio».
+  const nested = path.join(TEST_DIR, 'sub');
+  fs.mkdirSync(nested, { recursive: true });
+  fs.writeFileSync(path.join(nested, 'cwd-probe.js'), 'console.log(process.cwd());\n', 'utf8');
+  // El workspace anidado se mide desde una raíz registrada, como el repo real.
+  addRoot(WORK_ROOT);
+  try {
+    const res: any = await executeAgentTool('shell.run', {
+      root: nested,
+      command: 'node cwd-probe.js',
+      cwd: 'tests/tmp/sub',
+      allowUnlisted: true,
+    });
+    assert.equal(res.ok, true, res.ok ? '' : res.error);
+    const last = String(res.data.stdout).trim().split(/[\\/]/).pop();
+    assert.equal(last, 'sub');
+  } finally {
+    removeRoot(WORK_ROOT);
+    fs.rmSync(nested, { recursive: true, force: true });
+  }
+});
+
 test('shell.run sin allowUnlisted rechaza un comando fuera de la lista', async () => {
   const res: any = await executeAgentTool('shell.run', { command: 'node --version' });
   assert.equal(res.ok, false);

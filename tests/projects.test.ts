@@ -228,6 +228,14 @@ test('projects: no sugiere nada si la ruta ya es relativa al workspace', () => {
   assert.equal(workspaceRelativeSuggestion('', workspace), null);
 });
 
+test('projects: la ruta del workspace medida desde el repo resuelve al workspace', () => {
+  // Es el «aquí» que usa `shell.run.cwd` o `fs.list`: no debe duplicarse.
+  const workspace = path.join(projA, 'src');
+  const r = resolveProjectPath('src', workspace);
+  assert.equal(fs.realpathSync.native(r.abs), fs.realpathSync.native(workspace));
+  assert.equal(fs.realpathSync.native(r.root), fs.realpathSync.native(workspace));
+});
+
 test('projects: un destino nuevo sin prefijo del workspace no se reescribe', () => {
   const workspace = path.join(projA, 'src');
   const r = resolveProjectPath('otra/carpeta/nota.txt', workspace);

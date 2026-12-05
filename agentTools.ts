@@ -104,6 +104,12 @@ function agentSafePath(p: string, root?: string): string {
  * sólo «No existe: …», sin decir contra qué workspace se había resuelto, y el
  * modelo respondió releyendo archivos hasta agotar el presupuesto.
  */
+/** `cwd` inexistente, con la misma sugerencia relativa que `missingPathError`. */
+function missingCwdError(requested: string, workspace: string): string {
+  const suggestion = workspaceRelativeSuggestion(requested, workspace);
+  return `cwd no es un directorio: ${requested}` + (suggestion ? ` (¿quizá \`${suggestion}\`?)` : '');
+}
+
 function missingPathError(requested: string, resolved: { abs: string; root: string }): string {
   // La ruta relativa correcta evita el turno perdido: antes el modelo releía
   // archivos hasta agotar pasos en vez de reescribir la ruta.
@@ -1250,17 +1256,20 @@ async function executeAgentToolCore(
     // El comando corre en el root del proyecto activo (siempre uno registrado),
     // salvo que se pida un subdirectorio concreto con `cwd`.
     let cwd = rootHint ? resolveProjectPath('.', rootHint).abs : AGENT_ROOT;
+    let cwdRoot = rootHint ? resolveProjectPath('.', rootHint).root : AGENT_ROOT;
     if (input.cwd) {
       const rel = String(input.cwd).slice(0, 500);
       const pathErr = enforcePath(perms, rel, 'read');
       if (pathErr) return { ok: false, error: pathErr, status: 403 };
       try {
-        cwd = resolveProjectPath(rel, rootHint).abs;
+        const resolvedCwd = resolveProjectPath(rel, rootHint);
+        cwd = resolvedCwd.abs;
+        cwdRoot = resolvedCwd.root;
       } catch {
         return { ok: false, error: `cwd fuera del proyecto: ${rel}`, status: 403 };
       }
       if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) {
-        return { ok: false, error: `cwd no es un directorio: ${rel}` };
+        return { ok: false, error: missingCwdError(rel, cwdRoot) };
       }
     }
     // Escribir en stdin sólo tiene sentido con un proceso vivo y una sola etapa
@@ -1385,17 +1394,20 @@ async function executeAgentToolCore(
       }
       if (!resolveExecutable(executable)) return { ok: false, error: `No se encontró el ejecutable: ${executable}` };
       let cwd = rootHint ? resolveProjectPath('.', rootHint).abs : AGENT_ROOT;
+      let cwdRoot = rootHint ? resolveProjectPath('.', rootHint).root : AGENT_ROOT;
       if (input.cwd) {
         const rel = String(input.cwd).slice(0, 500);
         const pathErr = enforcePath(perms, rel, 'read');
         if (pathErr) return { ok: false, error: pathErr, status: 403 };
         try {
-          cwd = resolveProjectPath(rel, rootHint).abs;
+          const resolvedCwd = resolveProjectPath(rel, rootHint);
+          cwd = resolvedCwd.abs;
+          cwdRoot = resolvedCwd.root;
         } catch {
           return { ok: false, error: `cwd fuera del proyecto: ${rel}`, status: 403 };
         }
         if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) {
-          return { ok: false, error: `cwd no es un directorio: ${rel}` };
+          return { ok: false, error: missingCwdError(rel, cwdRoot) };
         }
       }
       const opened = openPty({ executable, args: input.args, cwd, sessionId: sessionKey, cols: input.cols, rows: input.rows });

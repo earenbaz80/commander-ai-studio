@@ -211,10 +211,16 @@ function resolvePending(input: string, roots: string[]): { abs: string; root: st
   return null;
 }
 
+/** Compara rutas ya normalizadas; en Windows sin distinguir mayúsculas. */
+function samePath(a: string, b: string): boolean {
+  return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
+}
+
 /**
  * Si `raw` empieza con la ruta del workspace medida desde una raíz que lo
- * contiene, devuelve el resto. Es lo que pasa cuando el modelo escribe la ruta
- * relativa al repo y el workspace es una carpeta anidada.
+ * contiene, devuelve el resto (`.` cuando es el workspace mismo). Es lo que
+ * pasa cuando el modelo escribe la ruta relativa al repo y el workspace es una
+ * carpeta anidada.
  */
 function withoutWorkspacePrefix(raw: string, rootHint: string | undefined, roots: string[]): string | null {
   if (!rootHint) return null;
@@ -233,6 +239,9 @@ function withoutWorkspacePrefix(raw: string, rootHint: string | undefined, roots
     const rel = path.relative(path.resolve(root), workspace);
     if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) continue;
     const prefix = rel.split(path.sep).join('/');
+    // La ruta del workspace medida desde el repo es el workspace mismo: el
+    // modelo la usa para pedir «aquí» (`shell.run.cwd`, `fs.list`).
+    if (samePath(normalized, prefix)) return '.';
     const starts = process.platform === 'win32'
       ? normalized.toLowerCase().startsWith(`${prefix.toLowerCase()}/`)
       : normalized.startsWith(`${prefix}/`);
