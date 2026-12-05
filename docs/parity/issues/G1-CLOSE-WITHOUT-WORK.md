@@ -182,6 +182,29 @@ Mismo patrón sin escrituras ni propuestas y `toolErrors` vacío: el gate bloque
 
 En ambas tandas los cuatro checks de T2 siguen con sus nombres y criterios, en 1/4; la casilla y el criterio no cambian y T2 sigue **0/3**. Las filas están en `evals/baseline-results.jsonl` (commits `f37e5f0` y `d0e0931`).
 
+## Evidencia con un modelo más capaz (2026-12-05)
+
+Mismo arnés, mismo presupuesto y mismo `--only T2 --runs 3`, cambiando sólo el modelo:
+
+```bash
+BASELINE_MODEL='nvidia/mistralai/mistral-large-4-1t-a52b' \
+EVAL_PORT=3280 npx tsx evals/baseline.ts --only T2 --runs 3
+```
+
+Corrió sobre `fdde8f1` con el árbol limpio. Duración p50 81,3 s (54 s – 139,9 s).
+
+| Corrida | Pasos | Tools | Cierre | Checks | `diffs` |
+| --- | ---: | ---: | --- | ---: | --- |
+| T2-1 | 27 | 10 | `model` / `completed` | 4/4 | `slug.mjs`, `slug.test.mjs` |
+| T2-2 | 27 | 10 | `model` / `completed` | 4/4 | `slug.mjs`, `slug.test.mjs` |
+| T2-3 | 27 | 10 | `model` / `completed` | 4/4 | `slug.mjs`, `slug.test.mjs` |
+
+Las tres repitieron la misma secuencia: `fs.read`, `fs.grep`, `fs.list`, dos lecturas, un `fs.edit` por archivo, dos lecturas de verificación y `shell.run`. Sin `fs.propose.*`, sin errores de tool y sin `outOfScope`. El gate de trabajo no intervino porque las ediciones estaban aplicadas, y la sugerencia de ruta tampoco se usó: no hubo ningún error de ruta.
+
+Esto separa los dos problemas: con el mismo código y el mismo presupuesto, T2 cierra `model`/`completed` cuando el modelo sabe editar, así que el bloqueo de T2 con el modelo de la baseline es del modelo, no de la resolución de rutas.
+
+**No aprueba T2 en el sentido de la baseline:** la ficha mide el modelo de la baseline (`nemotron-3.5-lightning-30b-a3b`), que sigue **0/3** con 1/4 checks. Esta tanda sólo muestra que el arnés, el gate y los checks funcionan con otro modelo; los cuatro checks, su enunciado, la ficha y la casilla de T2 no cambian. Las filas están en `evals/baseline-results.jsonl` (commit `bb61975`).
+
 ## Evidencia de la instrumentación
 
 - Commit de instrumentación y filas: `71f57aa` (`Instrumenta las corridas de T2 con tools, pasos, errores y diff`).
