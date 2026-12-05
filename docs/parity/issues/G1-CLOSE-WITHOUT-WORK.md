@@ -134,6 +134,28 @@ La puerta no sustituye los checks ni decide si `maxLength` está bien: sólo imp
 - No mueve la tasa de las 24, el denominador, el p95 ni el umbral de 15 151 ms.
 - No marca ninguna casilla. El gate, si se implementa, se medirá con una tanda nueva y el criterio de T2 se decidirá con sus cuatro checks, no con esta ficha.
 
+## Evidencia posterior al gate (2026-12-05)
+
+Misma tanda y mismo presupuesto que la evidencia original, ya con el `WorkGate` aplicado:
+
+```bash
+BASELINE_MODEL='nvidia/nvidia/nemotron-3.5-lightning-30b-a3b' \
+EVAL_PORT=3280 npx tsx evals/baseline.ts --only T2 --runs 3
+```
+
+Presupuesto live por defecto: 300 s y 30 pasos por corrida. Medida sobre el árbol de `33e42bf` con `dirty: true` (el gate aún sin commitear); las tres filas quedaron en `evals/baseline-results.jsonl` (commit `fa99410`).
+
+| Corrida | Pasos | Tools | Cierre | Checks | `diffs` |
+| --- | ---: | ---: | --- | ---: | --- |
+| T2-1 | 42 | 10 | `gate` / `error` | 1/4 | `[]` |
+| T2-2 | 36 | 12 | `cap` / `error` | 1/4 | `[]` |
+| T2-3 | 45 | 11 | `gate` / `error` | 1/4 | `[]` |
+
+- **T2-1 y T2-3** llamaron sólo `fs.read`, `fs.glob` y `fs.list`, sin errores de tool. El cierre ya no es del modelo: `closeDetail` nombra las rutas que faltan («Gate de trabajo: faltan `slug.mjs`, `slug.test.mjs`…») y la corrida queda incompleta.
+- **T2-2** no llegó al gate: intentó `fs.edit` con la ruta duplicada (`tests/tmp-evals/T2-…/tests/tmp-evals/T2-…/slug.mjs`, error de tool), luego `fs.propose.edit` —que no cuenta como trabajo aplicado— y agotó el tope de 30 pasos. Cierra como `cap`, también incompleta.
+
+Ninguna corrida aplicó una mutación ni produjo diffs. Los cuatro checks de T2 siguen con sus nombres y criterios intactos, con el mismo 1/4; la casilla y el criterio de T2 no cambian y T2 sigue **0/3**.
+
 ## Evidencia de la instrumentación
 
 - Commit de instrumentación y filas: `71f57aa` (`Instrumenta las corridas de T2 con tools, pasos, errores y diff`).
