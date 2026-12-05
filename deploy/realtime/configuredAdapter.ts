@@ -1,7 +1,7 @@
 /**
  * Selección del adaptador de realtime (PL4).
  *
- * Hoy no hay proveedor elegido: G3 sigue sin iniciar. El único adaptador que se
+ * Hoy no hay proveedor elegido: no hay adaptador real conectado. El único adaptador que se
  * puede encender es el local en memoria, para que la suite y el arnés HTTP
  * prueben el contrato sin cuenta y sin red.
  *

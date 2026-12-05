@@ -2,20 +2,20 @@
 
 > **Fecha:** 2026-12-05
 > **Estado:** **decidida; ninguna casilla marcada.** Cuatro de los cinco criterios de PL4 se pueden
-> cerrar con el adaptador local y su recibo; el quinto —dos clientes recibiendo eventos— espera G3.
+> cerrar con el adaptador local y su recibo; el quinto —dos clientes recibiendo eventos— sigue sin verificar.
 > **Base:** [`ROADMAP.md` §4 · PL4](../../ROADMAP.md) · `deploy/realtime/routes.ts` ·
 > `deploy/realtime/localAdapter.ts` · `deploy/realtime/stateStore.ts` ·
-> `tests/unit/realtimeTicket.test.ts` · `tests/realtimeEndpoints.test.ts`.
+> `tests/realtimeTicket.test.ts` · `tests/realtimeEndpoints.test.ts`.
 > **Qué es:** la regla previa que separa qué parte del realtime es del servidor y qué parte es del
 > proveedor, para que una corrida local no se confunda con una integración.
 > **Qué no es:** no es un recibo, no marca casillas, no crea el comando de la corrida y no adelanta
-> G3 ni autoriza `--remote`.
+> ninguna decisión de proveedor ni autoriza `--remote`.
 
 ## 1. La decisión
 
 | Criterio de PL4 | ¿Cierra con el adaptador local? |
 | --- | --- |
-| Dos clientes autenticados en la misma sala reciben eventos | **No** — espera G3 |
+| Dos clientes autenticados en la misma sala reciben eventos | **No** — sin verificar |
 | Un cliente que no pertenece a la sala recibe 403 | **Sí** |
 | El ticket expira y no se puede reutilizar | **Sí** |
 | Tras reconectar, el cliente recarga el snapshot authoritative | **Sí** |
@@ -61,16 +61,16 @@ Todas obligatorias; si falta una, la corrida es evidencia local y no cierra nada
    corrida (`COMMANDER_REALTIME_TICKET_TTL_MS`) se declara frente al default de 60 s.
 6. **Declaración de alcance:** el recibo dice que no hubo proveedor, que todo corrió en un proceso y
    que el store del snapshot fue el doble en memoria. Sin eso, el recibo se lee como integración.
-7. **El quinto criterio no se toca.** Su casilla sigue `[ ]` con su requisito de G3 aunque la corrida
+7. **El quinto criterio no se toca.** Su casilla sigue `[ ]` con su requisito de corrida real aunque la corrida
    local muestre dos clientes recibiendo en el mismo proceso.
 
-## 4. Qué queda fuera hasta G3
+## 4. Qué queda fuera de esta hoja
 
 - **Entrega real:** dos clientes recibiendo eventos a través del servicio, con su fan-out.
 - **Presencia entre máquinas** y reconexión contra el servicio del proveedor, con su retención.
 - **Tickets y claves del proveedor:** emisión, validación, rotación y revocación gestionadas.
 - **Operación:** cuotas, límites, latencia, multi-región y TLS.
-- **Cualquier afirmación sobre producción** o sobre habilitar `--remote`; nada de esto cambia G2/G3.
+- **Cualquier afirmación sobre producción** o sobre habilitar `--remote`; nada de esto cambia G2.
 
 ## 5. Consecuencias si se ejecuta (no ahora)
 
@@ -78,7 +78,7 @@ Todas obligatorias; si falta una, la corrida es evidencia local y no cierra nada
 - §1 pasaría a Plataforma **29/38** y total **79/95 (83 %)**, con las mismas 6 fases cerradas y 5
   parciales.
 - Del registro de `scripts/verify-pending.ts` saldrían las cuatro entradas cerradas —el guard exige
-  una por casilla `[ ]`— y quedaría la del quinto con su requisito de G3.
+  una por casilla `[ ]`— y quedaría la del quinto con su requisito de corrida real.
 - La evidencia de `V4-1` en la vista se recalcula cuando eso ocurra, no antes.
 
 ## 6. Lo que esta hoja no cambia
@@ -88,7 +88,7 @@ Todas obligatorias; si falta una, la corrida es evidencia local y no cierra nada
   503 sin él: no se enciende por defecto para «poder medir».
 - La decisión de PL3 del 2026-11-24 —el doble del backend no cierra sus criterios— sigue vigente;
   esta hoja sólo habla de PL4.
-- El requisito de G3 para el quinto criterio, y para toda la fase, sigue intacto.
+- El quinto criterio sigue `[ ]` y sin verificar; esta hoja no lo mueve.
 
 ## 7. Vigencia
 

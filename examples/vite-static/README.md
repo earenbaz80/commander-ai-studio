@@ -18,5 +18,5 @@ Abre esta carpeta como proyecto en Commander y usa el panel **Publicar**: crea
 una release inmutable y la sirve en `/published/<slug>/preview/` (y en
 `production` al promover), sin volver a compilar y sin credenciales.
 
-La publicación remota está desactivada: Vercel se retiró el 2026-12-05 y G3
-todavía no eligió proveedor.
+La publicación remota está desactivada: Vercel se retiró el 2026-12-05 y
+todavía no hay proveedor elegido.

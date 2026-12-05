@@ -1,7 +1,7 @@
 /**
  * Adaptador de despliegue sin proveedor.
  *
- * Vercel se retiró del árbol el 2026-12-05 y G3 todavía no eligió reemplazo.
+ * Vercel se retiró del árbol el 2026-12-05 y todavía no hay reemplazo elegido.
  * Este adaptador sostiene el contrato y el preflight local —que no dependen de
  * ninguna cuenta— pero no publica: sin proveedor no se finge un deployment.
  * Las rutas responden desactivado y la UI lo explica.
@@ -21,7 +21,7 @@ import type {
 export const NO_DEPLOY_PROVIDER_ID = 'none';
 
 const UNAVAILABLE =
-  'No hay proveedor de hosting elegido (G3): la publicación remota está desactivada.';
+  'No hay proveedor de hosting elegido: la publicación remota está desactivada.';
 
 export class UnconfiguredDeploymentAdapter implements DeploymentAdapter {
   readonly id = NO_DEPLOY_PROVIDER_ID;

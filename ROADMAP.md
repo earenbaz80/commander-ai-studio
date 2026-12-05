@@ -20,8 +20,8 @@ No promete fechas; los esfuerzos son órdenes de magnitud. Una fase o un criteri
 - **6 fases cerradas:** F0, PL0, UX 1.0, F2, F4 y PL5.
 - **5 parciales:** F1, F3, PL2, PL3 y PL6.
 - **2 pendientes:** F5 y PL4.
-- **Fuera del cómputo:** PL1 (fuera de alcance hasta G3) y F6/PL7 (opcionales).
-- **Puertas:** G0 cerrada; G1 abierta (dogfooding ejecutado; **no retiene fases**, §2.1); G2 no iniciada con revisión propuesta y sin firma; G3 no iniciada.
+- **Fuera del cómputo:** PL1 (fuera de alcance) y F6/PL7 (opcionales).
+- **Puertas:** G0 cerrada; G1 abierta (dogfooding ejecutado; **no retiene fases**, §2.1); G2 no iniciada con revisión propuesta y sin firma.
 
 El 79 % cuenta criterios de fase, no esfuerzo, tiempo ni valor de producto. Tampoco dice que la app esté al 79 %: dice que 75 de los 95 criterios en alcance tienen evidencia. Cada criterio es una casilla de este documento: cuenta el `[x]` o la cobertura que la fase declara (F2 cerró con sus siete criterios y su verificación en Electron; F3 suma ocho: seis con test y las dos de C8 con la corrida de dos dispositivos); los `[—]`, las fases opcionales y PL1 quedan fuera del numerador y del denominador. F0 cerró G0 con una baseline NVIDIA válida de 24 corridas (8/24, 0 timeouts y 0 inválidas); la paridad es baja. El dogfooding de G1 se ejecutó el 2026-11-12 (17/28, 60,7 %) y la puerta sigue abierta por una sola regla: el p95 de aprobación.
 
@@ -34,9 +34,8 @@ El 79 % cuenta criterios de fase, no esfuerzo, tiempo ni valor de producto. Tamp
 | **G0** Verdad externa | GitHub verificado + línea base de 24 corridas | **Cerrada** | Baseline NVIDIA válida: 24 corridas, 0 timeouts |
 | **G1** Dogfooding del CLI | 5 días y 24 corridas usando el CLI como superficie principal, sin retroceder frente a F0 | **Abierta** · dogfooding ejecutado; su única regla pendiente salió del roadmap | Sólo la cerraría un recibo humano de `latencyMs`; **no retiene ninguna fase** (§2.1) |
 | **G2** Seguridad remota | Modelo de amenazas y revisión antes de habilitar `--remote` | **No iniciada** · revisión propuesta | Firmar la revisión del modelo ([`docs/parity/threat-model-remote.md`](docs/parity/threat-model-remote.md)), recorrido en [`receipts/G2-REVIEW-2026-11-25.md`](docs/parity/receipts/G2-REVIEW-2026-11-25.md) con veredicto propuesto y sin firma |
-| **G3** Proveedor de plataforma | Proveedor y modelo de costo decididos antes de 5A | **No iniciada** | Decisión explícita de proveedor |
 
-G1 no se cierra por ejecutar el dogfooding ni comparando contra una estimación: le falta que el producto cumpla el presupuesto de aprobación con una muestra humana válida. G2 bloquea `--remote` y con él el cierre de F3; G3 bloquea F5A. Ninguna puerta se cierra por compilar o por tener tests con mocks.
+G1 no se cierra por ejecutar el dogfooding ni comparando contra una estimación: le falta que el producto cumpla el presupuesto de aprobación con una muestra humana válida. G2 bloquea `--remote` y con él el cierre de F3. Ninguna puerta se cierra por compilar o por tener tests con mocks.
 
 ### 2.1 Regla de cierre (2026-11-23)
 
@@ -118,7 +117,7 @@ Continuar la misma sesión desde el móvil o el navegador con la misma política
 - [x] La vista de 390×844 no tiene scroll horizontal y permite aprobar/denegar con el diff visible. — Recibo G2 §14: la captura de esa corrida muestra el diff de `nota.txt` con «Aprobar», «Denegar» y «Permitir en la sesión» habilitados a ese ancho, y el spec exige `scrollWidth ≤ 390` ([`evidence/f3-c8-pair-session-390x844.png`](docs/parity/evidence/f3-c8-pair-session-390x844.png)).
 - [x] Ningún token de emparejamiento, cookie o secreto aparece en la URL, logs o artifacts. — El token viaja sólo en el fragmento (no llega al servidor) y `tests/pairAuditEndpoint.test.ts` comprueba que ni el token ni la cookie aparecen en la auditoría ni en los logs del server.
 
-**Qué falta para G2.** El recorrido T1–T12 está hecho y propone **pasa con condiciones, limitado a loopback**. Faltan la firma humana (residuales A3/A5 y parámetros abiertos), las condiciones C1, C2 y C7 —la evidencia de C8 ya está en §14 del recibo: el móvil aprueba el diff sobre `sess_cdeb8ccd`, 5 `steps` iguales en las dos vistas y la captura a 390×844 con las decisiones— y el proveedor TLS de G3. Sin firma no se publica `--remote`: los ocho criterios marcados no cierran la fase.
+**Qué falta para G2.** El recorrido T1–T12 está hecho y propone **pasa con condiciones, limitado a loopback**. Faltan la firma humana (residuales A3/A5 y parámetros abiertos), las condiciones C1, C2 y C7 —la evidencia de C8 ya está en §14 del recibo: el móvil aprueba el diff sobre `sess_cdeb8ccd`, 5 `steps` iguales en las dos vistas y la captura a 390×844 con las decisiones— y el proveedor TLS. Sin firma no se publica `--remote`: los ocho criterios marcados no cierran la fase.
 
 ### F4 · Editor y ecosistema — Hecho y verificado en VS Code · 11/11 · P1 · 12–15 d
 
@@ -147,9 +146,9 @@ Llevar el agente al editor dominante y convertir la extensibilidad en una API es
 
 **Decisión de ubicación (F4B, criterio 4 — 2026-11-25).** Las skills instaladas **se quedan en `skills/plugins/<id>/`**; no se mueven bajo `.commander/`. `skills/` es el árbol que el proyecto versiona y revisa: el loader ya descubre ahí los tres formatos, la precedencia `proyecto > plugin` sale de leer un solo árbol y git puede ignorar `skills/plugins/` en bloque sin ocultar las skills propias. `.commander/` guarda estado de máquina (permisos, worktrees, la copia del plugin y sus manifiestos), no contenido que se edita o se revisa en un diff. Para que la decisión sea verificable, la ruta vive en una sola constante —`PLUGIN_SKILLS_DIR` y `pluginSkillsPath()` en `skills/layout.ts`— que usan el loader, la instalación y la desinstalación; `tests/unit/skillLayout.test.ts` fija que el loader lee de ahí y **no** de `.commander`, y `tests/unit/pluginUninstall.test.ts` que nada fuera de esas carpetas se borra ni se deja atrás.
 
-### F5 · SSR, backend y realtime — Pendiente · espera G3 · P1 · 18–25 d · 0/7
+### F5 · SSR, backend y realtime — Pendiente · sin verificar · P1 · 18–25 d · 0/7
 
-**Alcance 5A (hosting SSR/Workers).** Extender `DeploymentAdapter` para `ssr`/`worker`, elegir proveedor en G3 (Vercel se retiró del árbol el 2026-12-05; Cloudflare Workers es sólo un candidato), variables públicas/secretas, logs, previews, dominios y rollback.
+**Alcance 5A (hosting SSR/Workers).** Extender `DeploymentAdapter` para `ssr`/`worker`, elegir proveedor (Vercel se retiró del árbol el 2026-12-05; Cloudflare Workers es sólo un candidato), variables públicas/secretas, logs, previews, dominios y rollback.
 
 **Alcance 5B (backend gestionado).** Aprovisionar auth, DB y storage por app reutilizando el contrato y las garantías de aislamiento de `/api/backend`, con migraciones, cuotas, backup/export y borrado.
 
@@ -165,7 +164,7 @@ Plantilla full-stack de referencia: registro/login/logout, CRUD, subida de archi
 - [ ] La app sigue funcionando en local sin cuenta y sin red; el camino local no depende del proveedor.
 - [ ] No se publica en producción sin autorización explícita del usuario.
 
-**G3** decide proveedor y modelo de costo antes de 5A; Vercel se retiró del árbol el 2026-12-05 y Cloudflare Workers es sólo un candidato. Sin proveedor verificado, Commander publica local/estático y lo dice.
+**Decisión pendiente:** proveedor y modelo de costo antes de 5A; Vercel se retiró del árbol el 2026-12-05 y Cloudflare Workers es sólo un candidato. Sin proveedor verificado, Commander publica local/estático y lo dice.
 
 ### F6 · Apuestas opcionales — no comprometido · P2 · 20–30 d · n/c
 
@@ -177,7 +176,7 @@ Hosting, backend, conectores y cuenta, sin dejar de ser local-first. Lo remoto e
 
 ### PL0 · Contrato de despliegue — Hecho · P0 · 2–3 d · 5/5
 
-**Alcance.** `DeploymentAdapter` con `detectProject(root)` (estático, SPA, Workers/SSR o desconocido), `deploy(releaseDir, environment)`, `promote(deploymentId, environment)`, `rollback(environment)`, `status(environment)` y `logs(deploymentId)`. Extender el estado local sin romperlo: `state.json` sigue siendo la fuente de verdad y se añade `remote: { provider, preview, production, deployments }` con migración tolerante, donde un `release.id` local puede mapear a uno o varios IDs remotos. Manifiesto opcional `commander.app.json` (tipo de app `static`/`spa`/`worker`/`ssr`, comando de build, carpeta de salida, variables públicas y bindings de `database`, `storage`, `auth` y `realtime`). Test double en memoria para preview, promoción y rollback sin red; no es un backend de producción. Archivos: `deploy/types.ts`, `deploy/adapter.ts`, `deploy/fakeAdapter.ts`, `deploy/preflight.ts`, `deploy/stateStore.ts`, `publisher.ts`. **Decisión tomada:** sin proveedor elegido —Vercel se retiró del árbol el 2026-12-05 y G3 decide el reemplazo—, builds `static`/`spa` y rechazo claro de `worker`/`ssr`, credenciales sólo en el servidor, entornos preview/producción fijos sin dominios personalizados ni previews por rama.
+**Alcance.** `DeploymentAdapter` con `detectProject(root)` (estático, SPA, Workers/SSR o desconocido), `deploy(releaseDir, environment)`, `promote(deploymentId, environment)`, `rollback(environment)`, `status(environment)` y `logs(deploymentId)`. Extender el estado local sin romperlo: `state.json` sigue siendo la fuente de verdad y se añade `remote: { provider, preview, production, deployments }` con migración tolerante, donde un `release.id` local puede mapear a uno o varios IDs remotos. Manifiesto opcional `commander.app.json` (tipo de app `static`/`spa`/`worker`/`ssr`, comando de build, carpeta de salida, variables públicas y bindings de `database`, `storage`, `auth` y `realtime`). Test double en memoria para preview, promoción y rollback sin red; no es un backend de producción. Archivos: `deploy/types.ts`, `deploy/adapter.ts`, `deploy/fakeAdapter.ts`, `deploy/preflight.ts`, `deploy/stateStore.ts`, `publisher.ts`. **Decisión tomada:** sin proveedor elegido —Vercel se retiró del árbol el 2026-12-05 y el reemplazo queda por decidir—, builds `static`/`spa` y rechazo claro de `worker`/`ssr`, credenciales sólo en el servidor, entornos preview/producción fijos sin dominios personalizados ni previews por rama.
 
 - [x] El publicador local actual sigue pasando sus pruebas sin cambios de comportamiento.
 - [x] Un estado antiguo sin `remote` se lee y se guarda con migración.
@@ -187,14 +186,14 @@ Hosting, backend, conectores y cuenta, sin dejar de ser local-first. Lo remoto e
 
 ### PL1 · Hosting remoto de estáticos — Fuera de alcance · sin adaptador remoto · P1 · 1/4 + 3 fuera
 
-El contrato, las rutas y la UI siguen; **no hay adaptador remoto**: Vercel se retiró del árbol el 2026-12-05 y hasta que G3 elija proveedor la publicación remota responde desactivada (`provider: none`). Fuera del cómputo hasta G3.
+El contrato, las rutas y la UI siguen; **no hay adaptador remoto**: Vercel se retiró del árbol el 2026-12-05 y mientras no se elija proveedor la publicación remota responde desactivada (`provider: none`). Fuera del cómputo.
 
 **Alcance.** Primer `DeploymentAdapter` real para builds estáticas/SPA, reutilizando el artefacto de `createRelease` sin volver a compilar al promover. Rutas `GET /api/deploy/status?root=…`, `POST /api/deploy/preview`, `POST /api/deploy/production`, `POST /api/deploy/rollback` y `GET /api/deploy/logs`. UI en `PublishView.tsx` con selector Local/Remoto, URL por entorno, estado del deployment y botones de abrir, promover, rollback y ver logs. Persistir el mapeo release local ↔ deployment remoto. Preflight antes de subir: rechazar `.env*`, `.npmrc`, `.netrc`, symlinks y archivos fuera de la release, avisar de source maps o secretos evidentes y comprobar tamaño y número de archivos. **Fuera:** SSR/Workers, funciones serverless, dominios personalizados y CI/CD externo o deploys en cada push.
 
-- [ ] Una app Vite de ejemplo se publica en preview y devuelve una URL pública que carga HTML, JS y CSS con los content types correctos. **Sin proveedor elegido (G3):** el adaptador de Vercel y su demo por CLI se retiraron el 2026-12-05.
+- [ ] Una app Vite de ejemplo se publica en preview y devuelve una URL pública que carga HTML, JS y CSS con los content types correctos. **Sin verificar:** el adaptador de Vercel y su demo por CLI se retiraron el 2026-12-05; sin adaptador remoto no hay corrida posible.
 - [—] ~~Promover preview a producción no vuelve a compilar ni a copiar la release~~ **retirada con Vercel (2026-12-05):** no hay adaptador remoto que la mida.
-- [ ] Rollback vuelve a la release anterior en menos de 30 segundos. **Sin proveedor elegido (G3).**
-- [ ] El estado sobrevive a reiniciar Commander. **Sin proveedor elegido (G3).**
+- [ ] Rollback vuelve a la release anterior en menos de 30 segundos. **Sin verificar.**
+- [ ] El estado sobrevive a reiniciar Commander. **Sin verificar.**
 - [—] ~~Un fallo del proveedor deja el estado local en un estado recuperable, no en “publicado”~~ **retirada con Vercel (2026-12-05).**
 - [—] ~~El token del proveedor no aparece en la respuesta HTTP, en el renderer ni en los logs~~ **retirada con Vercel (2026-12-05).**
 - [x] La release no contiene `.env*`, `.npmrc`, `.netrc` ni symlinks. — El preflight es local y no depende de proveedor.
@@ -216,9 +215,9 @@ El contrato, las rutas y la UI siguen; **no hay adaptador remoto**: Vercel se re
 
 **Alcance.** `BackendAdapter` con `provision(projectId, bindings)`, `migrate(projectId, migrations)`, `status(projectId)` y `rotateSecrets(projectId)`. Tres bindings iniciales: base de datos relacional/SQL, object storage y auth para la app publicada. Ampliar `commander.app.json` con `backend.database`, `backend.storage`, `backend.auth`, migraciones en `migrations/` y variables por entorno. Credenciales sólo en el entorno de despliegue, nunca en el bundle del cliente. Ejemplo funcional: registro/login, crear una fila propia, subir un archivo propio, cerrar sesión. Aislamiento: consultas filtradas por `user.id` en el servidor, IDs de recurso nunca confiados al cliente, 401 sin sesión y 403 para recursos ajenos. Archivos previstos: `deploy/backend/types.ts`, `deploy/backend/<provider>.ts`, `deploy/migrations.ts`, `PublishView.tsx`, `tests/unit/backendProvision.test.ts`, `tests/backendEndpoints.test.ts`, app de referencia en `examples/` o `templates/`. **Decisiones abiertas:** proveedor gestionado o también self-hosted; auth del proveedor o reutilizar la cuenta de Commander (recomendación: aislar, cada app su tenant); flujo explícito de exportación/borrado al borrar la app.
 
-`BackendAdapter` con `provision`/`migrate`/`status`/`rotateSecrets`, bindings de base de datos, storage y auth por app, y una app de ejemplo con aislamiento entre cuentas. Hecho: el contrato y su doble en memoria (`deploy/backend/`), las rutas `/api/backend/manage`, el runner de migraciones SQLite real (`deploy/backend/migrations.ts`, `schema_migrations`, una transacción por migración) y la app de referencia `examples/pl3-backend-app` —registro/login, notas y archivos con 401/403 y una base y un storage por proyecto— con su suite (`tests/unit/pl3ExampleApp.test.ts`, 11 casos). Las rutas `/provision`, `/migrate` y `/rotate` están expuestas: la rotación entrega el valor al sink del adaptador y responde sólo nombres; al publicar preview, producción o volver atrás, ese valor se escribe en el entorno de la release (`<publish>/<slug>/env/…`, fuera del árbol servido) para que lo lea el runner de la app (`tests/unit/releaseEnv.test.ts`). La app de ejemplo lee ese archivo al arrancar por `--env-file <ruta>` o `PL3_RELEASE_ENV` y deja las credenciales en `process.env` antes de abrir la base; por HTTP y en el banner sólo salen los nombres (`tests/unit/pl3ExampleReleaseEnv.test.ts`). El panel de `PublishView` muestra estado, bindings y migraciones sin valores de credenciales y permite rotar; router, HTTP y UI están cubiertos en `tests/unit/backendManageRoutes.test.ts`, `tests/backendManageEndpoints.test.ts` y `tests/ui/BackendBindingsPanel.test.tsx`. Falta lo que depende de G3: aprovisionar contra un proveedor real y que esos valores lleguen también al entorno de un despliegue remoto; hoy el único adaptador seleccionable es el doble tras `COMMANDER_BACKEND_FAKE=1` y el entorno se escribe junto a la release local.
+`BackendAdapter` con `provision`/`migrate`/`status`/`rotateSecrets`, bindings de base de datos, storage y auth por app, y una app de ejemplo con aislamiento entre cuentas. Hecho: el contrato y su doble en memoria (`deploy/backend/`), las rutas `/api/backend/manage`, el runner de migraciones SQLite real (`deploy/backend/migrations.ts`, `schema_migrations`, una transacción por migración) y la app de referencia `examples/pl3-backend-app` —registro/login, notas y archivos con 401/403 y una base y un storage por proyecto— con su suite (`tests/unit/pl3ExampleApp.test.ts`, 11 casos). Las rutas `/provision`, `/migrate` y `/rotate` están expuestas: la rotación entrega el valor al sink del adaptador y responde sólo nombres; al publicar preview, producción o volver atrás, ese valor se escribe en el entorno de la release (`<publish>/<slug>/env/…`, fuera del árbol servido) para que lo lea el runner de la app (`tests/unit/releaseEnv.test.ts`). La app de ejemplo lee ese archivo al arrancar por `--env-file <ruta>` o `PL3_RELEASE_ENV` y deja las credenciales en `process.env` antes de abrir la base; por HTTP y en el banner sólo salen los nombres (`tests/unit/pl3ExampleReleaseEnv.test.ts`). El panel de `PublishView` muestra estado, bindings y migraciones sin valores de credenciales y permite rotar; router, HTTP y UI están cubiertos en `tests/unit/backendManageRoutes.test.ts`, `tests/backendManageEndpoints.test.ts` y `tests/ui/BackendBindingsPanel.test.tsx`. Falta aprovisionar contra un proveedor real y que esos valores lleguen también al entorno de un despliegue remoto; hoy el único adaptador seleccionable es el doble tras `COMMANDER_BACKEND_FAKE=1` y el entorno se escribe junto a la release local.
 
-**Sin proveedor elegido (2026-11-24).** El backend gestionado se queda en el contrato y su doble en memoria: por decisión del autor no se adopta Supabase —ni ningún otro proveedor— en este tramo, así que se retiraron el adaptador `deploy/backend/supabase.ts`, su verificador `npm run verify:g3-supabase`, su runbook y su test. Lo que sostiene los criterios ya marcados sigue en el árbol: `BackendAdapter` con `provision`/`migrate`/`status`/`rotateSecrets`, las rutas `/api/backend/manage`, el runner de migraciones SQLite, la app de ejemplo y el panel. Sin adaptador real, `createConfiguredBackendAdapter()` sólo enciende el doble con `COMMANDER_BACKEND_FAKE=1`; sin bandera, la ruta responde «deshabilitado» y no se finge un backend. G3 vuelve a quedar **no iniciada** y sin candidato: aprovisionar contra un proveedor real y llevar sus credenciales al entorno de un despliegue remoto es una decisión abierta, no un esqueleto pendiente de verificar. Por eso siguen `[ ]` los criterios «un proyecto nuevo aprovisiona base de datos, storage y auth» y «las credenciales no aparecen en el HTML, JS público, logs ni repositorio»: el doble no los cierra.
+**Sin proveedor elegido (2026-11-24).** El backend gestionado se queda en el contrato y su doble en memoria: por decisión del autor no se adopta Supabase —ni ningún otro proveedor— en este tramo, así que se retiraron el adaptador `deploy/backend/supabase.ts`, su verificador `npm run verify:g3-supabase`, su runbook y su test. Lo que sostiene los criterios ya marcados sigue en el árbol: `BackendAdapter` con `provision`/`migrate`/`status`/`rotateSecrets`, las rutas `/api/backend/manage`, el runner de migraciones SQLite, la app de ejemplo y el panel. Sin adaptador real, `createConfiguredBackendAdapter()` sólo enciende el doble con `COMMANDER_BACKEND_FAKE=1`; sin bandera, la ruta responde «deshabilitado» y no se finge un backend. La decisión de proveedor vuelve a quedar abierta y sin candidato: aprovisionar contra un proveedor real y llevar sus credenciales al entorno de un despliegue remoto es una decisión abierta, no un esqueleto pendiente de verificar. Por eso siguen `[ ]` los criterios «un proyecto nuevo aprovisiona base de datos, storage y auth» y «las credenciales no aparecen en el HTML, JS público, logs ni repositorio»: el doble no los cierra.
 
 - [ ] Un proyecto nuevo aprovisiona base de datos, storage y auth desde la UI o un comando explícito.
 - [x] Las migraciones se ejecutan en el servidor y son idempotentes.
@@ -230,15 +229,15 @@ El contrato, las rutas y la UI siguen; **no hay adaptador remoto**: Vercel se re
 
 ### PL4 · Realtime para apps — Pendiente · depende de PL3 · 1 sem · 0/5
 
-**Alcance.** `RealtimeAdapter` con salas, presencia, publicación de eventos y tickets de conexión autenticados. Ticket de corta duración emitido por el servidor: el navegador nunca decide `userId` ni permisos. Persistencia authoritative en la base de datos y realtime sólo como notificación. Throttle de eventos interactivos, sin bucles de heartbeat. Pruebas con dos clientes, sala no autorizada, desconexión y reconexión. Archivos previstos: `deploy/realtime/types.ts`, `deploy/realtime/<provider>.ts`, ruta de ticket y `tests/realtimeEndpoints.test.ts`, `tests/unit/realtimeTicket.test.ts`.
+**Alcance.** `RealtimeAdapter` con salas, presencia, publicación de eventos y tickets de conexión autenticados. Ticket de corta duración emitido por el servidor: el navegador nunca decide `userId` ni permisos. Persistencia authoritative en la base de datos y realtime sólo como notificación. Throttle de eventos interactivos, sin bucles de heartbeat. Pruebas con dos clientes, sala no autorizada, desconexión y reconexión. Archivos previstos: `deploy/realtime/types.ts`, `deploy/realtime/<provider>.ts`, ruta de ticket y `tests/realtimeEndpoints.test.ts`, `tests/realtimeTicket.test.ts`.
 
 Salas, presencia y eventos con tickets autenticados; el estado crítico queda en la base y realtime sólo notifica.
 
-**Sin proveedor elegido (2026-12-04).** Se empezó porque no dependía ni de G3 ni de la GitHub App: es la única fase abierta que se podía trabajar con el adaptador local en memoria (`deploy/realtime/localAdapter.ts`), las rutas `/api/realtime` y las dos suites (`tests/unit/realtimeTicket.test.ts`, `tests/realtimeEndpoints.test.ts`). Sigue abierto hasta G3: conectar un proveedor real —salas, presencia y tickets en su servicio— y medir la reconexión contra ese servicio. Hoy el adaptador local sólo se enciende con `COMMANDER_REALTIME_LOCAL=1` y sin la bandera la ruta responde deshabilitada; no finge un realtime, así que las casillas siguen `[ ]`.
+**Sin proveedor elegido (2026-12-04).** Se empezó porque no dependía de la GitHub App ni de un proveedor externo: es la única fase abierta que se podía trabajar con el adaptador local en memoria (`deploy/realtime/localAdapter.ts`), las rutas `/api/realtime` y las dos suites (`tests/realtimeTicket.test.ts`, `tests/realtimeEndpoints.test.ts`). Sigue abierto hasta que haya proveedor real: conectar un proveedor —salas, presencia y tickets en su servicio— y medir la reconexión contra ese servicio. Hoy el adaptador local sólo se enciende con `COMMANDER_REALTIME_LOCAL=1` y sin la bandera la ruta responde deshabilitada; no finge un realtime, así que las casillas siguen `[ ]`.
 
-**Frontera de `writeState` (2026-12-04).** Decidido: el adaptador de realtime **no guarda el estado**. `writeState` delega en un `RealtimeStateStore` cuya implementación pertenece a la base de la app publicada (PL3), y el snapshot de `sync` se lee de ahí; un evento publicado nunca lo cambia. La frontera se fija en la suite con dos adaptadores que comparten un store: el segundo ve lo escrito por el primero (`tests/unit/realtimeTicket.test.ts`).
+**Frontera de `writeState` (2026-12-04).** Decidido: el adaptador de realtime **no guarda el estado**. `writeState` delega en un `RealtimeStateStore` cuya implementación pertenece a la base de la app publicada (PL3), y el snapshot de `sync` se lee de ahí; un evento publicado nunca lo cambia. La frontera se fija en la suite con dos adaptadores que comparten un store: el segundo ve lo escrito por el primero (`tests/realtimeTicket.test.ts`).
 
-**Decisión de cierre local (2026-12-05).** Los criterios de protocolo —403 para quien no es miembro, ticket que caduca y no se reutiliza, snapshot authoritative al reconectar y eventos que no son fuente de verdad— se pueden cerrar con el adaptador local y un recibo que lo declare sin proveedor; el criterio de «dos clientes autenticados reciben eventos» sigue hasta G3. La regla y sus condiciones están en [`docs/parity/pl4-local-protocol-decision-2026-12-05.md`](docs/parity/pl4-local-protocol-decision-2026-12-05.md). Las casillas siguen `[ ]`: esto fija cómo se verifica, no verifica nada.
+**Decisión de cierre local (2026-12-05).** Los criterios de protocolo —403 para quien no es miembro, ticket que caduca y no se reutiliza, snapshot authoritative al reconectar y eventos que no son fuente de verdad— se pueden cerrar con el adaptador local y un recibo que lo declare sin proveedor; el criterio de «dos clientes autenticados reciben eventos» sigue hasta que haya proveedor real. La regla y sus condiciones están en [`docs/parity/pl4-local-protocol-decision-2026-12-05.md`](docs/parity/pl4-local-protocol-decision-2026-12-05.md). Las casillas siguen `[ ]`: esto fija cómo se verifica, no verifica nada.
 
 - [ ] Dos clientes autenticados en la misma sala reciben eventos.
 - [ ] Un cliente que no pertenece a la sala recibe 403.
@@ -344,7 +343,7 @@ El roadmap visual numera sus cinco bloques `V0`–`V4` y sus 27 pasos `V0-1`…`
 | **V1 · Fiabilidad medida** (`V1-1`…`V1-6`) | Paridad **F1** y puerta **G1** | No es una fase nueva: mide F1 y su puerta |
 | **V2 · Distribución del CLI** (`V2-1`…`V2-3`) | Sin fase equivalente: entrega del paquete (criterio de F1 y contrato de PL0) | No hay fase `V2`: la entrega vive como criterio, no como fase |
 | **V2-4 · Extensión de VS Code** | Paridad **F4** (4A) | El paso `V2-4` cuelga de `V2` pero su fase es `F4` |
-| **V3 · Continuidad de superficies** (`V3-1`…`V3-4`) | Paridad **F3**; la parte de hosting queda sujeta a **PL1** y a G3 | Coincide en tema, no en criterios: aquí no hay G2 |
+| **V3 · Continuidad de superficies** (`V3-1`…`V3-4`) | Paridad **F3**; la parte de hosting queda sujeta a **PL1** | Coincide en tema, no en criterios: aquí no hay G2 |
 | **V4 · Plataforma** (`V4-2`, `V4-3`) | `V4-2` (marketplace) es la apuesta **F6**/PL6; `V4-3` (coste y tokens) no tiene fase | `V4` es plataforma; la fase **F4** es el editor (VS Code, hooks, plugins y MCP) |
 | **V4-1 · Backend de las apps publicadas** | Plataforma **PL3**, con **PL4** detrás | El paso `V4-1` no es la fase `F4` de paridad: es `PL3` |
 
@@ -380,7 +379,7 @@ Foto del árbol en esa fecha; el estado actual está en §1 y §3.
 | Permisos, aprobaciones y undo | **V** | `permissionRules`, `AgentApprovalModal`, checkpoints y `undoStep`/`redo` | La política vive sobre todo en la UI de escritorio |
 | Sesiones | **V** | `src/agent/sessions.ts`, rutas de sesiones y threads del servidor | No hay reanudación desde CLI ni desde un cliente remoto |
 | Navegador y artifacts | **V/P** | `browserSession.ts`, `BrowserView.tsx`, `useBrowserRecording.ts`, `ArtifactsView.tsx` | Frames a ~1,4 fps; sin exportación, sin MP4 y sin verificación visual en Electron |
-| Publicación estática/SPA | **V local; remoto desactivado hasta G3** | `publisher.ts`, `deploy/unconfiguredAdapter.ts`, `deploy/preflight.ts` | Sin proveedor elegido; sin SSR/Workers |
+| Publicación estática/SPA | **V local; remoto desactivado** | `publisher.ts`, `deploy/unconfiguredAdapter.ts`, `deploy/preflight.ts` | Sin proveedor elegido; sin SSR/Workers |
 | Backend multiinquilino | **V local** | `backend/tenantStore.ts`, `backend/routes.ts`, `tests/tenantBackend.test.ts` (6/6) | No aprovisiona bindings para apps publicadas |
 | Integraciones GitHub/Linear | **V GitHub; Linear fuera de alcance** | `src/integrations/`, rutas OAuth, vault AES-256-GCM | GitHub con OAuth real verificado; Linear no se configura |
 | GitHub Actions | **V** | `.github/workflows/commander-agent.yml`, `scripts/github-agent.ts` | Corrida real en el repo de prueba con PR y comentario (recibo `F0-LOCAL-2026-11-10` §11) |
@@ -508,13 +507,13 @@ Una fase termina sólo si:
 **Ahora**
 
 1. **Bloque de aprobación fuera del roadmap (2026-11-23):** por decisión del autor no se agenda; G1 queda **abierta**, la referencia de 15 151 ms intacta y, por §2.1, sólo retiene a F1. F2, F3, F4 y PL3 avanzan con su propia evidencia.
-2. **PL3 (backend gestionado)**: sin puerta. Tiene contrato, doble, rutas, migraciones reales, app de ejemplo y panel; desde el 2026-11-24 no hay proveedor elegido, así que G3 sigue sin iniciar. **F2** quedó cerrada con su verificación automática en Electron (`npm run test:electron`).
+2. **PL3 (backend gestionado)**: sin puerta. Tiene contrato, doble, rutas, migraciones reales, app de ejemplo y panel; desde el 2026-11-24 no hay proveedor elegido, así que no hay adaptador real. **F2** quedó cerrada con su verificación automática en Electron (`npm run test:electron`).
 3. T10 y T2 se trabajan por sus issues, no por la puerta: `G1-EMPTY-TURN` cerrado con la re-medición `G1-T10-16` (6 corridas sin turno vacío), `G1-T2-READ-LOOP` abierto (T2 en 0/2, guardas aplicadas) y `G1-APPROVAL-SHELL-TAIL` con P0/P1 hechos y P2 en pausa. `G1-SUBAGENT-CLOSE` quedó cerrado con el 6/6 de `G1-T10-15`.
 
 **Después**
 
 4. F3 está en 8/8 y no espera a G1: la prueba de dos dispositivos y la vista a 390×844 ya están corridas (C8, §14 del [recibo G2](docs/parity/receipts/G2-REVIEW-2026-11-25.md)); faltan C1, C2 y C7 y la firma de G2 para habilitar `--remote`. F4A (VS Code) quedó cerrada con C4 (recibo §11) y F4 en **11/11**.
-5. Decidir proveedor en G3.
+5. Decidir proveedor de plataforma.
 6. F5A (SSR/Workers) y 5B (backend gestionado).
 
 **Más adelante**
@@ -528,11 +527,11 @@ Con dos personas, el alcance P0 + P1 es del orden de 9–12 semanas de trabajo e
 
 | Riesgo | Prob. | Impacto | Mitigación |
 | --- | --- | --- | --- |
-| Falta un proveedor de plataforma (G3; Vercel retirado, Linear fuera) | Media | Medio | Se mide lo que sí hay (GitHub) y no se declara paridad con mocks; un proveedor nuevo exige su propio recibo |
-| El alcance crece por comparar tres productos a la vez | Alta | Alto | Puertas G0–G3, no objetivos y fases separadas; F6 sólo con aprobación |
+| Falta un proveedor de plataforma (Vercel retirado, Linear fuera) | Media | Medio | Se mide lo que sí hay (GitHub) y no se declara paridad con mocks; un proveedor nuevo exige su propio recibo |
+| El alcance crece por comparar tres productos a la vez | Alta | Alto | Puertas G0–G2, no objetivos y fases separadas; F6 sólo con aprobación |
 | El pair remoto expone código o approvals | Media | Alto | Loopback por defecto, enlace de un uso, caducidad, cookie, Origin/CSRF, control lease, revisión de seguridad |
 | Un plugin ejecuta código no confiable | Media | Alto | Instalación explícita, manifiesto, permisos, revisión y aislamiento de fallos |
-| El backend gestionado se dispara en costo | Media | Alto | Cuotas, presupuestos, opt-in, proveedor decidido en G3 |
+| El backend gestionado se dispara en costo | Media | Alto | Cuotas, presupuestos, opt-in, proveedor decidido |
 | Migración de sesiones/artifacts rompe datos | Media | Alto | Esquema versionado, migración tolerante, backup y prueba de reinicio |
 | Playwright/ffmpeg no empaqueta bien en Electron | Media | Medio | Vídeo opcional, fallback a frames + informe, prueba en el instalador |
 | La UI de artifacts no se ve bien en Electron | Media | Medio | Verificación visual en el instalador, no sólo tests de jsdom |

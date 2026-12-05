@@ -1,7 +1,7 @@
 /**
  * Destino provisional de las credenciales rotadas (PL3).
  *
- * Hasta que G3 elija proveedor no hay entorno de despliegue donde inyectarlas,
+ * Mientras no haya proveedor no hay entorno de despliegue donde inyectarlas,
  * así que el valor rotado se guarda en memoria del proceso bajo el proyecto
  * dueño: es exactamente el recorte que leerá el paso de despliegue cuando
  * exista. El valor nunca se serializa en una respuesta HTTP ni se escribe en
@@ -25,7 +25,7 @@ export function createPendingDeploymentSink(projectId: string): BackendSecretSin
 }
 
 /**
- * Lectura del valor pendiente. La usa el paso de despliegue (G3) para inyectar
+ * Lectura del valor pendiente. La usa el paso de despliegue para inyectar
  * la credencial en el entorno de la app; jamás se expone por HTTP.
  */
 export function readPendingDeploymentSecret(

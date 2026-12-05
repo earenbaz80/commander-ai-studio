@@ -81,7 +81,7 @@ interface PendingEntry {
 }
 
 /**
- * Las 29 casillas `[ ]` del roadmap, en el orden en que aparecen.
+ * Las 28 casillas `[ ]` del roadmap, en el orden en que aparecen.
  * `check` sólo existe cuando hay código que ejecuta el criterio de verdad.
  */
 const PENDING_CHECKS: PendingEntry[] = [
@@ -89,37 +89,37 @@ const PENDING_CHECKS: PendingEntry[] = [
   {
     phase: 'F5',
     match: 'Una app SSR de ejemplo se despliega en preview',
-    requirement: 'falta un proveedor real de hosting (G3) y el adaptador SSR/Workers (F5A)',
+    requirement: 'sin adaptador SSR/Workers ni corrida real de la app de ejemplo (F5A)',
   },
   {
     phase: 'F5',
     match: 'Registro, login, logout y sesión funcionan',
-    requirement: 'falta un proveedor real de auth y base para la app publicada (G3)',
+    requirement: 'sin corrida real de registro, login y sesión',
   },
   {
     phase: 'F5',
     match: 'Dos usuarios no pueden leer ni modificar',
-    requirement: 'falta un proveedor real de auth y base para la app publicada (G3)',
+    requirement: 'sin corrida real con dos usuarios y recursos ajenos',
   },
   {
     phase: 'F5',
     match: 'Dos clientes realtime reciben eventos',
-    requirement: 'falta un proveedor real de realtime y el adaptador de F5C (G3)',
+    requirement: 'sin corrida real de entrega entre clientes',
   },
   {
     phase: 'F5',
     match: 'Rollback y logs funcionan',
-    requirement: 'falta un proveedor real de hosting con logs y rollback (G3)',
+    requirement: 'sin corrida real de rollback y logs',
   },
   {
     phase: 'F5',
     match: 'La app sigue funcionando en local sin cuenta',
-    requirement: 'falta la app SSR de ejemplo y su adaptador (F5A, con G3)',
+    requirement: 'falta la app SSR de ejemplo y su adaptador (F5A)',
   },
   {
     phase: 'F5',
     match: 'No se publica en producción sin autorización',
-    requirement: 'falta un deploy real que pueda pedir (o negar) la autorización (G3)',
+    requirement: 'sin corrida real que pida (o niegue) la autorización',
   },
 
   // PL1 · Hosting remoto de estáticos (§4)
@@ -127,68 +127,68 @@ const PENDING_CHECKS: PendingEntry[] = [
     phase: 'PL1',
     match: 'Una app Vite de ejemplo se publica en preview',
     requirement:
-      'sin proveedor de hosting elegido (G3): el adaptador de Vercel y `npm run deploy:example` se retiraron el 2026-12-05',
+      'sin corrida real de preview: el adaptador de Vercel y su demo se retiraron el 2026-12-05',
     note: 'la publicación local sigue por `/api/publish/*`; no hay adaptador remoto que desplegar',
   },
   {
     phase: 'PL1',
     match: 'Rollback vuelve a la release anterior',
-    requirement:
-      'no hay comando documentado que haga rollback; los tests con `fetch` simulado no miden los 30 s reales',
-    note: 'la medición exige dos deployments de producción reales y todavía no hay recibo de esa corrida',
+    requirement: 'sin corrida real de rollback; no hay comando documentado que mida los 30 s',
+    note: 'la medición exige dos puestas en producción y todavía no hay recibo de esa corrida',
   },
   {
     phase: 'PL1',
     match: 'El estado sobrevive a reiniciar Commander',
-    requirement:
-      'no hay comando documentado que reinicie Commander sobre un preview real; leer el estado en otro proceso no prueba el reinicio',
-    note: 'requiere un preview desplegado y un reinicio real que anotar en docs/parity/receipts/',
+    requirement: 'sin corrida real de reinicio sobre una publicación',
+    note: 'requiere una publicación y un reinicio real que anotar en docs/parity/receipts/',
   },
 
   // PL3 · Backend gestionado (§4)
   {
     phase: 'PL3',
     match: 'Un proyecto nuevo aprovisiona base de datos',
-    requirement: 'no hay proveedor de backend elegido (G3); sin adaptador real no se aprovisiona',
-    note: 'el doble con `COMMANDER_BACKEND_FAKE=1` no cuenta',
+    requirement:
+      'sin corrida real de aprovisionamiento; el doble con `COMMANDER_BACKEND_FAKE=1` no cuenta',
+    note: 'sin adaptador real conectado',
   },
   {
     phase: 'PL3',
     match: 'Las credenciales no aparecen en el HTML',
-    requirement: 'no hay proveedor de backend elegido (G3) que emita credenciales reales',
-    note: 'el doble con `COMMANDER_BACKEND_FAKE=1` no cuenta',
+    requirement:
+      'sin corrida real que emita credenciales; el doble con `COMMANDER_BACKEND_FAKE=1` no cuenta',
+    note: 'sin adaptador real conectado',
   },
 
   // PL4 · Realtime para apps (§4)
   {
     phase: 'PL4',
     match: 'Dos clientes autenticados en la misma sala',
-    requirement: 'no hay proveedor realtime real (G3); el adaptador local no cuenta',
-    note: '`tests/unit/realtimeTicket.test.ts` y `tests/realtimeEndpoints.test.ts` con el adaptador local',
+    requirement: 'sin corrida real de entrega entre clientes; el adaptador local no cuenta',
+    note: '`tests/realtimeTicket.test.ts` y `tests/realtimeEndpoints.test.ts` con el adaptador local',
   },
   {
     phase: 'PL4',
     match: 'Un cliente que no pertenece a la sala',
-    requirement: 'no hay proveedor realtime real (G3); el adaptador local no cuenta',
-    note: '`tests/unit/realtimeTicket.test.ts` y `tests/realtimeEndpoints.test.ts` con el adaptador local',
+    requirement: 'sin corrida real de entrega entre clientes; el adaptador local no cuenta',
+    note: '`tests/realtimeTicket.test.ts` y `tests/realtimeEndpoints.test.ts` con el adaptador local',
   },
   {
     phase: 'PL4',
     match: 'El ticket expira y no se puede reutilizar',
-    requirement: 'no hay proveedor realtime real (G3); el adaptador local no cuenta',
-    note: '`tests/unit/realtimeTicket.test.ts` y `tests/realtimeEndpoints.test.ts` con el adaptador local',
+    requirement: 'sin corrida real de entrega entre clientes; el adaptador local no cuenta',
+    note: '`tests/realtimeTicket.test.ts` y `tests/realtimeEndpoints.test.ts` con el adaptador local',
   },
   {
     phase: 'PL4',
     match: 'Tras reconectar, el cliente recarga el snapshot',
-    requirement: 'no hay proveedor realtime real (G3); el adaptador local no cuenta',
-    note: '`tests/unit/realtimeTicket.test.ts` y `tests/realtimeEndpoints.test.ts` con el adaptador local',
+    requirement: 'sin corrida real de entrega entre clientes; el adaptador local no cuenta',
+    note: '`tests/realtimeTicket.test.ts` y `tests/realtimeEndpoints.test.ts` con el adaptador local',
   },
   {
     phase: 'PL4',
     match: 'Los eventos no se usan como fuente de verdad',
-    requirement: 'no hay proveedor realtime real (G3); el adaptador local no cuenta',
-    note: '`tests/unit/realtimeTicket.test.ts` con el adaptador local',
+    requirement: 'sin corrida real de entrega entre clientes; el adaptador local no cuenta',
+    note: '`tests/realtimeTicket.test.ts` con el adaptador local',
   },
 
   // PL6 · Skills de cuenta y plantillas (§4)

@@ -584,9 +584,9 @@ export function PublishView({ projectPath, lang = 'es' }: PublishViewProps) {
                 ? remoteError
                 : !remoteConfigured
                   ? t(
-                      'Publicación remota desactivada: no hay proveedor de hosting elegido (G3). La publicación local sigue funcionando.',
-                      'Remote publishing disabled: no hosting provider is chosen yet (G3). Local publishing still works.',
-                      'Remote-Veröffentlichung deaktiviert: für G3 ist noch kein Hosting-Anbieter gewählt. Die lokale Veröffentlichung funktioniert weiter.'
+                      'Publicación remota desactivada: no hay proveedor de hosting elegido. La publicación local sigue funcionando.',
+                      'Remote publishing disabled: no hosting provider is chosen yet. Local publishing still works.',
+                      'Remote-Veröffentlichung deaktiviert: für das Hosting ist noch kein Anbieter gewählt. Die lokale Veröffentlichung funktioniert weiter.'
                     )
                   : t(
                       'El proveedor remoto publica la release ya construida y sus credenciales viven sólo en el servidor.',

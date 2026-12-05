@@ -24,7 +24,7 @@
  * su papel es iniciar el turno y reflejar lo que decidió el móvil.
  *
  * No cubre el túnel ni `--remote`: el pair sólo funciona en loopback, y C8 no
- * pide LAN (eso es C2/G3).
+ * pide LAN (eso es C2).
  */
 import fs from 'node:fs';
 import path from 'node:path';

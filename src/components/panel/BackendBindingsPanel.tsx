@@ -4,7 +4,7 @@
  * Muestra lo que el adaptador puede decir sin exponer secretos: proveedor,
  * bindings aprovisionados, migraciones aplicadas/pendientes y **nombres** de las
  * credenciales emitidas. El botón de aprovisionar sólo pide los tres bindings;
- * no elige proveedor: eso sigue siendo G3 y hasta entonces la ruta responde
+ * no elige proveedor: hasta entonces la ruta responde
  * «deshabilitado» salvo que se encienda el doble (`COMMANDER_BACKEND_FAKE=1`).
  */
 import { useCallback, useEffect, useState } from 'react';
@@ -230,7 +230,7 @@ export function BackendBindingsPanel({ projectId, lang = 'es' }: BackendBindings
   const pending = status?.migrations?.pending?.length ?? 0;
 
   // Sin contrato de `/manage` el panel no se dibuja: así una vista que no es de
-  // backend no hereda su mensaje de G3 ni duplica el error de otra sección.
+  // backend no hereda el mensaje del hosting ni duplica el error de otra sección.
   if (!recognized) return null;
 
   return (
@@ -282,9 +282,9 @@ export function BackendBindingsPanel({ projectId, lang = 'es' }: BackendBindings
       {!enabled && !error && (
         <div className="text-[9px] text-[var(--nc-text-dim)]">
           {t(
-            'Sin backend configurado: todavía no hay proveedor elegido (G3); enciende COMMANDER_BACKEND_FAKE=1 para probar el contrato.',
-            'No backend configured: no provider is chosen yet (G3); enable COMMANDER_BACKEND_FAKE=1 to exercise the contract.',
-            'Kein Backend konfiguriert: für G3 ist noch kein Anbieter gewählt; COMMANDER_BACKEND_FAKE=1 aktiviert den Vertragstest.'
+            'Sin backend configurado: todavía no hay proveedor elegido; enciende COMMANDER_BACKEND_FAKE=1 para probar el contrato.',
+            'No backend configured: no provider is chosen yet; enable COMMANDER_BACKEND_FAKE=1 to exercise the contract.',
+            'Kein Backend konfiguriert: für das Backend ist noch kein Anbieter gewählt; COMMANDER_BACKEND_FAKE=1 aktiviert den Vertragstest.'
           )}
         </div>
       )}

@@ -281,7 +281,7 @@ async function main(): Promise<void> {
     console.log(`Fallaron: ${failed.map((result) => result.criterion).join(' · ')}`);
     process.exitCode = 1;
   } else {
-    console.log('Sin proveedor: adaptador local en memoria. El criterio de entrega entre clientes sigue abierto hasta G3.');
+    console.log('Sin proveedor: adaptador local en memoria. El criterio de entrega entre clientes sigue abierto hasta que haya proveedor real.');
   }
 }
 

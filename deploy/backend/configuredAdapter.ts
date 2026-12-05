@@ -1,7 +1,7 @@
 /**
  * Selección del adaptador de backend gestionado (PL3).
  *
- * Hoy no hay proveedor elegido: G3 sigue sin iniciar. El único adaptador que
+ * Hoy no hay proveedor elegido: no hay adaptador real conectado. El único adaptador que
  * se puede encender es el doble en memoria, de modo que la suite y el arnés
  * HTTP prueban el contrato sin cuenta y sin red.
  *

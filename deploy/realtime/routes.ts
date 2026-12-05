@@ -37,7 +37,7 @@ function notEnabled(res: Response) {
   return res.status(503).json({
     success: false,
     error:
-      'El realtime de apps no está habilitado: todavía no hay proveedor elegido (G3). ' +
+      'El realtime de apps no está habilitado: todavía no hay proveedor elegido. ' +
       `Enciende el adaptador local con ${REALTIME_LOCAL_FLAG}=1 para probar el contrato.`,
   });
 }

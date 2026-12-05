@@ -202,7 +202,7 @@ Capturar: la salida de los cuatro comandos y el `git rev-parse HEAD` usado.
 | `docs/vscode-extension-f4a.md` | Estado final: los cinco criterios verificados en VS Code limpio, enlace al recibo; reemplazar «Evidencia que falta» y la nota de «no se ejecutaron las tres tareas» |
 | `ROADMAP.md` §3 · F4 | Encabezado `7/11` → `11/11` y «Parcial» → «Hecho y verificado en VS Code»; las casillas C1–C4 de 4A pasan a `[x]` (C5 ya está) |
 | `ROADMAP.md` §1 | Paridad `39/47` → `40/47`; total `73/95 (77 %)` → `74/95 (78 %)`; «4 fases cerradas» → «5 fases cerradas» (F0, PL0, UX 1.0, F2, F4); «7 parciales» → «6 parciales», de donde sale F4 — **hecho el 2026-12-04** |
-| `ROADMAP.md` §10 | «Ahora»: F4A deja de figurar como pendiente de evidencia; queda sólo F3 (tras G2), PL3/G3 y G1 |
+| `ROADMAP.md` §10 | «Ahora»: F4A deja de figurar como pendiente de evidencia; queda sólo F3 (tras G2), PL3 y G1 |
 
 El punto de PL5 sobre los scopes ya está decidido (2026-12-04: se mantiene `repo`; ver
 `ROADMAP.md` §4 · PL5), así que no hay nada que mezclar aquí. PL5 tampoco se cerró en F4: su

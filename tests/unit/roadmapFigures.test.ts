@@ -264,7 +264,7 @@ describe('desfase documental del roadmap', () => {
       (sum, phase) => sum + phase.done + (/^F2\b/.test(phase.title) ? phase.open : 0),
       0,
     );
-    // PL1 está fuera del cómputo hasta G3 y PL7 es opcional.
+    // PL1 está fuera del cómputo y PL7 es opcional.
     const platform = frontPhases('ROADMAP.md', /^## 4\./).filter(
       (phase) => !/^PL(1|7)\b/.test(phase.title),
     );

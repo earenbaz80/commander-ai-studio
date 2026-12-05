@@ -54,7 +54,7 @@ Ningún control de §6 se afirma implementado: son **requisitos de diseño** con
 1. **Un solo operador humano** en la máquina anfitriona; el producto sigue siendo local-first.
 2. **Loopback por defecto.** Sin `--remote` ni túnel explícito no hay puerto público (§3.F3, criterio 3).
 3. `--remote` es una **decisión del operador por corrida**, no un valor persistente que se active solo.
-4. Fuera de loopback, el transporte lo pone un **túnel con TLS** (proveedor a decidir en G3); el servidor no implementa su propio TLS.
+4. Fuera de loopback, el transporte lo pone un **túnel con TLS** (proveedor por decidir); el servidor no implementa su propio TLS.
 5. El navegador del escritorio es relativamente de confianza; el del móvil, también, pero **puede perderse**.
 6. No hay autenticación de usuario final: la identidad es el **dispositivo emparejado**, no una cuenta.
 7. La sesión es única; no hay aislamiento entre inquilinos (eso es F5/PL3 y no se simula aquí).
@@ -190,13 +190,13 @@ G2 se cierra cuando exista una revisión que, sobre este documento:
 
 **Lo que no cierra G2:** este documento, que exista el endpoint de pair, que los tests de Origin/caducidad estén en verde, o que el cliente web funcione en loopback. G2 es una **decisión de revisión**, no un artefacto.
 
-**Preparación de la revisión:** [`receipts/G2-REVIEW-2026-11-25.md`](receipts/G2-REVIEW-2026-11-25.md) — recorrido T1–T12 sobre el código del pair, tres hallazgos y **veredicto propuesto** (pasa con condiciones, limitado a loopback), sin firma; la mitad remota sigue abierta hasta G3.
+**Preparación de la revisión:** [`receipts/G2-REVIEW-2026-11-25.md`](receipts/G2-REVIEW-2026-11-25.md) — recorrido T1–T12 sobre el código del pair, tres hallazgos y **veredicto propuesto** (pasa con condiciones, limitado a loopback), sin firma; la mitad remota sigue abierta.
 
 ## 9. Riesgos residuales y decisiones abiertas
 
 | Tema | Estado | Qué falta |
 | --- | --- | --- |
-| Terminación TLS | Abierto | Proveedor de túnel (G3): quién termina TLS y qué cabeceras reescribe |
+| Terminación TLS | Abierto | Proveedor de túnel: quién termina TLS y qué cabeceras reescribe |
 | `--remote` en release | Bloqueado | Esta revisión; sin veredicto «pasa» no se publica |
 | Vida de la cookie (30 días) | Propuesto | Decidir si se acorta y si se exige re-pair tras revocar todos los dispositivos |
 | QR en pantalla compartida | Residual | Aviso en la UI al generar el enlace; no hay control técnico |

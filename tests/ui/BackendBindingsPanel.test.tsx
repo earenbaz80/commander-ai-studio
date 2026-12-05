@@ -2,7 +2,7 @@
  * Panel de bindings del backend gestionado (PL3) dentro de Publicar.
  *
  * Cubre lo que el usuario ve y puede hacer sin que un secreto llegue al
- * cliente: deshabilitado mientras no hay proveedor (G3), bindings y
+ * cliente: deshabilitado mientras no hay proveedor, bindings y
  * migraciones con el doble encendido, y aprovisionar llamando a la ruta y
  * reflejando el estado nuevo. Los valores de las credenciales no se muestran
  * nunca; sólo sus nombres.

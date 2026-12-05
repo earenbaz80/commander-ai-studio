@@ -28,7 +28,7 @@ export interface BackendRouterOptions {
   /**
    * Destino de los valores rotados: el entorno de la app publicada, nunca la
    * respuesta HTTP. Por defecto van a `createPendingDeploymentSink`, que los
-   * guarda en memoria hasta que G3 conecte el despliegue.
+   * guarda en memoria hasta que se conecte un proveedor de despliegue.
    */
   createSink?: (projectId: string) => BackendSecretSink;
 }
@@ -54,7 +54,7 @@ function notEnabled(res: Response) {
   return res.status(503).json({
     success: false,
     error:
-      'El backend gestionado no está habilitado: todavía no hay proveedor elegido (G3). ' +
+      'El backend gestionado no está habilitado: todavía no hay proveedor elegido. ' +
       `Enciende el doble con ${BACKEND_FAKE_FLAG}=1 para probar el contrato.`
   });
 }

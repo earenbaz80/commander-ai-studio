@@ -109,7 +109,7 @@ El panel **Publicar** crea releases locales inmutables y las sirve bajo
 local no pide credenciales ni cuenta.
 
 La publicación remota está **desactivada**: Vercel se retiró del árbol el
-2026-12-05 y G3 todavía no eligió proveedor. `GET /api/deploy/status` responde
+2026-12-05 y todavía no hay proveedor elegido. `GET /api/deploy/status` responde
 `provider: none` y `configured: false`, la UI explica que no hay destino remoto
 y las rutas de preview, producción, rollback y logs responden `400` con «No hay
 proveedor de hosting elegido». No hay fallback fake ni se finge un deployment.
@@ -441,7 +441,7 @@ npm run check:pending -- --json    # mismo informe, legible por máquina
 
 - **`check:pending`** (`tsx scripts/verify-pending.ts`, sin `--run`) lee cada `- [ ]` del roadmap y exige una correspondencia 1:1 con el registro: falla con exit 1 si una casilla nueva no tiene entrada, si una entrada ya no es una casilla pendiente o si una subcadena `match` casa con más de una casilla. No usa red ni credenciales y no toca el roadmap; en CI es el paso **Pendientes del roadmap (registro)**. Después del guard, imprime las 28 entradas con su estado: `verificada` (el check corrió en verde), `lista` (tiene check y le faltan sólo las credenciales para `--run`), `bloqueada` (tiene check y le falta su requisito; con `--json` se ven además las variables ausentes) o `manual` (no hay nada que ejecutar todavía y se muestra el requisito exacto).
 - **`verify:pending`** (`--run`) recorre el mismo registro y ejecuta sólo los checks cuyo requisito está presente; los demás quedan `bloqueada` con el motivo, sin fallar por ello. Sale con 1 si algún check corrió y falló; los que no tienen su requisito no cuentan como fallo.
-- **Qué ejecuta hoy**: **ningún check**. Las **28** casillas abiertas son `manual` con su requisito: F5, PL3, PL4, PL6 y PL7 esperan proveedor, adaptador o decisión de producto (G3), y las tres de PL1 esperan un proveedor de hosting tras retirarse Vercel el 2026-12-05. La evidencia local que no cuenta para la casilla —dobles en memoria y el adaptador realtime local— aparece como `note` en su entrada.
+- **Qué ejecuta hoy**: **ningún check**. Las **28** casillas abiertas son `manual` con su requisito: F5, PL3, PL4, PL6 y PL7 esperan adaptador o decisión de producto, y las tres de PL1 esperan un adaptador remoto tras retirarse Vercel el 2026-12-05. La evidencia local que no cuenta para la casilla —dobles en memoria y el adaptador realtime local— aparece como `note` en su entrada.
 - **Borradores de recibo**: un check en verde deja `docs/parity/receipts/<PREFIJO>-<AAAA-MM-DD>.md` con lo que el verificador ya imprimió (criterio, commit, `dirty`, Node, SO, comando, salida) y un aviso de que es un borrador sin revisar. Nunca pisa un archivo existente: si ya hay un recibo para esa fecha, avisa con la ruta y no escribe, así que el recibo definitivo (o el de otra corrida del mismo día) queda intacto. Hoy no hay ningún prefijo activo, así que una corrida de `verify:pending` no escribe borradores: el prefijo de PL1 salió con Vercel (2026-12-05) y el de PL5 al cerrarse su casilla (2026-12-04).
 - **Lo que no hace**: no marca casillas, no decide si el criterio del roadmap se cumplió y no sustituye la revisión humana: el borrador no es evidencia por sí solo. El recibo definitivo —el que se cita al marcar la casilla— se completa a mano en `docs/parity/receipts/`, y sólo entonces se toca el roadmap.
 

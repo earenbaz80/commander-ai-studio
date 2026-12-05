@@ -4,7 +4,7 @@
  * Es la app que el roadmap pide como referencia: registro/login, una fila
  * propia, un archivo propio y logout, con el aislamiento que debe cumplir
  * cualquier proveedor real. No elige proveedor ni despliega nada: corre local
- * sobre SQLite (`node:sqlite`) porque el adaptador real se decide en G3.
+ * sobre SQLite (`node:sqlite`) porque todavía no hay adaptador real elegido.
  *
  * Dos niveles de aislamiento, y el servidor decide ambos:
  *
