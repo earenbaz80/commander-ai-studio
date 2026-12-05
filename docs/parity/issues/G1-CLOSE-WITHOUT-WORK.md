@@ -228,6 +228,34 @@ Corrió sobre `9c2d3fd*` con el árbol sucio (el arreglo de `cwd` aún sin commi
 
 La tanda previa con `nvidia/llama-3.1-nemotron-70b-instruct` no se registra: ese id no figura en `/v1/models` de NIM (31 modelos), el endpoint devolvía turnos vacíos y sus filas se descartaron.
 
+#### Tras el arreglo del `cwd` de `shell.run` (2026-12-05)
+
+Misma tanda sobre `5f177c5` con el árbol limpio, ya con el `cwd` resuelto:
+
+| Corrida | Pasos | Tools | Cierre | Checks | `diffs` |
+| --- | ---: | ---: | --- | ---: | --- |
+| T2-1 | 30 | 12 | **`model` / `completed`** | 4/4 | `slug.mjs`, `slug.test.mjs` |
+| T2-2 | 34 | 13 | `budget` / `error` | 4/4 | `slug.mjs`, `slug.test.mjs` |
+| T2-3 | 34 | 14 | `budget` / `error` | 4/4 | `slug.mjs`, `slug.test.mjs` |
+
+- **T2-1 cierra limpio en 30 pasos**, con las dos ediciones y `shell.run` al final: es el paso que antes fallaba por el `cwd` relativo al repo, y aquí corrió sin error.
+- **T2-2 y T2-3 ya no agotan por `cap`** sino por `budget`, con el detalle «Se agotó el presupuesto de pasos antes de ejecutar las tools» a los 34 pasos.
+- **Desaparecen los dos errores de `cwd`** de la tanda anterior. Queda uno distinto en T2-2: `fs.edit` sobre `tests/slug.test.mjs` —la ruta del workspace sin su tramo `tmp-evals/T2-…`—, que el recorte de prefijo no corrige porque no lo incluye; el modelo lo resolvió en el turno siguiente y las dos ediciones quedaron aplicadas.
+
+#### Segunda tanda tras el arreglo (2026-12-05)
+
+Repetición con el mismo modelo y presupuesto, sobre `5f177c5*` con el árbol sucio (las filas de esta tanda aún sin commitear). Duración p50 59,8 s.
+
+| Corrida | Pasos | Tools | Cierre | Checks | `diffs` | Errores |
+| --- | ---: | ---: | --- | ---: | --- | ---: |
+| T2-1 | 25 | 10 | `model` / `completed` | 4/4 | `slug.mjs`, `slug.test.mjs` | 0 |
+| T2-2 | 23 | 9 | `model` / `completed` | 4/4 | `slug.mjs`, `slug.test.mjs` | 0 |
+| T2-3 | 24 | 10 | `model` / `completed` | 4/4 | `slug.mjs`, `slug.test.mjs` | 0 |
+
+- **T2 3/3 en `model`/`completed`**, con 23–25 pasos, muy por debajo del tope, y `toolErrors` vacío en las tres.
+- Las tres siguieron la misma secuencia: lecturas, `fs.list`, un `fs.edit` por archivo, verificación y `shell.run` al final.
+- Las filas no guardan el `cwd` que pasó el modelo, así que no puede afirmarse que usara la forma relativa al repo; lo que sí se ve es que `shell.run` corrió sin error en las tres. El caso concreto queda cubierto por el test de `tests/agentTools.test.ts`.
+
 **No aprueba T2 ni cambia nada de su evaluación:** la ficha mide el modelo de la baseline (`nemotron-3.5-lightning-30b-a3b`), que sigue **0/3** con 1/4 checks. Los cuatro checks, su enunciado, la ficha y la casilla de T2 quedan intactos; las filas están en `evals/baseline-results.jsonl` (commit `008f954`).
 
 ## Evidencia de la instrumentación
