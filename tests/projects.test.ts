@@ -125,6 +125,72 @@ test('projects: rootHint no permite escapar del root hinted', () => {
   assert.throws(() => resolveProjectPath('../../windows', projA), /fuera de los proyectos/);
 });
 
+test('projects: prefiere la raíz donde el archivo existe y no duplica la ruta', () => {
+  // Caso T2: el workspace es una carpeta anidada y el modelo pasa la ruta
+  // relativa a la raíz del repo. Antes se devolvía `projA/src/src/app.ts`.
+  const workspace = path.join(projA, 'src');
+  const r = resolveProjectPath('src/app.ts', workspace);
+  assert.equal(fs.realpathSync.native(r.abs), fs.realpathSync.native(path.join(projA, 'src', 'app.ts')));
+  assert.equal(fs.realpathSync.native(r.root), fs.realpathSync.native(projA));
+});
+
+test('projects: una ruta repetida que existe de verdad no se corrige', () => {
+  // Si el archivo existe con la ruta tal cual, se respeta: la preferencia es
+  // por existencia, no por adivinar qué tramo sobra.
+  fs.mkdirSync(path.join(projA, 'src', 'src'), { recursive: true });
+  const repeated = path.join(projA, 'src', 'src', 'app.ts');
+  fs.writeFileSync(repeated, 'export const doble = 1;', 'utf8');
+  try {
+    const r = resolveProjectPath('src/src/app.ts', path.join(projA, 'src'));
+    assert.equal(fs.realpathSync.native(r.abs), fs.realpathSync.native(repeated));
+  } finally {
+    fs.rmSync(path.join(projA, 'src', 'src'), { recursive: true, force: true });
+  }
+});
+
+test('projects: un destino nuevo relativo al repo no se duplica contra el workspace', () => {
+  // `fs.write` de un archivo que todavía no existe: la ruta relativa al repo
+  // debe caer en el workspace, no en `workspace/src/src/…`.
+  const workspace = path.join(projA, 'src');
+  const r = resolveProjectPath('src/nuevo.mjs', workspace);
+  assert.equal(r.abs, path.join(workspace, 'nuevo.mjs'));
+  assert.equal(r.root, workspace);
+  fs.writeFileSync(r.abs, 'export const nuevo = 1;', 'utf8');
+  try {
+    assert.ok(fs.existsSync(path.join(workspace, 'nuevo.mjs')));
+    assert.equal(fs.existsSync(path.join(workspace, 'src', 'nuevo.mjs')), false);
+    // Con el archivo ya creado, la misma ruta resuelve igual (existencia primero).
+    assert.equal(resolveProjectPath('src/nuevo.mjs', workspace).abs, r.abs);
+  } finally {
+    fs.rmSync(r.abs, { force: true });
+  }
+});
+
+test('projects: src/../x no se recorta como prefijo del workspace', () => {
+  // El texto crudo empieza por `src/`, pero los segmentos normalizados son `x`:
+  // quitarlo resolvería `projA/x` en vez de `projA/src/x`.
+  const workspace = path.join(projA, 'src');
+  const r = resolveProjectPath('src/../x.mjs', workspace);
+  assert.equal(r.abs, path.join(workspace, 'x.mjs'));
+  assert.equal(r.root, workspace);
+  assert.equal(fs.existsSync(path.join(projA, 'x.mjs')), false);
+});
+
+test('projects: un destino nuevo sin prefijo del workspace no se reescribe', () => {
+  const workspace = path.join(projA, 'src');
+  const r = resolveProjectPath('otra/carpeta/nota.txt', workspace);
+  assert.equal(r.abs, path.join(workspace, 'otra', 'carpeta', 'nota.txt'));
+  assert.equal(r.root, workspace);
+});
+
+test('projects: sin coincidencia existente devuelve la primera raíz que la contiene', () => {
+  const workspace = path.join(projA, 'src');
+  const r = resolveProjectPath('nuevo.txt', workspace);
+  assert.equal(r.abs, path.join(workspace, 'nuevo.txt'));
+  assert.equal(r.root, workspace);
+  assert.equal(fs.existsSync(r.abs), false);
+});
+
 test('projects: removableRoots excluye cwd y env roots', () => {
   const removable = removableRoots();
   const cwdReal = fs.realpathSync.native(process.cwd()).replace(/\\/g, '/').toLowerCase();

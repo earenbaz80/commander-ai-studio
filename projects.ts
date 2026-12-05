@@ -169,10 +169,81 @@ export function isInsideRoots(abs: string, roots = listRoots()): boolean {
 
 /**
  * Resuelve una ruta de input contra los roots permitidos.
- * - rutas relativas: se prueban contra cada root (gana el primero que contiene la ruta)
+ * - rutas relativas: se prueban contra cada root; gana el primero donde el
+ *   archivo existe y, si no existe en ninguno, el primero que la contiene
+ * - si la ruta literal no existe y empieza con la ruta del workspace medida
+ *   desde una raíz registrada, se prueba sin ese prefijo (destino nuevo)
  * - rutas absolutas: deben caer dentro de un root
  * Lanza si escapa del sandbox.
  */
+/** Primer root donde la ruta existe, ya canonicalizada; `null` si no existe. */
+function resolveExisting(input: string, roots: string[]): { abs: string; root: string } | null {
+  for (const root of roots) {
+    const abs = path.resolve(root, input);
+    if (!withinRoot(abs, root)) continue;
+    if (!fs.existsSync(abs)) continue;
+    // El destino real (symlinks) también debe estar dentro del root.
+    let real: string;
+    try {
+      real = fs.realpathSync.native(abs);
+    } catch {
+      continue;
+    }
+    let realRoot: string;
+    try {
+      realRoot = fs.realpathSync.native(root);
+    } catch {
+      realRoot = root;
+    }
+    if (!withinRoot(real, realRoot)) throw new Error('Path fuera del proyecto (symlink)');
+    return { abs: real, root: realRoot };
+  }
+  return null;
+}
+
+/** Primera root que contiene la ruta, exista o no (destino por crear). */
+function resolvePending(input: string, roots: string[]): { abs: string; root: string } | null {
+  for (const root of roots) {
+    const abs = path.resolve(root, input);
+    if (withinRoot(abs, root)) return { abs, root };
+  }
+  return null;
+}
+
+/**
+ * Si `raw` empieza con la ruta del workspace medida desde una raíz que lo
+ * contiene, devuelve el resto. Es lo que pasa cuando el modelo escribe la ruta
+ * relativa al repo y el workspace es una carpeta anidada.
+ */
+function withoutWorkspacePrefix(raw: string, rootHint: string | undefined, roots: string[]): string | null {
+  if (!rootHint) return null;
+  let workspace: string;
+  try {
+    workspace = normalizeRoot(rootHint);
+  } catch {
+    return null;
+  }
+  // Normalizar los segmentos antes de comparar: `src/../x` empieza por `src/`
+  // en texto crudo, pero no está dentro de `src`; recortarlo resolvía fuera.
+  const normalized = path.posix.normalize(raw.replace(/\\/g, '/'));
+  if (!normalized || normalized === '.' || normalized === '..' || normalized.startsWith('../')) return null;
+  const escapes = (value: string) => !value || value === '.' || value === '..' || value.startsWith('../');
+  for (const root of roots) {
+    const rel = path.relative(path.resolve(root), workspace);
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) continue;
+    const prefix = rel.split(path.sep).join('/');
+    const starts = process.platform === 'win32'
+      ? normalized.toLowerCase().startsWith(`${prefix.toLowerCase()}/`)
+      : normalized.startsWith(`${prefix}/`);
+    if (!starts) continue;
+    const rest = path.posix.normalize(normalized.slice(prefix.length + 1));
+    // Un resto que sale del workspace (`..`) no es una ruta relativa al repo.
+    if (escapes(rest)) continue;
+    return rest;
+  }
+  return null;
+}
+
 export function resolveProjectPath(
   inputPath: string,
   rootHint?: string,
@@ -190,31 +261,23 @@ export function resolveProjectPath(
       ? dedupe([normalizeRoot(rootHint), ...listRoots()])
       : listRoots();
 
-  for (const root of roots) {
-    const abs = path.resolve(root, raw);
-    if (!withinRoot(abs, root)) continue;
+  // Una ruta relativa a otra raíz registrada —p. ej. la ruta del workspace
+  // medida desde la raíz del repo— no tiene por qué existir bajo el `rootHint`;
+  // devolverla igual la duplicaba (`workspace/tests/tmp-evals/…`). Manda la ruta
+  // tal cual si existe; después la misma sin el prefijo del workspace, que es lo
+  // que cubre `fs.write` de un archivo nuevo; y si ninguna existe, la primera
+  // raíz que contiene el destino por crear.
+  const direct = resolveExisting(raw, roots);
+  if (direct) return direct;
 
-    // Si el archivo existe, el destino real (symlinks) también debe estar dentro del root.
-    if (fs.existsSync(abs)) {
-      let real: string;
-      try {
-        real = fs.realpathSync.native(abs);
-      } catch {
-        continue;
-      }
-      let realRoot: string;
-      try {
-        realRoot = fs.realpathSync.native(root);
-      } catch {
-        realRoot = root;
-      }
-      if (!withinRoot(real, realRoot)) throw new Error('Path fuera del proyecto (symlink)');
-      return { abs: real, root: realRoot };
-    }
-
-    return { abs, root };
+  const stripped = withoutWorkspacePrefix(raw, rootHint, roots);
+  if (stripped) {
+    const repaired = resolveExisting(stripped, roots);
+    if (repaired) return repaired;
   }
 
+  const pending = resolvePending(stripped ?? raw, roots);
+  if (pending) return pending;
   throw new Error('Path fuera de los proyectos permitidos');
 }
 
