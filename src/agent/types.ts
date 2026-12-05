@@ -130,6 +130,18 @@ export interface AgentPlanItem {
   done: boolean;
 }
 
+/**
+ * Contrato opt-in de trabajo aplicado.
+ *
+ * Las rutas son relativas a `cwd` (o absolutas) y deben aparecer en una
+ * edición aplicada con `fs.edit`/`fs.write` antes de aceptar el cierre. Sin
+ * contrato, el gate no interviene: una tarea de revisión puede cerrar sin
+ * tocar archivos.
+ */
+export interface WorkContract {
+  requiredPaths: string[];
+}
+
 export interface AgentTask {
   id: string;
   goal: string;
@@ -144,6 +156,8 @@ export interface AgentTask {
    * sesión nueva titulada con el prompt entero.
    */
   persistThread?: boolean;
+  /** Gate opt-in: rutas que deben haberse editado antes de cerrar. */
+  workContract?: WorkContract;
 }
 
 export interface AgentState {

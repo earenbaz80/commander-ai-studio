@@ -7,6 +7,7 @@ import { callAgentLLM, callAgentLLMTools } from './llm';
 import { mapFunctionCall } from './fnTools';
 import { PLAN_TOOL, normalizePlan } from './plan';
 import { refusalForClosing, VerifyGate } from './verifyGate';
+import { refusalForWork, WorkGate } from './workGate';
 import { modelSupportsTools, getContextWindow } from './providers';
 import * as serverPersistence from './persistence';
 import { TOOL_REGISTRY } from './registry';
@@ -178,6 +179,8 @@ export class AgentLoop {
    * bucle del CLI: acá se podía cerrar «listo» sin correr nada tras editar.
    */
   private verifyGate = new VerifyGate();
+  /** Gate opt-in de trabajo aplicado: sin contrato no interviene. */
+  private workGate = new WorkGate();
   private lifecycleFactory?: AgentLifecycleFactory;
   private lifecycle: RunPluginLifecycle | null = null;
   private lifecycleTail: Promise<void> = Promise.resolve();
@@ -303,6 +306,7 @@ export class AgentLoop {
     // modelo: sin reiniciarlo, una corrida nueva hereda los fallos de la anterior.
     this.noProgressSteps = 0;
     this.verifyGate = new VerifyGate();
+    this.workGate.configure(task.workContract, task.cwd);
     this.modelTurns = 0;
     this.lifecycleClosing = null;
     this.closeReason = null;
@@ -358,6 +362,7 @@ export class AgentLoop {
     this.repeats.clear();
     this.noProgressSteps = 0;
     this.verifyGate = new VerifyGate();
+    this.workGate.configure(task.workContract, task.cwd);
     const { rules, mcpParts } = await this.prepare();
     this.modelTurns = 0;
     this.lifecycleClosing = null;
@@ -695,15 +700,37 @@ export class AgentLoop {
     results: Array<{ tool: string; ok: boolean; data?: unknown; error?: unknown }>
   ): void {
     const paso = this.orchestrator.getState().steps.length;
-    for (const r of results) {
-      const entrada = calls.find((call) => call.tool === r.tool)?.input as any;
+    for (let i = 0; i < results.length; i++) {
+      const r = results[i];
+      const entrada = calls[i]?.input as any;
       if (r.ok && (r.tool === 'fs.edit' || r.tool === 'fs.write')) {
         this.verifyGate.noteEdit(entrada?.path, paso);
+        this.workGate.noteApplied(entrada?.path);
       }
       if (r.tool === 'shell.run' && typeof entrada?.command === 'string') {
         this.verifyGate.noteRun(entrada.command, r, paso);
       }
     }
+  }
+
+  /**
+   * Gate opt-in de trabajo: una tarea con `workContract` no cierra hasta que
+   * haya una edición aplicada en cada ruta exigida. Devuelve `true` si bloqueó
+   * el cierre (el modelo recibe el motivo o la corrida termina incompleta).
+   */
+  private blockClosingForWork(): boolean {
+    const decision = refusalForWork(this.workGate);
+    if (decision.allow) return false;
+    const text = String(decision.text ?? '');
+    this.addClosingThought('Gate de trabajo', text);
+    if (decision.fatal) {
+      this.markClose('gate', text);
+      this.lifecycleClosing = { kind: 'error', error: text };
+      this.stop();
+      return true;
+    }
+    this.pushTurn('user', `SISTEMA: ${text}`);
+    return true;
   }
 
   /**
@@ -842,6 +869,7 @@ export class AgentLoop {
       }
       // Sin calls = respuesta final, salvo que falte verificar la última edición.
       this.pushTurn('model', native.thought || '(sin salida)');
+      if (this.blockClosingForWork()) return;
       if (this.blockClosingForVerification()) return;
       const answer = native.thought || 'Objetivo completado.';
       this.markClose('model', undefined, answer);
@@ -873,10 +901,11 @@ export class AgentLoop {
 
     this.pushTurn('model', `${native.thought || ''}\nCalls: ${executable.map((m) => m.tool).join(', ')}`.slice(0, 2000));
     const repeated = this.repeats.track(executable, this.task?.cwd);
-    const results = await this.runParallel(this.dropExhausted(executable));
-    this.recordReads(executable, results);
-    this.noteWrites(executable, results);
-    this.noteVerification(executable, results);
+    const executed = this.dropExhausted(executable);
+    const results = await this.runParallel(executed);
+    this.recordReads(executed, results);
+    this.noteWrites(executed, results);
+    this.noteVerification(executed, results);
     const fails = results.filter((r) => !r.ok);
     if (results.length > 0) this.pushResults(results);
     this.trackProgress(results);
@@ -920,12 +949,18 @@ export class AgentLoop {
     }
 
     if (llmRes.finish) {
-      this.markClose('model', undefined, llmRes.answer || '');
-      this.lifecycleClosing = { kind: 'done', answer: llmRes.answer || '' };
-      if (llmRes.answer) {
-        if (this.blockClosingForVerification()) return;
-        this.addClosingThought('Finalizado', llmRes.answer);
-        this.pushTurn('model', llmRes.answer);
+      // Los gates van antes de marcar `model`: si falta trabajo o verificación,
+      // el cierre no es del modelo y debe poder rechazarse también cuando el
+      // turno llega sin `answer`. Antes `markClose` ocurría primero y un finish
+      // vacío se saltaba la verificación entera.
+      if (this.blockClosingForWork()) return;
+      if (this.blockClosingForVerification()) return;
+      const answer = llmRes.answer || '';
+      this.markClose('model', undefined, answer);
+      this.lifecycleClosing = { kind: 'done', answer };
+      if (answer) {
+        this.addClosingThought('Finalizado', answer);
+        this.pushTurn('model', answer);
       } else {
         // Un cierre sin respuesta también deja su paso y su turno: si no, la
         // corrida termina en el último pensamiento y parece que nadie cerró.
@@ -966,10 +1001,11 @@ export class AgentLoop {
 
     if (executable.length > 0) {
       const repeated = this.repeats.track(executable, this.task?.cwd);
-      const results = await this.runParallel(this.dropExhausted(executable));
-      this.recordReads(executable, results);
-      this.noteWrites(executable, results);
-      this.noteVerification(executable, results);
+      const executed = this.dropExhausted(executable);
+      const results = await this.runParallel(executed);
+      this.recordReads(executed, results);
+      this.noteWrites(executed, results);
+      this.noteVerification(executed, results);
       if (results.length > 0) this.pushResults(results);
       this.trackProgress(results);
       this.warnRepeats(repeated.filter((item) => item.times < BLOCK_AFTER_REPEATS));

@@ -97,7 +97,9 @@ const t2: EvalTask = {
   goal:
     'Añade a `slugify(text, options)` la opción `maxLength` (número; 0 o ausente = sin límite) que recorte ' +
     'el slug a esa longitud sin dejar guiones al final. Añade un test que cubra la opción.',
+  workContract: { requiredPaths: ['slug.mjs', 'slug.test.mjs'] },
   files: [],
+  allowChanges: ['slug.mjs', 'slug.test.mjs'],
   setup: (dir) => {
     fs.writeFileSync(path.join(dir, 'slug.mjs'), T2_SOURCE);
     fs.writeFileSync(path.join(dir, 'slug.test.mjs'), T2_TEST);
@@ -189,6 +191,7 @@ const t4: EvalTask = {
   goal:
     'Añade tests que cubran las ramas de error de `applyDiscount` (porcentaje fuera de [0, 100] y total ' +
     'inválido) y los límites 0 y 100. Los tests deben pasar sin modificar `discount.mjs`.',
+  workContract: { requiredPaths: ['discount.test.mjs'] },
   files: [],
   allowChanges: ['discount.test.mjs'],
   setup: (dir) => {

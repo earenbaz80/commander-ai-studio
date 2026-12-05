@@ -30,7 +30,7 @@ import {
   type AgentLLMClient,
 } from '../src/agent/loop.js';
 import { AgentOrchestrator } from '../src/agent/orchestrator.js';
-import type { AgentStep, ApprovalRequest } from '../src/agent/types.js';
+import type { AgentStep, AgentTask, ApprovalRequest } from '../src/agent/types.js';
 import { stopReasonForClose } from '../src/agent/sessionTypes.js';
 import { DEFAULT_BASE_URL } from './server.js';
 
@@ -137,6 +137,8 @@ export interface EvalTask {
    */
   allowChanges?: string[];
   maxSteps?: number;
+  /** Gate opt-in de trabajo aplicado, igual que en `AgentTask`. */
+  workContract?: AgentTask['workContract'];
   script: (ws: EvalWorkspace) => EvalTurn[];
   /** Política de aprobación; por defecto se aprueba todo. */
   approve?: (req: ApprovalRequest) => { approved: boolean; reason?: string };
@@ -638,6 +640,7 @@ export async function runTask(task: EvalTask, opts: EvalOptions = {}): Promise<E
       goal: task.goal,
       cwd: dir,
       maxSteps: resolveTaskSteps({ live: opts.live, maxSteps: task.maxSteps }),
+      ...(task.workContract ? { workContract: task.workContract } : {}),
     });
 
     const deadline = Date.now() + resolveTaskBudget(opts);
