@@ -273,6 +273,8 @@ Foto del árbol en esa fecha; el estado actual está en §1 y §3.
 
 ### 8.4 Superficies y continuidad
 
+> **Foto histórica (2026-11-07).** Esta tabla no describe el estado actual; ése está en §1 y §3–§4.
+
 | Capacidad | Commander | OpenCode | Antigravity | Freebuff |
 | --- | --- | --- | --- | --- |
 | App de escritorio | **V** (Electron/Tauri) | **V** | **V** (App) | **V** (Desktop) |
@@ -285,6 +287,8 @@ Foto del árbol en esa fecha; el estado actual está en §1 y §3.
 | SDK / automatización programática | **P** (CLI `--json` + HTTP) | **P** (API del servidor) | **V** (SDK Python) | **V** (`@codebuff/sdk`) |
 
 ### 8.5 Agente y verificación
+
+> **Foto histórica (2026-11-07).** Esta tabla no describe el estado actual; ése está en §1 y §3–§4.
 
 | Capacidad | Commander | OpenCode | Antigravity | Freebuff |
 | --- | --- | --- | --- | --- |
@@ -308,6 +312,8 @@ Foto del árbol en esa fecha; el estado actual está en §1 y §3.
 
 ### 8.6 Extensibilidad
 
+> **Foto histórica (2026-11-07).** Esta tabla no describe el estado actual; ése está en §1 y §3–§4.
+
 | Capacidad | Commander | OpenCode | Antigravity | Freebuff |
 | --- | --- | --- | --- | --- |
 | MCP | **V** | **V** | **V** | **V** |
@@ -319,6 +325,8 @@ Foto del árbol en esa fecha; el estado actual está en §1 y §3.
 | SSO / enterprise | **F** | **P** | **V** (SSO/BYOID, VPC-SC, residencia) | **—** |
 
 ### 8.7 Plataforma de apps
+
+> **Foto histórica (2026-11-07).** Esta tabla no describe el estado actual; ése está en §1 y §3–§4.
 
 | Capacidad | Commander | OpenCode | Antigravity | Freebuff |
 | --- | --- | --- | --- | --- |

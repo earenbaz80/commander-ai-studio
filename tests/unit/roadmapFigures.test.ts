@@ -219,6 +219,55 @@ function uxFigures(): { done: number; total: number } {
   return { done: rows.filter((row) => /\*\*Hecho\*\*/.test(row)).length, total: rows.length };
 }
 
+/** Id de una fase a partir del encabezado `### F0 · …` o `### PL0 · …`. */
+function phaseId(title: string): string {
+  const id = /^([A-Z]+\d+)\b/.exec(title)?.[1];
+  if (!id) throw new Error(`ROADMAP.md: no pude extraer el id de la fase «${title}»`);
+  return id;
+}
+
+/**
+ * Una fase está cerrada cuando su estado dice «Hecho» o «verificado», pero no
+ * cuando el propio encabezado declara un límite o una puerta abierta.
+ */
+function isClosedHeading(title: string): boolean {
+  const status = title.split('—').slice(1).join('—');
+  return /Hecho|verificado/i.test(status) && !/en código|con límites|no comprometido|abierto/i.test(status);
+}
+
+type CitedStatus = { phases: number; closed: number; names: string[] };
+
+/** Columna «Cerradas» de una fila de §1: `3 (F0, F2, F4)`. */
+function citedPhaseStatus(front: string): CitedStatus {
+  const row = read('ROADMAP.md')
+    .split(/\r?\n/)
+    .find((line) => line.startsWith(`| ${front} `));
+  if (!row) throw new Error(`ROADMAP.md §1: falta la fila «${front}»`);
+  const cells = row.split('|').map((cell) => cell.trim());
+  const phases = Number(cells[2]);
+  const status = /^(\d+)\s*\(([^)]*)\)$/.exec(cells[3]);
+  if (!Number.isFinite(phases) || !status) {
+    throw new Error(`ROADMAP.md §1: la fila «${front}» no trae una celda «Cerradas» válida: ${cells[3]}`);
+  }
+  const names = status[2]
+    .split(',')
+    .map((name) => name.trim())
+    .filter(Boolean);
+  return { phases, closed: Number(status[1]), names };
+}
+
+/** Celda del total de §1: `6/8 en alcance`. */
+function citedTotalStatus(): { closed: number; inScope: number } {
+  const row = read('ROADMAP.md')
+    .split(/\r?\n/)
+    .find((line) => line.startsWith('| **Total**'));
+  if (!row) throw new Error('ROADMAP.md §1: falta la fila del total');
+  const cells = row.split('|').map((cell) => cell.trim());
+  const status = /^(\d+)\/(\d+)\s+en alcance$/.exec(cells[3].replace(/\*/g, ''));
+  if (!status) throw new Error(`ROADMAP.md §1: el total no trae «n/m en alcance»: ${cells[3]}`);
+  return { closed: Number(status[1]), inScope: Number(status[2]) };
+}
+
 /** Cifras que ROADMAP.md §1 cita para un frente (la última «n/m» de la fila). */
 function citedFront(front: string): { done: number; total: number } {
   const row = read('ROADMAP.md')
@@ -254,6 +303,49 @@ describe('desfase documental del roadmap', () => {
       tableCitation,
       `ROADMAP.md §6: la fila de G1-SUBAGENT-CLOSE debe citar ${latest}`,
     ).toBeDefined();
+  });
+
+  it('la columna «Cerradas» de §1 nombra las fases cerradas reales', () => {
+    const parity = frontPhases('ROADMAP.md', /^## 3\./);
+    const parityInScope = parity.filter((phase) => !/^F6\b/.test(phase.title));
+    const platform = frontPhases('ROADMAP.md', /^## 4\./).filter(
+      (phase) => !/^PL(1|7)\b/.test(phase.title),
+    );
+    const ux = uxFigures();
+
+    const expected = {
+      Paridad: {
+        phases: parity.length,
+        names: parityInScope.filter((phase) => isClosedHeading(phase.title)).map((phase) => phaseId(phase.title)),
+      },
+      Plataforma: {
+        phases: platform.length,
+        names: platform.filter((phase) => isClosedHeading(phase.title)).map((phase) => phaseId(phase.title)),
+      },
+      UX: {
+        phases: 1,
+        names: ux.done === ux.total ? ['UX 1.0'] : [],
+      },
+    };
+
+    for (const [front, figures] of Object.entries(expected)) {
+      const cited = citedPhaseStatus(front);
+      expect(cited.phases, `ROADMAP.md §1: ${front} no declara el número de fases`).toBe(figures.phases);
+      expect(cited.closed, `ROADMAP.md §1: ${front} no declara el número de fases cerradas`).toBe(
+        figures.names.length,
+      );
+      expect(
+        [...cited.names].sort(),
+        `ROADMAP.md §1: ${front} no nombra las fases cerradas reales`,
+      ).toEqual([...figures.names].sort());
+    }
+
+    const total = citedTotalStatus();
+    const closed = expected.Paridad.names.length + expected.Plataforma.names.length + expected.UX.names.length;
+    expect(total.closed, 'ROADMAP.md §1: el total de fases cerradas no cuadra con los frentes').toBe(closed);
+    expect(total.inScope, 'ROADMAP.md §1: el total en alcance no cuadra con las fases').toBe(
+      parityInScope.length + platform.length + 1,
+    );
   });
 
   it('el recuento por frente de §1 cuadra con las casillas y la regla declarada', () => {
