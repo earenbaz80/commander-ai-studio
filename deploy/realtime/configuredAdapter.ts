@@ -13,13 +13,25 @@ import { LocalRealtimeAdapter } from './localAdapter';
 import { REALTIME_LOCAL_FLAG } from './routes';
 import type { RealtimeAdapter } from './types';
 
+/**
+ * TTL de ticket para la verificación local (`npm run verify:realtime-local`).
+ *
+ * Sólo lo lee el adaptador local: con un proveedor real el TTL lo fija el
+ * servicio. Existe para forzar el vencimiento sin esperar los 60 s del default;
+ * un valor vacío, no numérico o ≤ 0 usa el default del contrato.
+ */
+export const REALTIME_TICKET_TTL_ENV = 'COMMANDER_REALTIME_TICKET_TTL_MS';
+
 export function createConfiguredRealtimeAdapter(
   env: NodeJS.ProcessEnv = process.env
 ): RealtimeAdapter | null {
   const flag = String(env[REALTIME_LOCAL_FLAG] ?? '')
     .trim()
     .toLowerCase();
-  if (flag === '1' || flag === 'true') return new LocalRealtimeAdapter();
+  if (flag === '1' || flag === 'true') {
+    const ttl = Number(String(env[REALTIME_TICKET_TTL_ENV] ?? '').trim());
+    return new LocalRealtimeAdapter(Number.isFinite(ttl) && ttl > 0 ? { ticketTtlMs: ttl } : undefined);
+  }
 
   return null;
 }

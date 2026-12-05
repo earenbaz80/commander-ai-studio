@@ -46,9 +46,10 @@ que no tiene es un segundo proceso ni un servicio detrás, y por eso no puede ac
 
 Todas obligatorias; si falta una, la corrida es evidencia local y no cierra nada.
 
-1. **Comando documentado y repetible.** Hoy sólo existen las suites; antes del primer recibo tiene
-   que existir un `npm run verify:realtime-local` (o un `check` nuevo en `scripts/verify-pending.ts`)
-   que levante el servidor y ejecute la secuencia. Una suite con `fetch` inyectado no cuenta.
+1. **Comando documentado y repetible.** `npm run verify:realtime-local`
+   (`scripts/verify-realtime-local.ts`, 2026-12-05) levanta el servidor real en loopback con
+   `COMMANDER_REALTIME_LOCAL=1` y ejecuta la secuencia de los cuatro criterios. Una suite con `fetch`
+   inyectado no cuenta.
 2. **Servidor real en loopback con `COMMANDER_REALTIME_LOCAL=1`.** Sin la bandera las rutas responden
    503 y no hay nada que medir; con ella, el adaptador local es el sistema bajo prueba.
 3. **Un recibo por corrida**, `docs/parity/receipts/PL4-REALTIME-LOCAL-<AAAA-MM-DD>.md`, con una
@@ -56,7 +57,8 @@ Todas obligatorias; si falta una, la corrida es evidencia local y no cierra nada
 4. **Identificación completa:** fecha local/UTC, commit medido, `dirty: false`, `node -v`, SO y el
    comando exacto con su bandera.
 5. **Los códigos, escritos:** 403 del no miembro, 410 del ticket vencido, 409 del reusado, y el
-   `resync`/snapshot de la reconexión. Sin códigos, «funciona» no es medible.
+   `resync`/snapshot de la reconexión. Sin códigos, «funciona» no es medible. El TTL acortado de la
+   corrida (`COMMANDER_REALTIME_TICKET_TTL_MS`) se declara frente al default de 60 s.
 6. **Declaración de alcance:** el recibo dice que no hubo proveedor, que todo corrió en un proceso y
    que el store del snapshot fue el doble en memoria. Sin eso, el recibo se lee como integración.
 7. **El quinto criterio no se toca.** Su casilla sigue `[ ]` con su requisito de G3 aunque la corrida

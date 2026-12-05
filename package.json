@@ -39,6 +39,7 @@
     "build:all": "npm run build && npm run build:server && npm run build:updater && npm run build:electron",
     "preview": "vite preview",
     "deploy:example": "tsx scripts/deploy-example.ts",
+    "verify:realtime-local": "tsx scripts/verify-realtime-local.ts",
     "electron": "electron .",
     "electron:dev": "ELECTRON_START_URL=http://localhost:5173 npm run electron",
     "test": "vitest run",
