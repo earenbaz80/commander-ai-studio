@@ -70,3 +70,28 @@ test('publica una release, la sirve y la promueve a producción', async () => {
   assert.equal(rollback.status, 400, 'sin producción anterior el rollback no finge éxito');
   assert.match(String(rollback.body.error), /anterior/i);
 });
+
+test('exporta la release a ZIP sin proveedor', async () => {
+  const status = await srv.request(
+    'GET',
+    `/api/publish/status?root=${encodeURIComponent(project)}`
+  );
+  const releaseId = status.body.status.preview.id;
+
+  const zip = await srv.request(
+    'GET',
+    `/api/publish/export?root=${encodeURIComponent(project)}&releaseId=${encodeURIComponent(releaseId)}`
+  );
+  assert.equal(zip.status, 200, zip.raw);
+  assert.equal(zip.headers['content-type'], 'application/zip');
+  assert.match(String(zip.headers['content-disposition']), new RegExp(`${releaseId}\\.zip`));
+  assert.equal(zip.headers['cache-control'], 'no-store');
+  assert.equal(zip.raw.startsWith('PK'), true, 'el cuerpo no parece un ZIP');
+
+  const missing = await srv.request(
+    'GET',
+    `/api/publish/export?root=${encodeURIComponent(project)}&releaseId=no-existe`
+  );
+  assert.equal(missing.status, 404, missing.raw);
+  assert.equal(missing.body.success, false);
+});

@@ -3,6 +3,7 @@ import type { Language } from '../../i18n/translations';
 import { BackendBindingsPanel } from './BackendBindingsPanel';
 import {
   AlertTriangle,
+  Download,
   ExternalLink,
   Package,
   RefreshCw,
@@ -304,6 +305,44 @@ export function PublishView({ projectPath, lang = 'es' }: PublishViewProps) {
   const promote = (releaseId: string) => action('production', { releaseId });
   const rollback = () => action('rollback', {});
 
+  const downloadRelease = async (releaseId: string) => {
+    if (!projectPath) return;
+    setBusy(`export-${releaseId}`);
+    setError('');
+    setNotice('');
+    try {
+      const res = await fetch(
+        `/api/publish/export?root=${encodeURIComponent(projectPath)}&releaseId=${encodeURIComponent(releaseId)}`,
+        { credentials: 'include' }
+      );
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(
+          data.error || t('No se pudo exportar la release', 'Could not export the release', 'Release konnte nicht exportiert werden')
+        );
+      }
+      const blob = await res.blob();
+      const disposition = res.headers?.get?.('content-disposition') || '';
+      const fileName =
+        /filename="([^"]+)"/i.exec(disposition)?.[1] || `${status?.project.slug || 'release'}-${releaseId}.zip`;
+      const href = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = href;
+      anchor.download = fileName;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(href), 0);
+      setNotice(t(`ZIP exportado: ${fileName}`, `ZIP exported: ${fileName}`, `ZIP exportiert: ${fileName}`));
+    } catch (e: any) {
+      setError(
+        e?.message || t('No se pudo exportar la release', 'Could not export the release', 'Release konnte nicht exportiert werden')
+      );
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const remoteAction = async (
     kind: 'preview' | 'production' | 'rollback',
     body: Record<string, unknown> = {}
@@ -409,6 +448,20 @@ export function PublishView({ projectPath, lang = 'es' }: PublishViewProps) {
               {fmtDate(item.createdAt, lang)} · {fmtBytes(item.bytes)} · {item.fileCount} {t('archivos', 'files', 'Dateien')}
             </div>
             <div className="text-[9px] text-[var(--nc-text-dim)] break-all select-all">{item.url}</div>
+            <button
+              type="button"
+              onClick={() => void downloadRelease(item.id)}
+              disabled={!canUse}
+              className="nc-button mt-1 !px-1.5 !py-0.5 text-[9px] flex items-center justify-center gap-1 disabled:opacity-50"
+              title={t(
+                'Exportar release a ZIP con checksums',
+                'Export release as ZIP with checksums',
+                'Release als ZIP mit Prüfsummen exportieren'
+              )}
+            >
+              <Download className="w-3 h-3" />
+              ZIP
+            </button>
             {!isProd && (
               <button
                 type="button"
@@ -791,6 +844,19 @@ export function PublishView({ projectPath, lang = 'es' }: PublishViewProps) {
                     <td className="p-1 text-[var(--nc-text-dim)]">{fmtDate(release.createdAt, lang)}</td>
                     <td className="p-1 text-right text-[var(--nc-text-dim)]">{fmtBytes(release.bytes)}</td>
                     <td className="p-1 text-right">
+                      <button
+                        type="button"
+                        onClick={() => void downloadRelease(release.id)}
+                        disabled={!canUse}
+                        className="nc-button !px-1 !py-0.5 disabled:opacity-50"
+                        title={t(
+                          'Exportar release a ZIP con checksums',
+                          'Export release as ZIP with checksums',
+                          'Release als ZIP mit Prüfsummen exportieren'
+                        )}
+                      >
+                        <Download className="w-3 h-3" />
+                      </button>
                       <button
                         type="button"
                         onClick={() => promote(release.id)}

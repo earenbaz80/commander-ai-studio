@@ -275,6 +275,55 @@ describe('PublishView', () => {
     });
   });
 
+  test('exporta una release a ZIP desde el historial', async () => {
+    const fetchMock = vi.fn().mockImplementation((url: string) => {
+      if (String(url).includes('/api/publish/status')) {
+        return jsonResponse({ success: true, status });
+      }
+      if (String(url).includes('/api/deploy/status')) {
+        return jsonResponse({ success: true, configured: false, status: null });
+      }
+      if (String(url).includes('/api/deploy/preflight')) {
+        return jsonResponse({ success: true, preflight: preflightOk });
+      }
+      if (String(url).includes('/api/publish/export')) {
+        return Promise.resolve({
+          ok: true,
+          headers: {
+            get: (name: string) =>
+              name.toLowerCase() === 'content-disposition'
+                ? `attachment; filename="mi-app-1234abcd-${release.id}.zip"`
+                : null,
+          },
+          blob: async () => new Blob(['PK'], { type: 'application/zip' }),
+        } as unknown as Response);
+      }
+      return jsonResponse({ success: true });
+    });
+    global.fetch = fetchMock as any;
+    const createObjectURL = vi.fn(() => 'blob:release');
+    const revokeObjectURL = vi.fn();
+    Object.assign(URL, { createObjectURL, revokeObjectURL });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+    render(<PublishView projectPath="C:/tmp/mi-app" />);
+    await waitFor(() =>
+      expect(screen.getAllByTitle('Exportar release a ZIP con checksums').length).toBeGreaterThan(0)
+    );
+    fireEvent.click(screen.getAllByTitle('Exportar release a ZIP con checksums')[0]);
+
+    await waitFor(() => {
+      const call = fetchMock.mock.calls.find(([url]) =>
+        String(url).includes('/api/publish/export')
+      );
+      expect(call).toBeTruthy();
+      expect(String(call![0])).toContain(`releaseId=${release.id}`);
+      expect(screen.getByText(new RegExp(`ZIP exportado: mi-app-1234abcd-${release.id}\\.zip`))).toBeInTheDocument();
+    });
+    expect(createObjectURL).toHaveBeenCalled();
+    expect(click).toHaveBeenCalled();
+  });
+
   test('sin proyecto no intenta publicar', () => {
     const fetchMock = vi.fn();
     global.fetch = fetchMock as any;

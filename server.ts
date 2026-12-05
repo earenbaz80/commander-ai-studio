@@ -136,6 +136,7 @@ import {
   resolvePublishedFile,
   rollbackProduction,
 } from './publisher';
+import { exportRelease } from './releaseExport';
 import { createConfiguredDeploymentAdapter } from './deploy/configuredAdapter';
 import { createDeployRouter } from './deploy/routes';
 import { createBrowserRouter } from './browserRoutes';
@@ -3536,6 +3537,26 @@ app.post('/api/publish/rollback', async (req, res) => {
       });
     }
     return res.json({ success: true, status });
+  } catch (error: any) {
+    return publishError(res, error);
+  }
+});
+
+/** Exporta una release local a ZIP con checksums y release.json. */
+app.get('/api/publish/export', async (req, res) => {
+  try {
+    const root = publishProjectRoot(req.query.root);
+    const releaseId =
+      typeof req.query.releaseId === 'string' ? req.query.releaseId.trim() : '';
+    const exported = await exportRelease(root, releaseId || undefined);
+    if (!exported) {
+      return res.status(404).json({ success: false, error: 'No existe esa release local' });
+    }
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="${exported.fileName}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Length', String(exported.buffer.length));
+    return res.send(exported.buffer);
   } catch (error: any) {
     return publishError(res, error);
   }
