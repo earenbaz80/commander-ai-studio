@@ -54,7 +54,7 @@ Paridad significa **la misma capacidad de producto**, no la misma implementació
 
 ### F0 · Verdad y línea base — Hecho · G0 cerrada · P0 · 4–5 d · 6/6
 
-**Alcance.** Verificar con cuentas reales dentro del alcance vigente: OAuth de GitHub (conectar, leer un PR, comentar con aprobación, revocar y comprobar que el token no aparece en UI/logs) y GitHub Actions (`/commander` en modo plan y `--write` en un repo de prueba, con PR y comentario reales). Medir 10 tareas canónicas (bugfix, feature pequeña, refactor, tests, revisión, browser, deploy, permiso denegado, resume y subagente) con 2 corridas, y 3 en las 4 críticas, registrando éxito, pasos, tokens/costo, aprobaciones, duración y fallos. Revisar la matriz de §8 marcando cada fila con evidencia o con «sin verificar». Corregir sólo los defectos que impidan la verificación, sin abrir features nuevas. **Fuera:** Vercel en pausa hasta G3 y Linear fuera de alcance (2026-11-10); ninguna de las dos bloquea F0 ni se declara verificada.
+**Alcance.** Verificar con cuentas reales dentro del alcance vigente: OAuth de GitHub (conectar, leer un PR, comentar con aprobación, revocar y comprobar que el token no aparece en UI/logs) y GitHub Actions (`/commander` en modo plan y `--write` en un repo de prueba, con PR y comentario reales). Medir 10 tareas canónicas (bugfix, feature pequeña, refactor, tests, revisión, browser, deploy, permiso denegado, resume y subagente) con 2 corridas, y 3 en las 4 críticas, registrando éxito, pasos, tokens/costo, aprobaciones, duración y fallos. Revisar la matriz de §8 marcando cada fila con evidencia o con «sin verificar». Corregir sólo los defectos que impidan la verificación, sin abrir features nuevas. **Fuera:** Vercel quedó fuera (su adaptador se retiró el 2026-12-05) y Linear fuera de alcance (2026-11-10); ninguna de las dos bloquea F0 ni se declara verificada.
 
 - [x] GitHub completa OAuth real: lectura de un PR, comentario con aprobación y revocación que invalida el acceso (recibo `F0-LOCAL-2026-11-10` §8).
 - [x] GitHub Actions ejecuta `/commander` en modo plan y `--write` en el repo de prueba; el comentario y el PR son reales (recibo `F0-LOCAL-2026-11-10` §11).
@@ -62,11 +62,11 @@ Paridad significa **la misma capacidad de producto**, no la misma implementació
 - [x] Existe `docs/parity/baseline-2026-11.md` con metodología, resultados y limitaciones.
 - [x] `tsc --noEmit`, `vite build` y las pruebas focalizadas siguen en verde (recibo `F0-LOCAL-2026-11-10` §2).
 - [x] La línea base de 24 corridas (T1–T10) está medida y registrada con NVIDIA (8/24, 0 timeouts, 0 inválidas).
-- [—] ~~App Vite de ejemplo con URL real de preview y producción y content types correctos~~ **en pausa hasta G3 (2026-11-10):** no hay cuenta de Vercel.
-- [—] ~~Rollback real en menos de 30 s y estado persistente tras reiniciar contra el proveedor~~ **en pausa hasta G3 (2026-11-10).**
+- [—] ~~App Vite de ejemplo con URL real de preview y producción y content types correctos~~ **fuera de alcance (2026-11-10; adaptador retirado el 2026-12-05):** no hay cuenta ni proveedor.
+- [—] ~~Rollback real en menos de 30 s y estado persistente tras reiniciar contra el proveedor~~ **fuera de alcance (2026-11-10; adaptador retirado el 2026-12-05).**
 - [—] ~~Linear completa OAuth real~~ **fuera de alcance por decisión (2026-11-10):** no hay cuenta de Linear.
 
-**G0 cerrada (2026-11-11).** GitHub verificado y baseline registrada; Vercel en pausa hasta G3 y Linear fuera de alcance no forman parte de la puerta.
+**G0 cerrada (2026-11-11).** GitHub verificado y baseline registrada; Vercel (retirado el 2026-12-05) y Linear fuera de alcance no forman parte de la puerta.
 
 ### F1 · Núcleo de agente y CLI — Hecho en código · G1 abierto · P0 · 10–12 d · 8/8
 
@@ -149,7 +149,7 @@ Llevar el agente al editor dominante y convertir la extensibilidad en una API es
 
 ### F5 · SSR, backend y realtime — Pendiente · espera G3 · P1 · 18–25 d · 0/7
 
-**Alcance 5A (hosting SSR/Workers).** Extender `DeploymentAdapter` para `ssr`/`worker`, elegir proveedor en G3 (Vercel fuera por la decisión del 2026-11-10; candidato natural, Cloudflare Workers), variables públicas/secretas, logs, previews, dominios y rollback.
+**Alcance 5A (hosting SSR/Workers).** Extender `DeploymentAdapter` para `ssr`/`worker`, elegir proveedor en G3 (Vercel se retiró del árbol el 2026-12-05; Cloudflare Workers es sólo un candidato), variables públicas/secretas, logs, previews, dominios y rollback.
 
 **Alcance 5B (backend gestionado).** Aprovisionar auth, DB y storage por app reutilizando el contrato y las garantías de aislamiento de `/api/backend`, con migraciones, cuotas, backup/export y borrado.
 
@@ -165,7 +165,7 @@ Plantilla full-stack de referencia: registro/login/logout, CRUD, subida de archi
 - [ ] La app sigue funcionando en local sin cuenta y sin red; el camino local no depende del proveedor.
 - [ ] No se publica en producción sin autorización explícita del usuario.
 
-**G3** decide proveedor y modelo de costo antes de 5A; Vercel quedó fuera por la decisión del 2026-11-10 y Cloudflare Workers es sólo un candidato. Sin proveedor verificado, Commander publica local/estático y lo dice.
+**G3** decide proveedor y modelo de costo antes de 5A; Vercel se retiró del árbol el 2026-12-05 y Cloudflare Workers es sólo un candidato. Sin proveedor verificado, Commander publica local/estático y lo dice.
 
 ### F6 · Apuestas opcionales — no comprometido · P2 · 20–30 d · n/c
 
@@ -177,7 +177,7 @@ Hosting, backend, conectores y cuenta, sin dejar de ser local-first. Lo remoto e
 
 ### PL0 · Contrato de despliegue — Hecho · P0 · 2–3 d · 5/5
 
-**Alcance.** `DeploymentAdapter` con `detectProject(root)` (estático, SPA, Workers/SSR o desconocido), `deploy(releaseDir, environment)`, `promote(deploymentId, environment)`, `rollback(environment)`, `status(environment)` y `logs(deploymentId)`. Extender el estado local sin romperlo: `state.json` sigue siendo la fuente de verdad y se añade `remote: { provider, preview, production, deployments }` con migración tolerante, donde un `release.id` local puede mapear a uno o varios IDs remotos. Manifiesto opcional `commander.app.json` (tipo de app `static`/`spa`/`worker`/`ssr`, comando de build, carpeta de salida, variables públicas y bindings de `database`, `storage`, `auth` y `realtime`). Test double en memoria para preview, promoción y rollback sin red; no es un backend de producción. Archivos: `deploy/types.ts`, `deploy/adapter.ts`, `deploy/fakeAdapter.ts`, `deploy/preflight.ts`, `deploy/stateStore.ts`, `publisher.ts`. **Decisión tomada:** Vercel como primer proveedor (en pausa hasta G3), builds `static`/`spa` y rechazo claro de `worker`/`ssr`, credenciales sólo en el servidor, entornos preview/producción fijos sin dominios personalizados ni previews por rama.
+**Alcance.** `DeploymentAdapter` con `detectProject(root)` (estático, SPA, Workers/SSR o desconocido), `deploy(releaseDir, environment)`, `promote(deploymentId, environment)`, `rollback(environment)`, `status(environment)` y `logs(deploymentId)`. Extender el estado local sin romperlo: `state.json` sigue siendo la fuente de verdad y se añade `remote: { provider, preview, production, deployments }` con migración tolerante, donde un `release.id` local puede mapear a uno o varios IDs remotos. Manifiesto opcional `commander.app.json` (tipo de app `static`/`spa`/`worker`/`ssr`, comando de build, carpeta de salida, variables públicas y bindings de `database`, `storage`, `auth` y `realtime`). Test double en memoria para preview, promoción y rollback sin red; no es un backend de producción. Archivos: `deploy/types.ts`, `deploy/adapter.ts`, `deploy/fakeAdapter.ts`, `deploy/preflight.ts`, `deploy/stateStore.ts`, `publisher.ts`. **Decisión tomada:** sin proveedor elegido —Vercel se retiró del árbol el 2026-12-05 y G3 decide el reemplazo—, builds `static`/`spa` y rechazo claro de `worker`/`ssr`, credenciales sólo en el servidor, entornos preview/producción fijos sin dominios personalizados ni previews por rama.
 
 - [x] El publicador local actual sigue pasando sus pruebas sin cambios de comportamiento.
 - [x] Un estado antiguo sin `remote` se lee y se guarda con migración.
@@ -185,19 +185,19 @@ Hosting, backend, conectores y cuenta, sin dejar de ser local-first. Lo remoto e
 - [x] Ninguna interfaz nueva exige credenciales para publicar en local.
 - [x] `tsc --noEmit` y `vite build` en verde.
 
-### PL1 · Hosting remoto de estáticos — Fuera de alcance · código listo · P1 · 4/4 + 3 fuera
+### PL1 · Hosting remoto de estáticos — Fuera de alcance · sin adaptador remoto · P1 · 1/4 + 6 fuera
 
-Adaptador, rutas y UI implementados; **no hay despliegue real**: la cobertura es con `fetch` simulado y un servidor de contrato. Fuera del cómputo hasta G3.
+El contrato, las rutas y la UI siguen; **no hay adaptador remoto**: Vercel se retiró del árbol el 2026-12-05 y hasta que G3 elija proveedor la publicación remota responde desactivada (`provider: none`). Fuera del cómputo hasta G3.
 
 **Alcance.** Primer `DeploymentAdapter` real para builds estáticas/SPA, reutilizando el artefacto de `createRelease` sin volver a compilar al promover. Rutas `GET /api/deploy/status?root=…`, `POST /api/deploy/preview`, `POST /api/deploy/production`, `POST /api/deploy/rollback` y `GET /api/deploy/logs`. UI en `PublishView.tsx` con selector Local/Remoto, URL por entorno, estado del deployment y botones de abrir, promover, rollback y ver logs. Persistir el mapeo release local ↔ deployment remoto. Preflight antes de subir: rechazar `.env*`, `.npmrc`, `.netrc`, symlinks y archivos fuera de la release, avisar de source maps o secretos evidentes y comprobar tamaño y número de archivos. **Fuera:** SSR/Workers, funciones serverless, dominios personalizados y CI/CD externo o deploys en cada push.
 
-- [ ] Una app Vite de ejemplo se publica en preview y devuelve una URL pública que carga HTML, JS y CSS con los content types correctos. **Pendiente de verificación real:** los tests usan un `fetch` simulado.
-- [x] Promover preview a producción no vuelve a compilar ni a copiar la release (cubierto en `vercelAdapter.test.ts`).
-- [ ] Rollback vuelve a la release anterior en menos de 30 segundos. **Pendiente de medición real.**
-- [ ] El estado sobrevive a reiniciar Commander. **Pendiente de prueba real.**
-- [x] Un fallo del proveedor deja el estado local en un estado recuperable, no en “publicado”.
-- [x] El token del proveedor no aparece en la respuesta HTTP, en el renderer ni en los logs.
-- [x] La release no contiene `.env*`, `.npmrc`, `.netrc` ni symlinks.
+- [ ] Una app Vite de ejemplo se publica en preview y devuelve una URL pública que carga HTML, JS y CSS con los content types correctos. **Sin proveedor elegido (G3):** el adaptador de Vercel y `npm run deploy:example` se retiraron el 2026-12-05.
+- [—] ~~Promover preview a producción no vuelve a compilar ni a copiar la release~~ **retirada con Vercel (2026-12-05):** no hay adaptador remoto que la mida.
+- [ ] Rollback vuelve a la release anterior en menos de 30 segundos. **Sin proveedor elegido (G3).**
+- [ ] El estado sobrevive a reiniciar Commander. **Sin proveedor elegido (G3).**
+- [—] ~~Un fallo del proveedor deja el estado local en un estado recuperable, no en “publicado”~~ **retirada con Vercel (2026-12-05).**
+- [—] ~~El token del proveedor no aparece en la respuesta HTTP, en el renderer ni en los logs~~ **retirada con Vercel (2026-12-05).**
+- [x] La release no contiene `.env*`, `.npmrc`, `.netrc` ni symlinks. — El preflight es local y no depende de proveedor.
 
 ### PL2 · Navegador real y artifacts — Hecho con límites · P2 · 8/8
 
@@ -380,7 +380,7 @@ Foto del árbol en esa fecha; el estado actual está en §1 y §3.
 | Permisos, aprobaciones y undo | **V** | `permissionRules`, `AgentApprovalModal`, checkpoints y `undoStep`/`redo` | La política vive sobre todo en la UI de escritorio |
 | Sesiones | **V** | `src/agent/sessions.ts`, rutas de sesiones y threads del servidor | No hay reanudación desde CLI ni desde un cliente remoto |
 | Navegador y artifacts | **V/P** | `browserSession.ts`, `BrowserView.tsx`, `useBrowserRecording.ts`, `ArtifactsView.tsx` | Frames a ~1,4 fps; sin exportación, sin MP4 y sin verificación visual en Electron |
-| Publicación estática/SPA | **V local; remoto en pausa hasta G3** | `publisher.ts`, `deploy/vercelAdapter.ts`, tests de contrato | Sin proveedor verificado; sin SSR/Workers |
+| Publicación estática/SPA | **V local; remoto desactivado hasta G3** | `publisher.ts`, `deploy/unconfiguredAdapter.ts`, `deploy/preflight.ts` | Sin proveedor elegido; sin SSR/Workers |
 | Backend multiinquilino | **V local** | `backend/tenantStore.ts`, `backend/routes.ts`, `tests/tenantBackend.test.ts` (6/6) | No aprovisiona bindings para apps publicadas |
 | Integraciones GitHub/Linear | **V GitHub; Linear fuera de alcance** | `src/integrations/`, rutas OAuth, vault AES-256-GCM | GitHub con OAuth real verificado; Linear no se configura |
 | GitHub Actions | **V** | `.github/workflows/commander-agent.yml`, `scripts/github-agent.ts` | Corrida real en el repo de prueba con PR y comentario (recibo `F0-LOCAL-2026-11-10` §11) |
@@ -528,7 +528,7 @@ Con dos personas, el alcance P0 + P1 es del orden de 9–12 semanas de trabajo e
 
 | Riesgo | Prob. | Impacto | Mitigación |
 | --- | --- | --- | --- |
-| Falta la credencial real de un proveedor (Vercel en pausa hasta G3, Linear fuera) | Media | Medio | Se mide lo que sí hay (GitHub) y no se declara paridad con mocks; un proveedor nuevo exige su propio recibo |
+| Falta un proveedor de plataforma (G3; Vercel retirado, Linear fuera) | Media | Medio | Se mide lo que sí hay (GitHub) y no se declara paridad con mocks; un proveedor nuevo exige su propio recibo |
 | El alcance crece por comparar tres productos a la vez | Alta | Alto | Puertas G0–G3, no objetivos y fases separadas; F6 sólo con aprobación |
 | El pair remoto expone código o approvals | Media | Alto | Loopback por defecto, enlace de un uso, caducidad, cookie, Origin/CSRF, control lease, revisión de seguridad |
 | Un plugin ejecuta código no confiable | Media | Alto | Instalación explícita, manifiesto, permisos, revisión y aislamiento de fallos |
@@ -549,6 +549,6 @@ Con dos personas, el alcance P0 + P1 es del orden de 9–12 semanas de trabajo e
 - `docs/parity/` guarda la evidencia (baseline, dogfooding, recibos, backlogs, hojas de decisión) y `docs/parity/issues/` el cuerpo de cada issue; ningún documento de ahí es un roadmap paralelo.
 - La vista publicada se actualiza en el bloque `<script id="plan">` de `docs/roadmap-autonomo.html` (peso y % por paso); los porcentajes de fase y el global se recalculan al abrir la página.
 - Guardas en CI: `tests/unit/roadmapFigures.test.ts` comprueba que la vista y este documento citan las mismas cifras, que la tabla de §1 cuadra con las casillas de §3/§4/§5 y que se cita el recibo `G1-T10-*` más alto; `npm run check:criteria` falla si un issue cerrado conserva criterios sin marcar.
-- Pendientes verificables: `npm run check:pending` recorre cada `- [ ]` de §3–§4 y falla si una casilla no tiene su entrada en `scripts/verify-pending.ts` (o al revés), con el requisito que la bloquea; `npm run verify:pending` ejecuta con el proveedor real los checks que sí existen (el preview de PL1 delegando en `npm run deploy:example`; PL5 ya no está pendiente desde el 2026-12-04); rollback y reinicio de PL1 quedan como verificación manual porque no hay comando documentado del que delegar, y el resto queda bloqueado con su requisito. Cada check en verde deja un borrador de recibo en `docs/parity/receipts/` con lo que ya imprime y sin pisar un archivo existente (si ya hay uno para esa fecha, avisa y no escribe). No marca casillas: eso sigue necesitando su corrida anotada y revisada en `docs/parity/receipts/`.
+- Pendientes verificables: `npm run check:pending` recorre cada `- [ ]` de §3–§4 y falla si una casilla no tiene su entrada en `scripts/verify-pending.ts` (o al revés), con el requisito que la bloquea; `npm run verify:pending` ejecuta los checks que existan —hoy ninguno: Vercel se retiró el 2026-12-05 y PL5 ya no está pendiente desde el 2026-12-04—; rollback y reinicio de PL1 quedan como verificación manual porque no hay comando documentado del que delegar, y el resto queda bloqueado con su requisito. Cada check en verde deja un borrador de recibo en `docs/parity/receipts/` con lo que ya imprime y sin pisar un archivo existente (si ya hay uno para esa fecha, avisa y no escribe). No marca casillas: eso sigue necesitando su corrida anotada y revisada en `docs/parity/receipts/`.
 - Gates mínimos antes de cerrar una fase: `npx tsc --noEmit`, `npx vite build` y las pruebas focalizadas de la fase, más la definición de terminado de §9.2. Los tests de endpoints usan el arnés compartido (`startServer()`), no un servidor propio.
 - La línea base se ejecuta con `npm run baseline` y se registra en [docs/parity/baseline-2026-11.md](docs/parity/baseline-2026-11.md).

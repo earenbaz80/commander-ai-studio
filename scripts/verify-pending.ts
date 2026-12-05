@@ -4,8 +4,8 @@
  * Cada casilla `- [ ]` de ROADMAP.md tiene una entrada en `PENDING_CHECKS`:
  * qué requisito externo falta y, cuando se puede, el comando real que la
  * comprueba. Sin `--run` sólo informa; con `--run` ejecuta los checks cuyo
- * requisito está presente (credenciales de Vercel para el preview de PL1) y
- * deja el resto como bloqueado con el requisito exacto. Un check sólo existe
+ * requisito está presente y deja el resto como bloqueado con el requisito
+ * exacto. Un check sólo existe
  * si delega en un comando o API ya
  * documentados; si habría que reimplementar el adaptador o el publisher sin
  * una corrida real, la entrada queda manual.
@@ -24,7 +24,7 @@
  *   npm run check:pending       # informe y guardia de deriva
  *   npm run verify:pending      # ejecuta los checks con requisito
  */
-// Mismo origen de credenciales que `deploy-example.ts`: .env, no sólo el entorno.
+// Credenciales desde .env, no sólo desde el entorno.
 import 'dotenv/config';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -33,8 +33,6 @@ import { localDate, writeDraftReceipt } from './pendingReceipts';
 
 const ROADMAP = 'ROADMAP.md';
 const RECEIPTS_DIR = path.resolve('docs/parity/receipts');
-const DEPLOY_EXAMPLE = path.resolve('scripts/deploy-example.ts');
-const DEPLOY_TIMEOUT_MS = 180_000;
 
 interface CheckOutcome {
   summary: string;
@@ -128,16 +126,9 @@ const PENDING_CHECKS: PendingEntry[] = [
   {
     phase: 'PL1',
     match: 'Una app Vite de ejemplo se publica en preview',
-    requirement: 'faltan VERCEL_TOKEN y VERCEL_PROJECT_ID (Vercel en pausa hasta G3)',
-    note: 'tests con `fetch` simulado en `tests/unit/vercelAdapter.test.ts`',
-    check: {
-      id: 'pl1-preview',
-      env: ['VERCEL_TOKEN', 'VERCEL_PROJECT_ID'],
-      receipt: { prefix: 'PL1-VERCEL-PREVIEW', title: 'PL1 · Preview en Vercel' },
-      effects:
-        'ejecuta `npm run deploy:example` (build + release + deployment de preview) y comprueba la URL que imprime',
-      run: runPl1Preview,
-    },
+    requirement:
+      'sin proveedor de hosting elegido (G3): el adaptador de Vercel y `npm run deploy:example` se retiraron el 2026-12-05',
+    note: 'la publicación local sigue por `/api/publish/*`; no hay adaptador remoto que desplegar',
   },
   {
     phase: 'PL1',
@@ -321,71 +312,6 @@ function runContext() {
   };
 }
 
-
-/**
- * Ejecuta `npm run deploy:example` (el script documentado) y devuelve su salida.
- * No reimplementa el adaptador: el check usa el mismo camino que un humano.
- */
-function runDeployExample(): string {
-  const result = spawnSync(process.execPath, ['--import', 'tsx', DEPLOY_EXAMPLE], {
-    encoding: 'utf8',
-    timeout: DEPLOY_TIMEOUT_MS,
-    cwd: process.cwd(),
-  });
-  const stdout = String(result.stdout || '');
-  if (result.status !== 0) {
-    const detail = String(result.stderr || result.error || stdout).trim().slice(0, 400);
-    throw new Error(`\`npm run deploy:example\` falló (${result.status}): ${detail || 'sin detalle'}`);
-  }
-  return stdout;
-}
-
-/** Comprueba que la URL devuelve HTML y que sus CSS/JS tienen content type. */
-async function assertContentTypes(pageUrl: string): Promise<string[]> {
-  const details: string[] = [];
-  const page = await fetch(pageUrl, { signal: AbortSignal.timeout(20_000) });
-  const pageType = String(page.headers.get('content-type') || '');
-  if (!page.ok || !pageType.includes('text/html')) {
-    throw new Error(`la URL respondió ${page.status} ${pageType || 'sin content type'}`);
-  }
-  const html = await page.text();
-  details.push(`HTML ${page.status} ${pageType}`);
-
-  const refs = [...html.matchAll(/(?:src|href)="([^"]+\.(?:js|css))"/g)].map((match) => match[1]);
-  const wanted = [
-    { ext: '.css', type: /text\/css/i },
-    { ext: '.js', type: /(?:java|ecma)script/i },
-  ];
-  for (const item of wanted) {
-    const ref = refs.find((value) => value.split('?')[0].endsWith(item.ext));
-    if (!ref) throw new Error(`la página no referencia un ${item.ext}: la release no está completa`);
-    const response = await fetch(new URL(ref, pageUrl).toString(), {
-      signal: AbortSignal.timeout(20_000),
-    });
-    const contentType = String(response.headers.get('content-type') || '');
-    if (!response.ok || !item.type.test(contentType)) {
-      throw new Error(`${ref} respondió ${response.status} ${contentType || 'sin content type'}`);
-    }
-    details.push(`${ref} ${response.status} ${contentType}`);
-  }
-  return details;
-}
-
-async function runPl1Preview(): Promise<CheckOutcome> {
-  const output = runDeployExample();
-  const line = output
-    .split(/\r?\n/)
-    .map((item) => /^(?:Preview|Producción): (\S+)$/.exec(item.trim()))
-    .filter((item): item is RegExpExecArray => Boolean(item))
-    .pop();
-  if (!line) throw new Error('`npm run deploy:example` no imprimió una URL de preview');
-  const url = line[1];
-  const details = await assertContentTypes(url);
-  return {
-    summary: `\`npm run deploy:example\` publicó ${url} y carga HTML, CSS y JS con sus content types`,
-    details,
-  };
-}
 
 function main(): void {
   const args = process.argv.slice(2);

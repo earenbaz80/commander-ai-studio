@@ -1,8 +1,8 @@
 /**
  * Detalles de proveedor que salen por `/api/deploy/*` y
  * `/api/backend/manage/*`: se prueban los routers en proceso para inyectar
- * respuestas de Vercel y del backend gestionado con secretos sin depender de
- * una cuenta real.
+ * respuestas del proveedor de despliegue y del backend gestionado con secretos
+ * sin depender de una cuenta real.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDeployRouter } from '../../deploy/routes';
@@ -15,22 +15,22 @@ import type {
 } from '../../deploy/types';
 import type { BackendAdapter, BackendStatus } from '../../deploy/backend/types';
 
-const VERCEL_TOKEN = 'vercel-token-de-prueba-123456';
+const REMOTE_TOKEN = 'remoto-token-de-prueba-123456';
 const BACKEND_TOKEN = 'backend-token-de-prueba-123456';
 
-let previousVercelToken: string | undefined;
+let previousRemoteToken: string | undefined;
 let previousBackendToken: string | undefined;
 
 beforeEach(() => {
-  previousVercelToken = process.env.VERCEL_TOKEN;
+  previousRemoteToken = process.env.COMMANDER_REMOTE_TOKEN;
   previousBackendToken = process.env.COMMANDER_BACKEND_TOKEN;
-  process.env.VERCEL_TOKEN = VERCEL_TOKEN;
+  process.env.COMMANDER_REMOTE_TOKEN = REMOTE_TOKEN;
   process.env.COMMANDER_BACKEND_TOKEN = BACKEND_TOKEN;
 });
 
 afterEach(() => {
-  if (previousVercelToken === undefined) delete process.env.VERCEL_TOKEN;
-  else process.env.VERCEL_TOKEN = previousVercelToken;
+  if (previousRemoteToken === undefined) delete process.env.COMMANDER_REMOTE_TOKEN;
+  else process.env.COMMANDER_REMOTE_TOKEN = previousRemoteToken;
   if (previousBackendToken === undefined) delete process.env.COMMANDER_BACKEND_TOKEN;
   else process.env.COMMANDER_BACKEND_TOKEN = previousBackendToken;
 });
@@ -118,15 +118,15 @@ const deployment: DeploymentRecord = {
   id: 'dpl_1',
   releaseId: 'release-1',
   environment: 'preview',
-  url: 'https://demo.vercel.app',
+  url: 'https://demo.example.com',
   createdAt: new Date().toISOString(),
   status: 'ready',
-  provider: 'vercel',
+  provider: 'remoto',
 };
 
-function vercelStatus(): DeploymentStatus {
+function remoteStatus(): DeploymentStatus {
   return {
-    provider: 'vercel',
+    provider: 'remoto',
     projectId: 'proj-1',
     preview: deployment,
     production: null,
@@ -135,7 +135,7 @@ function vercelStatus(): DeploymentStatus {
   };
 }
 
-function vercelAdapter(overrides: Partial<DeploymentAdapter> = {}): DeploymentAdapter {
+function remoteAdapter(overrides: Partial<DeploymentAdapter> = {}): DeploymentAdapter {
   const project: ProjectDescriptor = {
     id: 'proj-1',
     root: 'proj',
@@ -146,14 +146,14 @@ function vercelAdapter(overrides: Partial<DeploymentAdapter> = {}): DeploymentAd
     manifest: null,
   };
   return {
-    id: 'vercel',
+    id: 'remoto',
     configured: true,
     detectProject: async () => project,
     preflight: async () => ({ ok: true, fileCount: 1, bytes: 1, issues: [] }),
     deploy: async () => deployment,
     promote: async () => deployment,
     rollback: async () => deployment,
-    status: async () => vercelStatus(),
+    status: async () => remoteStatus(),
     logs: async () => '',
     ...overrides,
   };
@@ -189,11 +189,11 @@ function backendAdapter(overrides: Partial<BackendAdapter> = {}): BackendAdapter
 }
 
 describe('redacción de detalles de proveedor', () => {
-  it('sanea el error de Vercel en /api/deploy/*', async () => {
-    const adapter = vercelAdapter({
+  it('sanea el error del proveedor en /api/deploy/*', async () => {
+    const adapter = remoteAdapter({
       status: async () => {
         throw new Error(
-          `Vercel 500: {"error":{"message":"token ${VERCEL_TOKEN} sbp_ABCDEFGH12345678"}}`
+          `Proveedor 500: {"error":{"message":"token ${REMOTE_TOKEN} sbp_ABCDEFGH12345678"}}`
         );
       },
     });
@@ -205,16 +205,16 @@ describe('redacción de detalles de proveedor', () => {
     );
 
     expect(res.status).toBe(400);
-    expect(res.raw).toContain('Vercel 500');
+    expect(res.raw).toContain('Proveedor 500');
     expect(res.raw).toContain('[redactado]');
-    expect(res.raw).not.toContain(VERCEL_TOKEN);
+    expect(res.raw).not.toContain(REMOTE_TOKEN);
     expect(res.raw).not.toContain('sbp_ABCDEFGH12345678');
   });
 
-  it('sanea el log de Vercel antes de devolverlo', async () => {
-    const adapter = vercelAdapter({
+  it('sanea el log del proveedor antes de devolverlo', async () => {
+    const adapter = remoteAdapter({
       logs: async () =>
-        `build ok\n${VERCEL_TOKEN}\npostgresql://postgres:clave@db.ref.example:5432/postgres\nBearer abcdef1234567890`,
+        `build ok\n${REMOTE_TOKEN}\npostgresql://postgres:clave@db.ref.example:5432/postgres\nBearer abcdef1234567890`,
     });
 
     const res = await callRoute(
@@ -226,7 +226,7 @@ describe('redacción de detalles de proveedor', () => {
     expect(res.status).toBe(200);
     expect(String(res.body.log)).toContain('build ok');
     expect(String(res.body.log)).toContain('[redactado]');
-    expect(String(res.body.log)).not.toContain(VERCEL_TOKEN);
+    expect(String(res.body.log)).not.toContain(REMOTE_TOKEN);
     expect(String(res.body.log)).not.toContain('clave@db.ref.example');
     expect(String(res.body.log)).not.toContain('abcdef1234567890');
   });

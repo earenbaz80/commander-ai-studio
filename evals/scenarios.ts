@@ -7,7 +7,7 @@
  *   • T6/T9/T10 usan las sesiones autoritativas del servidor, que es donde
  *     viven browser, `--resume` y `spawn_agents`.
  *   • T7 usa el publicador local (`/api/publish/*`) sobre una copia de
- *     `examples/vite-static`, sin depender de Vercel.
+ *     `examples/vite-static`, sin depender de un proveedor externo.
  *
  * El modelo se puede sustituir por `evals/scriptedProvider.ts` para probar la
  * maquinaria; la baseline le pasa el modelo real. Ningún escenario inventa un

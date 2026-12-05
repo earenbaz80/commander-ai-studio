@@ -159,7 +159,7 @@ function isReleaseId(value: unknown): value is string {
   return typeof value === 'string' && /^[a-z0-9][a-z0-9-]{0,79}$/i.test(value);
 }
 
-/** Los IDs remotos no comparten el alfabeto local: Vercel usa `dpl_…`. */
+/** Los IDs remotos no comparten el alfabeto local: un proveedor puede usar `dpl_…`. */
 function isRemoteDeploymentId(value: unknown): value is string {
   return typeof value === 'string' && /^[a-z0-9][a-z0-9._-]{0,199}$/i.test(value);
 }

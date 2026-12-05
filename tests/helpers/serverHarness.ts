@@ -469,10 +469,10 @@ export async function spawnServer(options: SpawnServerOptions = {}): Promise<Ser
       // deshabilitado. Es memoria del proceso, sin credenciales ni red.
       COMMANDER_REALTIME_LOCAL: '1',
       // Aunque el shell tenga credenciales, la suite nunca debe publicar en
-      // una cuenta Vercel real. Los tests del adaptador usan un servidor local.
-      VERCEL_TOKEN: '',
-      VERCEL_PROJECT_ID: '',
-      VERCEL_TEAM_ID: '',
+      // una cuenta real: sin proveedor elegido la publicación remota está
+      // desactivada y las variables de cualquier adaptador quedan vacías.
+      COMMANDER_REMOTE_TOKEN: '',
+      COMMANDER_REMOTE_PROJECT_ID: '',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });

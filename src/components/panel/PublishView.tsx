@@ -119,7 +119,7 @@ export function PublishView({ projectPath, lang = 'es' }: PublishViewProps) {
   const [buildFirst, setBuildFirst] = useState(true);
   const [remoteStatus, setRemoteStatus] = useState<RemoteStatus | null>(null);
   const [remoteConfigured, setRemoteConfigured] = useState(false);
-  const [remoteProvider, setRemoteProvider] = useState('vercel');
+  const [remoteProvider, setRemoteProvider] = useState('');
   const [remoteError, setRemoteError] = useState('');
   const [remoteLog, setRemoteLog] = useState('');
   const [preflight, setPreflight] = useState<PreflightResult | null>(null);
@@ -161,7 +161,7 @@ export function PublishView({ projectPath, lang = 'es' }: PublishViewProps) {
         const provider =
           typeof remoteData.provider === 'string' && remoteData.provider
             ? remoteData.provider
-            : 'vercel';
+            : '';
         setRemoteProvider(provider);
         if (remoteRes.ok && remoteData.success !== false) {
           if (remoteData.configured === false) {
@@ -572,7 +572,7 @@ export function PublishView({ projectPath, lang = 'es' }: PublishViewProps) {
               <UploadCloud className="w-4 h-4" />
               {t('Destino remoto', 'Remote target', 'Remote-Ziel')}
               <span className="text-[9px] px-1 bg-[var(--nc-active-bg)] text-black font-bold">
-                {remoteStatus?.provider || remoteProvider}
+                {remoteStatus?.provider || remoteProvider || t('sin proveedor', 'no provider', 'kein Anbieter')}
               </span>
             </div>
             <div className="text-[9px] text-[var(--nc-text-dim)]">
@@ -580,14 +580,14 @@ export function PublishView({ projectPath, lang = 'es' }: PublishViewProps) {
                 ? remoteError
                 : !remoteConfigured
                   ? t(
-                      'Vercel no está configurado. Define VERCEL_TOKEN y VERCEL_PROJECT_ID en .env y reinicia Commander.',
-                      'Vercel is not configured. Set VERCEL_TOKEN and VERCEL_PROJECT_ID in .env and restart Commander.',
-                      'Vercel ist nicht konfiguriert. Setze VERCEL_TOKEN und VERCEL_PROJECT_ID in .env und starte Commander neu.'
+                      'Publicación remota desactivada: no hay proveedor de hosting elegido (G3). La publicación local sigue funcionando.',
+                      'Remote publishing disabled: no hosting provider is chosen yet (G3). Local publishing still works.',
+                      'Remote-Veröffentlichung deaktiviert: für G3 ist noch kein Hosting-Anbieter gewählt. Die lokale Veröffentlichung funktioniert weiter.'
                     )
                   : t(
-                      'Vercel: la release se sube ya construida y el token vive sólo en el servidor.',
-                      'Vercel: the prebuilt release is uploaded and the token stays on the server.',
-                      'Vercel: Die fertige Release wird hochgeladen und das Token bleibt auf dem Server.'
+                      'El proveedor remoto publica la release ya construida y sus credenciales viven sólo en el servidor.',
+                      'The remote provider publishes the prebuilt release and its credentials stay on the server.',
+                      'Der Remote-Anbieter veröffentlicht die fertige Release und seine Zugangsdaten bleiben auf dem Server.'
                     )}
             </div>
           </div>

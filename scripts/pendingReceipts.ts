@@ -25,7 +25,7 @@ export interface ReceiptDraft {
   /** Fase del roadmap a la que pertenece el check (`PL1`, `PL5`, …). */
   phase: string;
   checkId: string;
-  /** Prefijo del archivo, sin fecha; por ejemplo `PL1-VERCEL-PREVIEW`. */
+  /** Prefijo del archivo, sin fecha; por ejemplo `PL1-PREVIEW`. */
   prefix: string;
   title: string;
   /** Texto exacto de la casilla pendiente en `ROADMAP.md`. */

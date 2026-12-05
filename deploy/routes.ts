@@ -55,8 +55,7 @@ export function createDeployRouter(
           provider: adapter.id,
           configured: false,
           status: null,
-          missingConfig:
-            adapter.id === 'vercel' ? ['VERCEL_TOKEN', 'VERCEL_PROJECT_ID'] : [],
+          missingConfig: [],
         });
       }
       const root = resolveProjectRoot(req.query.root);

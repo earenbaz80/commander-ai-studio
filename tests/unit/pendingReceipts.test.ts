@@ -21,8 +21,8 @@ function draft(overrides: Partial<ReceiptDraft> = {}): ReceiptDraft {
   return {
     phase: 'PL1',
     checkId: 'pl1-preview',
-    prefix: 'PL1-VERCEL-PREVIEW',
-    title: 'PL1 · Preview en Vercel',
+    prefix: 'PL1-PREVIEW',
+    title: 'PL1 · Preview',
     criterion: 'Una app Vite de ejemplo se publica en preview.',
     summary: 'el preview carga HTML, CSS y JS con sus content types',
     details: ['posts 1', 'expira en 480 min'],
@@ -46,8 +46,8 @@ afterAll(() => {
 
 describe('borradores de recibo', () => {
   it('nombra el archivo con el prefijo y la fecha local', () => {
-    expect(receiptFileName('PL1-VERCEL-PREVIEW', '2026-12-04')).toBe(
-      'PL1-VERCEL-PREVIEW-2026-12-04.md'
+    expect(receiptFileName('PL1-PREVIEW', '2026-12-04')).toBe(
+      'PL1-PREVIEW-2026-12-04.md'
     );
     expect(localDate(new Date(2026, 11, 4, 23, 30))).toBe('2026-12-04');
     expect(localDate(new Date(2026, 0, 1, 0, 5))).toBe('2026-01-01');
@@ -65,8 +65,8 @@ describe('borradores de recibo', () => {
   it('escribe una vez y no pisa el archivo existente', () => {
     const first = writeDraftReceipt(draft());
     expect(first.written).toBe(true);
-    expect(first.path).toMatch(/PL1-VERCEL-PREVIEW-2026-12-04\.md$/);
-    const file = path.join(tmp, 'PL1-VERCEL-PREVIEW-2026-12-04.md');
+    expect(first.path).toMatch(/PL1-PREVIEW-2026-12-04\.md$/);
+    const file = path.join(tmp, 'PL1-PREVIEW-2026-12-04.md');
     const original = fs.readFileSync(file, 'utf8');
 
     const second = writeDraftReceipt(
@@ -75,6 +75,6 @@ describe('borradores de recibo', () => {
     expect(second.written).toBe(false);
     expect(second.path).toBe(first.path);
     expect(fs.readFileSync(file, 'utf8')).toBe(original);
-    expect(fs.readdirSync(tmp)).toEqual(['PL1-VERCEL-PREVIEW-2026-12-04.md']);
+    expect(fs.readdirSync(tmp)).toEqual(['PL1-PREVIEW-2026-12-04.md']);
   });
 });

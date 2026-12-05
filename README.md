@@ -102,34 +102,25 @@ emulador no se arranca solo: tiene que estar escuchando en esos puertos.
   aparecen `tests/tmp-*`, la rama no aporta contenido) y
   `git diff --name-status origin/main..<rama> | grep '^A'` para listar lo exclusivo.
 
-## Hosting estático (Vercel)
+## Publicación local
 
-El panel **Publicar** crea releases locales inmutables y las publica en Vercel
-sin volver a compilar. Vercel es el único backend remoto: si faltan
-`VERCEL_TOKEN` o `VERCEL_PROJECT_ID`, el destino aparece como **no configurado**
-y las acciones remotas se desactivan; el publicador local sigue funcionando. No
-hay fallback fake en producción. El token vive sólo en el servidor: nunca se
-envía al renderer ni se imprime en errores.
+El panel **Publicar** crea releases locales inmutables y las sirve bajo
+`/published/<slug>/<entorno>/` sin volver a compilar al promover. Publicar en
+local no pide credenciales ni cuenta.
 
-La suite cubre el adaptador con un `fetch` simulado y un E2E contra un servidor
-HTTP local que implementa el contrato de Vercel (subida por SHA, preview,
-promoción, rollback y descarga del HTML/asset). Ese E2E **no es una cuenta
-Vercel**: la primera publicación real sigue pendiente de credenciales.
+La publicación remota está **desactivada**: Vercel se retiró del árbol el
+2026-12-05 y G3 todavía no eligió proveedor. `GET /api/deploy/status` responde
+`provider: none` y `configured: false`, la UI explica que no hay destino remoto
+y las rutas de preview, producción, rollback y logs responden `400` con «No hay
+proveedor de hosting elegido». No hay fallback fake ni se finge un deployment.
 
 - **Preflight:** `GET /api/deploy/preflight?root=…&releaseId=…` revisa la
-  release sin subir nada. Si hay problemas, el preview responde `400` antes de
-  llamar al proveedor.
-- **Preview:** `POST /api/deploy/preview` sube la release ya construida.
-- **Producción:** `POST /api/deploy/production` promueve el deployment elegido.
-- **Rollback:** `POST /api/deploy/rollback` vuelve a la producción anterior.
-- **Preflight:** antes de subir se rechazan `.env*`, `.npmrc`, `.netrc`, claves
-  privadas, credenciales, source maps, symlinks y tokens conocidos (GitHub,
-  OpenAI, Stripe, AWS, Slack, Google). El error nombra el archivo, nunca el valor.
-- **Demo:** `examples/vite-static` y `npm run deploy:example` (o
-  `npm run deploy:example -- --production`).
-
-Configura las variables en `.env` (ver `.env.example`) y reinicia el servidor.
-Vercel Hobby sólo permite volver a la producción inmediatamente anterior.
+  release sin subir nada y sin proveedor. Rechaza `.env*`, `.npmrc`, `.netrc`,
+  claves privadas, credenciales, source maps, symlinks y tokens conocidos
+  (GitHub, OpenAI, Stripe, AWS, Slack, Google); el error nombra el archivo,
+  nunca el valor.
+- **Demo:** abre `examples/vite-static` como proyecto y usa el panel **Publicar**
+  para crear la release y servirla en local.
 
 ## Modo Agente
 
@@ -450,10 +441,8 @@ npm run check:pending -- --json    # mismo informe, legible por máquina
 
 - **`check:pending`** (`tsx scripts/verify-pending.ts`, sin `--run`) lee cada `- [ ]` del roadmap y exige una correspondencia 1:1 con el registro: falla con exit 1 si una casilla nueva no tiene entrada, si una entrada ya no es una casilla pendiente o si una subcadena `match` casa con más de una casilla. No usa red ni credenciales y no toca el roadmap; en CI es el paso **Pendientes del roadmap (registro)**. Después del guard, imprime las 28 entradas con su estado: `verificada` (el check corrió en verde), `lista` (tiene check y le faltan sólo las credenciales para `--run`), `bloqueada` (tiene check y le falta su requisito; con `--json` se ven además las variables ausentes) o `manual` (no hay nada que ejecutar todavía y se muestra el requisito exacto).
 - **`verify:pending`** (`--run`) recorre el mismo registro y ejecuta sólo los checks cuyo requisito está presente; los demás quedan `bloqueada` con el motivo, sin fallar por ello. Sale con 1 si algún check corrió y falló; los que no tienen su requisito no cuentan como fallo.
-- **Qué ejecuta hoy**:
-  - **PL1 · preview** (`pl1-preview`; requiere `VERCEL_TOKEN` y `VERCEL_PROJECT_ID`, también desde `.env`): lanza el comando documentado `npm run deploy:example` (build de `examples/vite-static`, release local y deployment de preview), toma la URL que imprime y comprueba que la página responde HTML y que sus CSS y JS salen con sus content types. No reimplementa el adaptador ni el publisher: usa el mismo camino que una persona.
-  - El resto (**27 de 28**) es `manual` con su requisito: rollback y reinicio de PL1 no tienen comando documentado del que delegar, y F5, PL3, PL4, PL6 y PL7 esperan proveedor, adaptador o decisión de producto (G3). La evidencia local que no cuenta para la casilla —tests con `fetch` simulado, dobles, el adaptador realtime local— aparece como `note` en su entrada.
-- **Borradores de recibo**: un check en verde deja `docs/parity/receipts/<PREFIJO>-<AAAA-MM-DD>.md` con lo que el verificador ya imprimió (criterio, commit, `dirty`, Node, SO, comando, salida) y un aviso de que es un borrador sin revisar. Nunca pisa un archivo existente: si ya hay un recibo para esa fecha, avisa con la ruta y no escribe, así que el recibo definitivo (o el de otra corrida del mismo día) queda intacto. Hoy el único prefijo activo es `PL1-VERCEL-PREVIEW`; PL5 salió del registro al cerrarse su casilla (2026-12-04).
+- **Qué ejecuta hoy**: **ningún check**. Las **28** casillas abiertas son `manual` con su requisito: F5, PL3, PL4, PL6 y PL7 esperan proveedor, adaptador o decisión de producto (G3), y las tres de PL1 esperan un proveedor de hosting tras retirarse Vercel el 2026-12-05. La evidencia local que no cuenta para la casilla —tests con `fetch` simulado, dobles, el adaptador realtime local— aparece como `note` en su entrada.
+- **Borradores de recibo**: un check en verde deja `docs/parity/receipts/<PREFIJO>-<AAAA-MM-DD>.md` con lo que el verificador ya imprimió (criterio, commit, `dirty`, Node, SO, comando, salida) y un aviso de que es un borrador sin revisar. Nunca pisa un archivo existente: si ya hay un recibo para esa fecha, avisa con la ruta y no escribe, así que el recibo definitivo (o el de otra corrida del mismo día) queda intacto. Hoy no hay ningún prefijo activo, así que una corrida de `verify:pending` no escribe borradores: el prefijo de PL1 salió con Vercel (2026-12-05) y el de PL5 al cerrarse su casilla (2026-12-04).
 - **Lo que no hace**: no marca casillas, no decide si el criterio del roadmap se cumplió y no sustituye la revisión humana: el borrador no es evidencia por sí solo. El recibo definitivo —el que se cita al marcar la casilla— se completa a mano en `docs/parity/receipts/`, y sólo entonces se toca el roadmap.
 
 ## Evaluaciones del agente

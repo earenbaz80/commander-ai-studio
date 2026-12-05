@@ -29,13 +29,13 @@ after(async () => {
   await srv?.stop();
 });
 
-test('sin Vercel configurado publica localmente y desactiva el deploy remoto', async () => {
+test('sin proveedor configurado publica localmente y desactiva el deploy remoto', async () => {
   const initial = await srv.request('GET', `/api/deploy/status?root=${encodeURIComponent(project)}`);
   assert.equal(initial.status, 200, initial.raw);
-  assert.equal(initial.body.provider, 'vercel');
+  assert.equal(initial.body.provider, 'none');
   assert.equal(initial.body.configured, false);
   assert.equal(initial.body.status, null);
-  assert.deepEqual(initial.body.missingConfig, ['VERCEL_TOKEN', 'VERCEL_PROJECT_ID']);
+  assert.deepEqual(initial.body.missingConfig, []);
   assert.doesNotMatch(initial.raw, /fake/i);
 
   const first = await srv.request('POST', '/api/publish/preview', {
@@ -57,7 +57,7 @@ test('sin Vercel configurado publica localmente y desactiva el deploy remoto', a
   });
   assert.equal(remote.status, 400, remote.raw);
   assert.equal(remote.body.success, false);
-  assert.match(String(remote.body.error), /VERCEL_TOKEN/);
+  assert.match(String(remote.body.error), /proveedor de hosting/i);
 
   const afterRemote = await srv.request(
     'GET',
@@ -95,7 +95,7 @@ test('preflight revisa la release sin necesitar credenciales', async () => {
     );
     assert.equal(checked.status, 200, checked.raw);
     assert.equal(checked.body.success, true);
-    assert.equal(checked.body.provider, 'vercel');
+    assert.equal(checked.body.provider, 'none');
     assert.equal(checked.body.releaseId, releaseId);
     assert.equal(checked.body.preflight.ok, false);
     assert.equal(checked.body.preflight.issues[0].code, 'source-map');

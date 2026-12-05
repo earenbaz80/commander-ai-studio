@@ -32,14 +32,14 @@ const remotePreview = {
   id: 'dep-preview-1',
   releaseId: release.id,
   environment: 'preview',
-  url: 'https://mi-app.vercel.app',
+  url: 'https://mi-app.example.com',
   createdAt: '2026-11-05T21:30:00.000Z',
   status: 'ready',
-  provider: 'vercel',
+  provider: 'remoto',
 };
 
 const remoteStatus = {
-  provider: 'vercel',
+  provider: 'remoto',
   projectId: 'mi-app-1234abcd',
   preview: remotePreview,
   production: null,
@@ -119,7 +119,7 @@ describe('PublishView', () => {
     });
   });
 
-  test('despliega, promueve y hace rollback en Vercel', async () => {
+  test('despliega, promueve y hace rollback en el destino remoto', async () => {
     const fetchMock = vi.fn().mockImplementation((url: string) => {
       if (String(url).includes('/api/publish/status')) {
         return jsonResponse({ success: true, status });
@@ -138,7 +138,7 @@ describe('PublishView', () => {
           success: true,
           status: {
             ...remoteStatus,
-            production: { ...remotePreview, environment: 'production', url: 'https://mi-app.vercel.app' },
+            production: { ...remotePreview, environment: 'production', url: 'https://mi-app.example.com' },
             canRollback: true,
           },
         });
@@ -147,7 +147,7 @@ describe('PublishView', () => {
         return jsonResponse({ success: true, status: remoteStatus });
       }
       if (String(url).includes('/api/deploy/logs')) {
-        return jsonResponse({ success: true, log: 'vercel dep-preview-1 ready' });
+        return jsonResponse({ success: true, log: 'remoto dep-preview-1 ready' });
       }
       return jsonResponse({ success: true });
     });
@@ -178,7 +178,7 @@ describe('PublishView', () => {
     });
 
     fireEvent.click(screen.getAllByText('Log')[0]);
-    await waitFor(() => expect(screen.getByText('vercel dep-preview-1 ready')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('remoto dep-preview-1 ready')).toBeInTheDocument());
 
     fireEvent.click(screen.getByText('Rollback remoto'));
     await waitFor(() => {
@@ -188,7 +188,7 @@ describe('PublishView', () => {
     });
   });
 
-  test('sin Vercel configurado explica qué falta y no permite desplegar', async () => {
+  test('sin proveedor configurado explica que la publicación remota está desactivada', async () => {
     const fetchMock = vi.fn().mockImplementation((url: string) => {
       if (String(url).includes('/api/publish/status')) {
         return jsonResponse({ success: true, status });
@@ -196,10 +196,10 @@ describe('PublishView', () => {
       if (String(url).includes('/api/deploy/status')) {
         return jsonResponse({
           success: true,
-          provider: 'vercel',
+          provider: 'none',
           configured: false,
           status: null,
-          missingConfig: ['VERCEL_TOKEN', 'VERCEL_PROJECT_ID'],
+          missingConfig: [],
         });
       }
       if (String(url).includes('/api/deploy/preflight')) {
@@ -212,7 +212,7 @@ describe('PublishView', () => {
     render(<PublishView projectPath="C:/tmp/mi-app" />);
 
     await waitFor(() =>
-      expect(screen.getByText(/Vercel no está configurado/)).toBeInTheDocument()
+      expect(screen.getByText(/Publicación remota desactivada/)).toBeInTheDocument()
     );
     expect(screen.getByRole('button', { name: /Desplegar preview/ })).toBeDisabled();
     expect(screen.queryByText(/fake/i)).not.toBeInTheDocument();

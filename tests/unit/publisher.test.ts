@@ -187,13 +187,13 @@ describe('publisher', () => {
     expect(resolvePublishedFile(releaseDir, '/../fuera.txt')).toBeNull();
   });
 
-  it('persiste IDs remotos de Vercel con guion bajo', async () => {
+  it('persiste IDs remotos con guion bajo', async () => {
     const first = await createRelease(project, { outputDir: 'dist' }, publishDir);
     const deploymentId = 'dpl_abc123';
     await saveRemoteDeploymentState(
       project,
       {
-        provider: 'vercel',
+        provider: 'remoto',
         preview: deploymentId,
         production: null,
         productionHistory: [deploymentId],
@@ -202,10 +202,10 @@ describe('publisher', () => {
             id: deploymentId,
             releaseId: first.release.id,
             environment: 'preview',
-            url: 'https://demo-dpl_abc123.vercel.app',
+            url: 'https://demo-dpl_abc123.example.com',
             createdAt: new Date().toISOString(),
             status: 'ready',
-            provider: 'vercel',
+            provider: 'remoto',
           },
         ],
       },

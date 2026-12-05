@@ -1,6 +1,6 @@
 # Vite static example
 
-App mínima de Vite usada para validar el adaptador real de hosting estático.
+App mínima de Vite usada para validar el publicador local de hosting estático.
 
 ## Construir
 
@@ -12,24 +12,11 @@ npx vite build examples/vite-static
 
 La salida queda en `examples/vite-static/dist`.
 
-## Publicar en Vercel
+## Publicar en local
 
-1. Define en `.env`:
+Abre esta carpeta como proyecto en Commander y usa el panel **Publicar**: crea
+una release inmutable y la sirve en `/published/<slug>/preview/` (y en
+`production` al promover), sin volver a compilar y sin credenciales.
 
-   ```env
-   VERCEL_TOKEN=
-   VERCEL_PROJECT_ID=
-   VERCEL_TEAM_ID=
-   ```
-
-2. Desde la raíz del repositorio ejecuta:
-
-   ```bash
-   npm run deploy:example
-   ```
-
-   Añade `-- --production` para promover el preview a producción.
-
-La release se sube tal como se construyó: Vercel no vuelve a ejecutar el build.
-El comando también sirve desde el panel **Publicar** si abres esta carpeta como
-proyecto en Commander.
+La publicación remota está desactivada: Vercel se retiró el 2026-12-05 y G3
+todavía no eligió proveedor.

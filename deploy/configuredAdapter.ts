@@ -1,22 +1,15 @@
 /**
  * Selección del adaptador remoto.
  *
- * El único backend de producción es Vercel. Sin `VERCEL_TOKEN` o
- * `VERCEL_PROJECT_ID` el adaptador queda `configured: false`: la UI explica
- * qué falta y desactiva el deploy. No hay fallback fake silencioso.
- * El token nunca sale del proceso del servidor.
+ * Hoy no hay proveedor elegido: Vercel se retiró del árbol el 2026-12-05 y G3
+ * sigue sin iniciar. Se devuelve un adaptador sin proveedor (`configured:
+ * false`) que mantiene el contrato y el preflight local, para que la UI
+ * explique que la publicación remota está desactivada. No hay fallback fake
+ * silencioso.
  */
-import { PublisherRemoteStateStore } from './stateStore';
-import { VercelDeploymentAdapter } from './vercelAdapter';
+import { UnconfiguredDeploymentAdapter } from './unconfiguredAdapter';
 import type { DeploymentAdapter } from './types';
 
-export function createConfiguredDeploymentAdapter(
-  env: NodeJS.ProcessEnv = process.env
-): DeploymentAdapter {
-  return new VercelDeploymentAdapter({
-    token: env.VERCEL_TOKEN,
-    projectId: env.VERCEL_PROJECT_ID,
-    teamId: env.VERCEL_TEAM_ID,
-    store: new PublisherRemoteStateStore(),
-  });
+export function createConfiguredDeploymentAdapter(): DeploymentAdapter {
+  return new UnconfiguredDeploymentAdapter();
 }
