@@ -1,0 +1,141 @@
+# G1-CLOSE-WITHOUT-WORK — cierre sin trabajo verificable
+
+> **Labels:** `g1`, `p1`, `area:agent` · **Estimación:** 0,5–1 d-persona · **No depende de:** nada abierto
+>
+> Issue de producto de G1, sin número en GitHub: no forma parte del backlog F1 y **no** cambia el criterio de T2, sus cuatro checks ni la casilla. Propone un gate **opt-in por tarea** para que un objetivo que exige cambios no pueda cerrarse como `model` sin una mutación aplicada.
+
+**Estado:** **Abierto** (2026-12-05) — ficha de producto. La traza instrumentada de T2 muestra tres corridas que sólo leyeron, no aplicaron ninguna mutación y aun así cerraron por el modelo con `diffs: []`. El criterio de T2 no se toca: sigue **0/3** y su casilla sigue sin marcar.
+
+## Por qué
+
+T2 pide implementar `maxLength` y añadir un test. En la tanda instrumentada, las tres corridas:
+
+- llamaron sólo `fs.read`, `fs.list`, `fs.glob` y `fs.grep`;
+- no llamaron `fs.edit`, `fs.write` ni `fs.propose`;
+- no produjeron ningún error de tool;
+- dejaron `diffs: []`;
+- cerraron con `closeReason: "model"`, `stopReason: "completed"` y la respuesta de relleno `"Objetivo completado."`.
+
+Los checks hicieron su trabajo: 1/4 en las tres, con `maxLength` sin implementar y sin mención en el test. El problema de producto es anterior al check: el bucle aceptó como terminado un objetivo de cambio sin ningún cambio.
+
+Esto no es la guarda de lecturas de [`G1-T2-READ-LOOP`](G1-T2-READ-LOOP.md): no hubo corte por repetición ni por pasos. Tampoco es el turno vacío de [`G1-EMPTY-TURN`](G1-EMPTY-TURN.md): hubo lecturas reales y pasos. Es el cierre el que no exige trabajo.
+
+## Evidencia
+
+Comando:
+
+```bash
+BASELINE_MODEL='nvidia/nvidia/nemotron-3.5-lightning-30b-a3b' \
+EVAL_PORT=3280 npx tsx evals/baseline.ts --only T2 --runs 3
+```
+
+Filas en `evals/baseline-results.jsonl`, medidas sobre el árbol de `5049644` con `dirty: true` porque la instrumentación aún no estaba commiteada; código y filas quedaron en `71f57aa`.
+
+| Corrida | Pasos | Tools | Tools llamadas | `toolErrors` | `diffs` | Cierre | Checks |
+| --- | ---: | ---: | --- | --- | --- | --- | ---: |
+| T2-1 | 22 | 7 | 5× `fs.read`, 2× `fs.list` | `[]` | `[]` | `model` | 1/4 |
+| T2-2 | 23 | 7 | 5× `fs.read`, 2× `fs.list` | `[]` | `[]` | `model` | 1/4 |
+| T2-3 | 30 | 9 | 5× `fs.read`, 2× `fs.list`, 1× `fs.glob`, 1× `fs.grep` | `[]` | `[]` | `model` | 1/4 |
+
+El primer `fs.read` de cada fila es el preflight de `AGENTS.md`; aun descontándolo, no hay ninguna tool mutante. Las tres respuestas guardadas son `"Objetivo completado."`, el fallback que usa `AgentLoop` cuando el turno de cierre no trae texto propio.
+
+La tanda anterior, sin traza de tools, ya había dado 0/3 con cierres del modelo ([`G1-T2-02`](../receipts/G1-T2-02-2026-12-05.md)). La instrumentación añade lo que faltaba: **no fue una edición fallida ni una propuesta; no hubo intento de edición**.
+
+## Causa en el bucle
+
+En `src/agent/loop.ts`, cuando el turno nativo no trae tool calls ni plan:
+
+1. se llama a `blockClosingForVerification()`;
+2. `VerifyGate.needsVerification()` devuelve `false` si `lastEditStep === 0` (`src/agent/verifyGate.ts`);
+3. el cierre se acepta con `markClose('model')`;
+4. la respuesta es `native.thought || 'Objetivo completado.'`.
+
+`VerifyGate` sólo exige una verificación **posterior a una edición de código**. Es una puerta de verificación, no una puerta de trabajo. Sin edición no hay nada que verificar, así que el cierre pasa. Una lectura, una lista o una propuesta sin aplicar dejan el workspace intacto y también pasan.
+
+El check detecta el resultado, pero la sesión y la UI lo cuentan como cierre normal. Eso es el defecto de producto: **«terminado» es una afirmación del modelo, no una condición comprobada del workspace**.
+
+## Propuesta: gate opt-in por tarea
+
+No un «toda tarea debe editar». Una tarea de revisión (T5) o una tarea que sólo añade tests (T4) no pueden quedar atrapadas por una regla global. La tarea declara su contrato; sin contrato, el comportamiento actual no cambia.
+
+### Contrato
+
+Añadir a `AgentTask` un contrato opcional:
+
+```ts
+export interface WorkContract {
+  /** Rutas que deben quedar modificadas o creadas por una mutación aplicada. */
+  requiredPaths: string[];
+}
+
+export interface AgentTask {
+  // …
+  workContract?: WorkContract;
+}
+```
+
+Ejemplos:
+
+- **T2:** `requiredPaths: ['slug.mjs', 'slug.test.mjs']`.
+- **T4:** `requiredPaths: ['discount.test.mjs']`; la implementación puede quedar intacta.
+- **T5:** sin `workContract`; el cierre de sólo lectura sigue permitido.
+- **Modo plan:** sin `workContract`; proponer no es aplicar.
+
+### WorkGate
+
+Un `WorkGate` por corrida, alimentado por los resultados de tools:
+
+- registra una ruta como aplicada sólo si `fs.edit`/`fs.write` terminó `ok` sobre esa ruta, comparando rutas resueltas contra el workspace; no aplica el filtro de «archivo de código» de `VerifyGate`, porque el contrato puede exigir un archivo que no sea código;
+- no cuenta `fs.propose.*`: devuelve un diff, no cambia disco, y debe seguir diciendo «propuesta no aplicada»;
+- al intentar cerrar, si falta alguna `requiredPaths`, rechaza el cierre y devuelve al modelo la lista exacta de rutas sin aplicar;
+- tras `MAX_WORK_REFUSALS` rechazos, cierra como `gate`/incompleto con el motivo, nunca como `model` con «Objetivo completado.»;
+- si las rutas están aplicadas, deja actuar al `VerifyGate` existente: la verificación posterior y en verde sigue siendo obligatoria.
+
+Enganche: en `AgentLoop`, el `WorkGate` se consulta antes de `markClose('model')` y antes de `blockClosingForVerification()`. Si bloquea, el cierre no se produce: se devuelve el motivo al modelo como turno `SISTEMA`, igual que hace hoy el gate de verificación.
+
+El mensaje de rechazo debe nombrar el trabajo que falta, por ejemplo:
+
+```text
+Cierre bloqueado: la tarea exige cambios en slug.mjs, slug.test.mjs y no hay
+ninguna mutación aplicada. Aplica los cambios con fs.edit/fs.write y verifica;
+una propuesta de fs.propose no modifica el workspace.
+```
+
+La puerta no sustituye los checks ni decide si `maxLength` está bien: sólo impide declarar terminado un objetivo de cambio que no cambió nada.
+
+## Criterios de aceptación
+
+- Una tarea sin `workContract` conserva el comportamiento actual; T5 puede cerrar sin editar y T4 puede limitarse al test.
+- T2 con `requiredPaths: ['slug.mjs', 'slug.test.mjs']` y sin mutaciones aplicadas no cierra como `model`; cierra como `gate`/incompleto y el motivo nombra las rutas que faltan.
+- T2 con las dos rutas editadas y `node --test` en verde puede cerrar normalmente.
+- Una corrida que sólo usa `fs.propose.*` no cuenta como trabajo aplicado y recibe el aviso correspondiente.
+- El `WorkGate` no se activa por heurísticas ni por el texto del objetivo: sólo por el contrato de la tarea.
+- Los cuatro checks de T2, su enunciado y su casilla no cambian. La ficha no los usa para aprobar el gate.
+- Tests: un caso de cierre bloqueado por ruta faltante, uno de cierre permitido con rutas aplicadas y verificación verde, y uno de tarea sin contrato que sigue cerrando. El caso de T2 se puede ejercitar con el fixture actual, sin cambiar sus checks.
+
+## Qué no hace esta ficha
+
+- **No hace pasar T2.** Si el modelo no implementa `maxLength`, el gate cerrará como incompleto; no escribirá el código por él. La capacidad del modelo y el gate son problemas distintos.
+- **No cambia el criterio de T2**, sus cuatro checks, el enunciado ni la casilla. T2 sigue **0/3** hasta una corrida que cumpla los cuatro.
+- **No globaliza** la exigencia de editar: T5 y T4 demuestran que hay tareas legítimas sin mutación de implementación.
+- **No aplica propuestas.** `fs.propose.*` sigue siendo una salida de revisión, no una escritura.
+- **No toca la guarda de lecturas** ni el umbral de `MAX_IDENTICAL_READS`; el problema medido aquí no fue un bucle de lecturas.
+- **No reemplaza `VerifyGate`**: el gate de trabajo se suma antes; la verificación posterior sigue siendo la que decide si el cambio está en verde.
+
+## Relación con otras fichas
+
+- [`G1-T2-READ-LOOP`](G1-T2-READ-LOOP.md): mide el bucle de lecturas y ya concluyó que la guarda no explica el 0/3 actual. Esta ficha es el cierre sin trabajo, no otra guarda de repetición.
+- [`G1-EMPTY-TURN`](G1-EMPTY-TURN.md): el turno vacío del proveedor es otra puerta; aquí hubo pasos y lecturas, y el cierre se aceptó por no haber mutación.
+- [`G1-SUBAGENT-CLOSE`](G1-SUBAGENT-CLOSE.md): el contrato de cierre del subagente es texto para el hijo; esta ficha es una condición del workspace para el bucle de escritorio.
+
+## Efecto en G1
+
+- T2 sigue **0/3** y el issue de T2 sigue abierto; esta ficha no lo cierra.
+- No mueve la tasa de las 24, el denominador, el p95 ni el umbral de 15 151 ms.
+- No marca ninguna casilla. El gate, si se implementa, se medirá con una tanda nueva y el criterio de T2 se decidirá con sus cuatro checks, no con esta ficha.
+
+## Evidencia de la instrumentación
+
+- Commit de instrumentación y filas: `71f57aa` (`Instrumenta las corridas de T2 con tools, pasos, errores y diff`).
+- Filas: `evals/baseline-results.jsonl`, `taskId: "T2"`, `subset: true`, `toolNames`, `stepTitles`, `toolErrors`, `diffs`.
+- Verificación de la instrumentación: `npm run typecheck`, `npx vite build` y `npx vitest run tests/unit/isolatedRun.test.ts tests/unit/isolatedRunner.test.ts` (6/6).
