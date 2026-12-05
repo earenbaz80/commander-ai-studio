@@ -83,12 +83,12 @@
   <div><b>Reglas de marcado.</b> Un paso llega a 100 % sólo con evidencia en el árbol o una corrida real (test, recibo, instalación comprobada). <span class="mark done">[x]</span> cerrado · <span class="mark partial">[~]</span> en curso · <span class="mark todo">[ ]</span> sin empezar.</div>
   <div style="margin-top:6px"><b>Cómo se actualiza.</b> Los datos viven en el bloque <code>&lt;script id="plan"&gt;</code> de este archivo (peso y % por paso). Al cerrar un paso se sube su <code>progress</code> y se anota la evidencia; los porcentajes de fase y el global se recalculan ponderados al abrir la página.</div>
   <div style="margin-top:6px"><b>Publicado en.</b> <a href="https://earenbaz80.github.io/commander-ai-studio/roadmap-autonomo.html">earenbaz80.github.io/commander-ai-studio/roadmap-autonomo.html</a> — versión gráfica de este documento.</div>
-  <div style="margin-top:6px"><b>Fuentes.</b> docs/parity/baseline-2026-11.md · docs/parity/dogfooding-g1-d5.md · docs/parity/receipts/G1-T10-15-2026-11-23.md · docs/parity/receipts/G2-REVIEW-2026-11-25.md · tests/agentLoop.test.ts · tests/cli/verifyGate.test.ts · tests/cli/defaultPermissions.test.ts · tests/pair*.test.ts · npm run build:cli · docs/parity/receipts/G1-T10-16-2026-11-30.md · docs/parity/receipts/G1-T2-01-2026-11-30.md.</div>
+  <div style="margin-top:6px"><b>Fuentes.</b> docs/parity/baseline-2026-11.md · docs/parity/dogfooding-g1-d5.md · docs/parity/receipts/G1-T10-15-2026-11-23.md · tests/agentLoop.test.ts · tests/cli/verifyGate.test.ts · tests/cli/defaultPermissions.test.ts · npm run build:cli · docs/parity/receipts/G1-T10-16-2026-11-30.md · docs/parity/receipts/G1-T2-01-2026-11-30.md.</div>
 </footer>
 
 <script type="application/json" id="plan">
 {
-  "updated": "2026-12-04",
+  "updated": "2026-12-05",
   "phases": [
     {
       "id": "V0",
@@ -132,23 +132,10 @@
       ]
     },
     {
-      "id": "V3",
-      "name": "V3 · Continuidad de superficies",
-      "goal": "Misma tarea en terminal, escritorio, web y móvil, con sandbox y repos conectados.",
-      "steps": [
-        { "id": "V3-1", "title": "Web/nube: sesiones accesibles fuera de la máquina", "weight": 2, "progress": 60, "evidence": "pair local completo: enlace de un uso (5 min, hash en memoria), cookie de dispositivo con revocación y `Secure` tras túnel, control lease con `ack` y fencing por `seq`, pantalla /pair/session por SSE con `Last-Event-ID` y tope por frame, rate limit, cupo de streams vivos y auditoría de emisión/canje/baja · 905710b…d1b8eaa · tests/pair*.test.ts; sólo loopback: el canje rechaza el `Origin` de la LAN y `--remote` no existe · falta hosting, TLS y la firma de G2" },
-        { "id": "V3-2", "title": "Sandbox de ejecución aislado por sesión (remoto)", "weight": 2, "progress": 10, "evidence": "worktrees aislados y vm para code.run; no hay contenedor ni ejecución remota" },
-        { "id": "V3-3", "title": "Conectar repositorio de GitHub (OAuth + clonar/abrir)", "weight": 2, "progress": 25, "evidence": "OAuth GitHub y github.pr/github.comment reales; no hay clonar ni abrir repo desde la app · PL5 (7/7) cerrado el 2026-12-04: persistencia del vault medida en dos procesos y refresco real contra GitHub con el servidor detenido (un POST para dos `getAccessToken`, refresh rotado, token leído desde otro proceso; docs/parity/receipts/PL5-GITHUB-REFRESH-2026-12-04.md); `tests/unit/integrations.test.ts` fija el vuelo único y la rotación" },
-        { "id": "V3-4", "title": "App móvil para seguir o retomar sesiones", "weight": 2, "progress": 15, "evidence": "`/pair/session` sigue la misma sesión desde un navegador móvil con plan y approvals (`src/features/pair/PairSessionScreen.tsx`, `tests/pairSessionStreamEndpoint.test.ts`); no hay proyecto Android/iOS ni vista verificada a 390×844" }
-      ]
-    },
-    {
       "id": "V4",
       "name": "V4 · Plataforma",
       "goal": "Lo que hace que el agente entregue producto y no sólo parches.",
       "steps": [
-        { "id": "V4-1", "title": "Aprovisionar y desplegar el backend de las apps publicadas", "weight": 1, "progress": 30, "evidence": "backend multiinquilino local + publisher; despliegue remoto en pausa" },
-        { "id": "V4-2", "title": "Marketplace propio de skills/plugins", "weight": 1, "progress": 20, "evidence": "catálogo de plugins de Claude ya integrado; sin marketplace propio" },
         { "id": "V4-3", "title": "Coste y tokens por corrida (observabilidad)", "weight": 1, "progress": 20, "evidence": "recordMetric guarda tool/duración; la baseline no estima tokens ni coste" }
       ]
     }

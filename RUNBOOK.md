@@ -70,7 +70,7 @@ El gate exige ocho cosas (el detalle está en el comentario de cabecera de `scri
 - `stats.<estado>=N no coincide con las filas (M)` — el merge perdió un blob o el JSON está editado; no es un fallo de test.
 - `N ejecución(es) fallida(s): el reporte no está verde` — fallo real: el intento final quedó en rojo. Ahí está la causa, no en el exit code.
 - `falta index.html` / `index.html está vacío` — el merge no generó el HTML aunque el JSON esté bien.
-- Cualquier línea de C8 (`no trae un arreglo steps`, `no corrió en ningún proyecto`, conteos de pasos) — el adjunto `c8-steps` se recortó: el recibo G2 citaría una secuencia que ya no existe.
+- Cualquier línea de C8 (`no trae un arreglo steps`, `no corrió en ningún proyecto`, conteos de pasos) — el adjunto `c8-steps` se recortó: el recibo histórico del pair citaría una secuencia que ya no existe.
 
 Un flaky no pinta rojo, pero se mira igual (es deuda, no ruido): el nombre y el proyecto están en el `results.json` (`specs[].title`, `tests[].projectName`, `status: flaky`) y se ven enteros en `show-report`.
 

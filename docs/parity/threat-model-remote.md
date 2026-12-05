@@ -1,5 +1,8 @@
 # Modelo de amenazas — pair remoto y `--remote` (puerta G2)
 
+> **Retirado:** G2 y F3 salieron del roadmap el 2026-12-05. Este documento y el recorrido de la
+> revisión quedan como registro histórico; no habilitan `--remote` ni describen estado actual.
+>
 > **Fecha:** 2026-11-25
 > **Estado:** borrador versionado, **sin revisión**. G2 sigue **no iniciada**: este documento es el insumo que la revisión tiene que aprobar, no la aprobación.
 > **Qué desbloquea:** sólo G2. F3 (`commander pair`, cliente web/PWA, control lease) tiene sus **8/8 casillas**: las de [`ROADMAP.md`](../../ROADMAP.md) §F3, seis sostenidas por tests y las dos de C8 por la corrida de dos dispositivos y la vista a 390×844 de [§14 del recibo](receipts/G2-REVIEW-2026-11-25.md). No se declara cerrada por tener este modelo: falta la firma.

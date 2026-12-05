@@ -1,8 +1,8 @@
 # Roadmap autónomo — Commander AI Studio
 
-> **Instantánea:** 2026-12-04. **Éste es el único roadmap del proyecto.** Paridad F0–F6, plataforma PL0–PL7 y UX 1.0 viven aquí con sus criterios, su alcance, sus métricas y su evidencia; la comparación con los competidores está en §8 y las reglas de cierre en §9. No hay otros documentos de roadmap: `ROADMAP_PARITY.md`, `ROADMAP_PLATFORM.md` y `ROADMAP_UX.md` se retiraron y sus enlaces vivos apuntan a este archivo.
+> **Instantánea:** 2026-12-05. **Éste es el único roadmap del proyecto.** Paridad F0, F1, F2, F4 y F6; plataforma PL0, PL2 y PL5; y UX 1.0 viven aquí con sus criterios, su alcance, sus métricas y su evidencia; la comparación con los competidores está en §8 y las reglas de cierre en §9. No hay otros documentos de roadmap: `ROADMAP_PARITY.md`, `ROADMAP_PLATFORM.md` y `ROADMAP_UX.md` se retiraron y sus enlaces vivos apuntan a este archivo.
 >
-> **Vista publicada:** [roadmap autónomo](https://earenbaz80.github.io/commander-ai-studio/roadmap-autonomo.html) — 71 % hacia el multiagente autónomo (2026-12-04), 16 de 27 pasos cerrados, con el avance por paso y su evidencia (fuente: [docs/roadmap-autonomo.html](docs/roadmap-autonomo.html)). Es una vista de este mismo roadmap con su propia numeración; el mapeo está en §7.
+> **Vista publicada:** [roadmap autónomo](https://earenbaz80.github.io/commander-ai-studio/roadmap-autonomo.html) — 83 % hacia el multiagente autónomo (2026-12-05), 16 de 21 pasos cerrados, con el avance por paso y su evidencia (fuente: [docs/roadmap-autonomo.html](docs/roadmap-autonomo.html)). Es una vista de este mismo roadmap con su propia numeración; el mapeo está en §7.
 >
 > **Evidencia:** [baseline F0](docs/parity/baseline-2026-11.md) · [runbook G1/F0](docs/parity/runbook-g1-f0.md) · [recibo F0 local](docs/parity/receipts/F0-LOCAL-2026-11-10.md) · [recibo del dogfooding G1](docs/parity/receipts/G1-DOGFOOD-2026-11-12.md) · [hoja de decisión del p95](docs/parity/g1-approval-gate-decision.md) · [índice de `docs/parity`](docs/parity/README.md).
 
@@ -12,18 +12,19 @@ No promete fechas; los esfuerzos son órdenes de magnitud. Una fase o un criteri
 
 | Frente | Fases | Cerradas | Criterios en alcance |
 | --- | ---: | ---: | ---: |
-| Paridad | 7 | 2 (F0, F4) | 40/47 |
-| Plataforma | 8 | 2 (PL0, PL5) | 29/38 |
+| Paridad | 5 | 2 (F0, F4) | 32/32 |
+| Plataforma | 3 | 2 (PL0, PL5) | 20/20 |
 | UX | 1 | 1 (UX 1.0) | 10/10 |
-| **Total** | **16** | **6/13 en alcance** | **79/95 (83 %)** |
+| **Total** | **9** | **6/8 en alcance** | **62/62 (100 %)** |
 
 - **6 fases cerradas:** F0, PL0, UX 1.0, F2, F4 y PL5.
-- **6 parciales:** F1, F3, PL2, PL3, PL4 y PL6.
-- **1 pendiente:** F5.
-- **Fuera del cómputo:** PL1 (fuera de alcance) y F6/PL7 (opcionales).
-- **Puertas:** G0 cerrada; G1 abierta (dogfooding ejecutado; **no retiene fases**, §2.1); G2 no iniciada con revisión propuesta y sin firma.
+- **2 parciales:** F1 (hecho en código, G1 abierta) y PL2 (hecho con límites).
+- **Sin fases pendientes.**
+- **Fuera del cómputo:** F6 (apuestas opcionales).
+- **Puertas:** G0 cerrada; G1 abierta (dogfooding ejecutado; **no retiene fases**, §2.1).
+- **Retirado del roadmap (2026-12-05):** F3, F5, PL1, PL3, PL4, PL6, PL7 y la puerta G2, por depender de proveedor, cuenta o acceso remoto. Sus recibos históricos quedan en `docs/parity/`.
 
-El 83 % cuenta criterios de fase, no esfuerzo, tiempo ni valor de producto. Tampoco dice que la app esté al 83 %: dice que 79 de los 95 criterios en alcance tienen evidencia. Cada criterio es una casilla de este documento: cuenta el `[x]` o la cobertura que la fase declara (F2 cerró con sus siete criterios y su verificación en Electron; F3 suma ocho: seis con test y las dos de C8 con la corrida de dos dispositivos); los `[—]`, las fases opcionales y PL1 quedan fuera del numerador y del denominador. F0 cerró G0 con una baseline NVIDIA válida de 24 corridas (8/24, 0 timeouts y 0 inválidas); la paridad es baja. El dogfooding de G1 se ejecutó el 2026-11-12 (17/28, 60,7 %) y la puerta sigue abierta por una sola regla: el p95 de aprobación.
+El 100 % cuenta criterios de fase en alcance, no esfuerzo, tiempo ni valor de producto. Dice que 62 de los 62 criterios de las fases que quedan tienen evidencia; no dice que el producto esté terminado. Cada criterio es una casilla de este documento: cuenta el `[x]` o la cobertura que la fase declara (F2 cerró con sus siete criterios y su verificación en Electron); los `[—]` y las fases opcionales quedan fuera del numerador y del denominador. F0 cerró G0 con una baseline NVIDIA válida de 24 corridas (8/24, 0 timeouts y 0 inválidas). El dogfooding de G1 se ejecutó el 2026-11-12 (17/28, 60,7 %) y la puerta sigue abierta por una sola regla: el p95 de aprobación.
 
 **El norte no es la cifra, es el producto:** un agente que corre local-first, que pide aprobación con diff antes de escribir, que deja evidencia revisable de lo que hizo y que puede instalarse y publicarse sin cuenta. Lo que sigue a §2 mide cuánto de eso está verificado.
 
@@ -33,27 +34,26 @@ El 83 % cuenta criterios de fase, no esfuerzo, tiempo ni valor de producto. Tamp
 | --- | --- | --- | --- |
 | **G0** Verdad externa | GitHub verificado + línea base de 24 corridas | **Cerrada** | Baseline NVIDIA válida: 24 corridas, 0 timeouts |
 | **G1** Dogfooding del CLI | 5 días y 24 corridas usando el CLI como superficie principal, sin retroceder frente a F0 | **Abierta** · dogfooding ejecutado; su única regla pendiente salió del roadmap | Sólo la cerraría un recibo humano de `latencyMs`; **no retiene ninguna fase** (§2.1) |
-| **G2** Seguridad remota | Modelo de amenazas y revisión antes de habilitar `--remote` | **No iniciada** · revisión propuesta | Firmar la revisión del modelo ([`docs/parity/threat-model-remote.md`](docs/parity/threat-model-remote.md)), recorrido en [`receipts/G2-REVIEW-2026-11-25.md`](docs/parity/receipts/G2-REVIEW-2026-11-25.md) con veredicto propuesto y sin firma |
 
-G1 no se cierra por ejecutar el dogfooding ni comparando contra una estimación: le falta que el producto cumpla el presupuesto de aprobación con una muestra humana válida. G2 bloquea `--remote` y con él el cierre de F3. Ninguna puerta se cierra por compilar o por tener tests con mocks.
+G1 no se cierra por ejecutar el dogfooding ni comparando contra una estimación: le falta que el producto cumpla el presupuesto de aprobación con una muestra humana válida. Ninguna puerta se cierra por compilar o por tener tests con mocks.
 
 ### 2.1 Regla de cierre (2026-11-23)
 
-**Cada fase se cierra con la evidencia de sus propios criterios y, si la tiene, con su puerta.** G1 rige **sólo F1**, la fase que existe para medir: por eso F1 queda «hecho en código» con G1 abierta y no se marca cerrada. Las fases posteriores **no heredan G1**: F2 se cierra con sus siete criterios y su verificación visual en Electron, automatizada en `npm run test:electron`; F3 con los suyos y con G2; F4 y PL3–PL6 con los suyos, sin puerta.
+**Cada fase se cierra con la evidencia de sus propios criterios y, si la tiene, con su puerta.** G1 rige **sólo F1**, la fase que existe para medir: por eso F1 queda «hecho en código» con G1 abierta y no se marca cerrada. Las fases posteriores **no heredan G1**: F2 se cierra con sus siete criterios y su verificación visual en Electron, automatizada en `npm run test:electron`; F4 con los suyos, sin puerta.
 
 **Por qué.** El único rojo de G1 era el p95 de aprobación ≤ 15 151 ms, y ese bloque salió del roadmap por decisión del autor del 2026-11-23: no se ejecuta ni está agendado. Una puerta cuya única regla pendiente ya no se mide no puede quedar de guardia sobre fases que sí tienen evidencia; si lo hiciera, el roadmap quedaría bloqueado para siempre y la cifra de §1 dejaría de significar algo.
 
 **Qué sigue significando G1.** No se declara cerrada por omisión: sigue abierta en §1, en la tabla de arriba y en los issues de §6, con el dogfooding del 2026-11-12 como recibo. Sólo la cerraría una muestra humana válida de `latencyMs` (n ≥ 40, ≤ 2 de 40 por encima) o una decisión explícita del autor que la retire como puerta. Mientras tanto, T10 y T2 se siguen trabajando por sus issues, no por la puerta.
 
-**Lo que no cambia.** Ninguna fase se cierra por compilar, por tests con mocks o por «pasó una puerta que no le toca»: hace falta evidencia (ruta de código, test, recibo, URL) y, cuando la fase toca a un proveedor externo, una ejecución real.
+**Lo que no cambia.** Ninguna fase se cierra por compilar, por tests con mocks o por «pasó una puerta que no le toca»: hace falta evidencia (ruta de código, test, recibo o URL).
 
-## 3. Paridad — F0 a F6
+## 3. Paridad — F0, F1, F2, F4 y F6
 
 Paridad significa **la misma capacidad de producto**, no la misma implementación, el mismo modelo ni la misma estética. Commander conserva local-first, Norton y Nono. De dónde sale cada exigencia está en §8 (matriz de competidores del 2026-11-07, que F0 revalida).
 
 ### F0 · Verdad y línea base — Hecho · G0 cerrada · P0 · 4–5 d · 6/6
 
-**Alcance.** Verificar con cuentas reales dentro del alcance vigente: OAuth de GitHub (conectar, leer un PR, comentar con aprobación, revocar y comprobar que el token no aparece en UI/logs) y GitHub Actions (`/commander` en modo plan y `--write` en un repo de prueba, con PR y comentario reales). Medir 10 tareas canónicas (bugfix, feature pequeña, refactor, tests, revisión, browser, deploy, permiso denegado, resume y subagente) con 2 corridas, y 3 en las 4 críticas, registrando éxito, pasos, tokens/costo, aprobaciones, duración y fallos. Revisar la matriz de §8 marcando cada fila con evidencia o con «sin verificar». Corregir sólo los defectos que impidan la verificación, sin abrir features nuevas. **Fuera:** Vercel quedó fuera (su adaptador se retiró el 2026-12-05) y Linear fuera de alcance (2026-11-10); ninguna de las dos bloquea F0 ni se declara verificada.
+**Alcance.** Verificar con cuentas reales dentro del alcance vigente: OAuth de GitHub (conectar, leer un PR, comentar con aprobación, revocar y comprobar que el token no aparece en UI/logs) y GitHub Actions (`/commander` en modo plan y `--write` en un repo de prueba, con PR y comentario reales). Medir 10 tareas canónicas (bugfix, feature pequeña, refactor, tests, revisión, browser, deploy, permiso denegado, resume y subagente) con 2 corridas, y 3 en las 4 críticas, registrando éxito, pasos, tokens/costo, aprobaciones, duración y fallos. Revisar la matriz de §8 marcando cada fila con evidencia o con «sin verificar». Corregir sólo los defectos que impidan la verificación, sin abrir features nuevas. **Fuera:** Linear quedó fuera de alcance (2026-11-10); no bloquea F0 ni se declara verificado.
 
 - [x] GitHub completa OAuth real: lectura de un PR, comentario con aprobación y revocación que invalida el acceso (recibo `F0-LOCAL-2026-11-10` §8).
 - [x] GitHub Actions ejecuta `/commander` en modo plan y `--write` en el repo de prueba; el comentario y el PR son reales (recibo `F0-LOCAL-2026-11-10` §11).
@@ -61,11 +61,9 @@ Paridad significa **la misma capacidad de producto**, no la misma implementació
 - [x] Existe `docs/parity/baseline-2026-11.md` con metodología, resultados y limitaciones.
 - [x] `tsc --noEmit`, `vite build` y las pruebas focalizadas siguen en verde (recibo `F0-LOCAL-2026-11-10` §2).
 - [x] La línea base de 24 corridas (T1–T10) está medida y registrada con NVIDIA (8/24, 0 timeouts, 0 inválidas).
-- [—] ~~App Vite de ejemplo con URL real de preview y producción y content types correctos~~ **fuera de alcance (2026-11-10; adaptador retirado el 2026-12-05):** no hay cuenta ni proveedor.
-- [—] ~~Rollback real en menos de 30 s y estado persistente tras reiniciar contra el proveedor~~ **fuera de alcance (2026-11-10; adaptador retirado el 2026-12-05).**
 - [—] ~~Linear completa OAuth real~~ **fuera de alcance por decisión (2026-11-10):** no hay cuenta de Linear.
 
-**G0 cerrada (2026-11-11).** GitHub verificado y baseline registrada; Vercel (retirado el 2026-12-05) y Linear fuera de alcance no forman parte de la puerta.
+**G0 cerrada (2026-11-11).** GitHub verificado y baseline registrada; Linear fuera de alcance no forma parte de la puerta.
 
 ### F1 · Núcleo de agente y CLI — Hecho en código · G1 abierto · P0 · 10–12 d · 8/8
 
@@ -100,25 +98,6 @@ Plan, diff, evidencia de tests, informe local, visor, revisión por hunk con aud
 - [x] El informe se abre desde el disco sin red, sin secretos y sin recursos externos.
 - [x] Los artifacts sobreviven a reiniciar la app y siguen siendo locales; no requieren cuenta.
 
-### F3 · Continuidad remota y PWA — Parcial · 8/8 · espera G2 para `--remote` · P1 · 10–14 d
-
-**Alcance.** `commander pair` con enlace de un solo uso en el fragmento de la URL (el QR queda pendiente), caducidad de 5 minutos, cookie de sesión de 30 días y `--remote` explícito para exponer fuera de loopback. Cliente web responsive/PWA con sesiones, chat, plan, approvals, artifacts y estado de trabajos; no es un IDE ni un editor de código. **Control lease:** un dispositivo controla la sesión y los demás ven en lectura, con traspaso explícito y auditado. Registro de dispositivos, revocación, auditoría por dispositivo, rate limit, CSRF y `Origin` ajeno → 403. Streaming reanudable: al caer la red el cliente se reconecta y pide el estado, y las approvals son idempotentes.
-
-Continuar la misma sesión desde el móvil o el navegador con la misma política de aprobación, sin convertir a Commander en una nube. Requisito previo: el modelo de amenazas remoto ([`docs/parity/threat-model-remote.md`](docs/parity/threat-model-remote.md)), **versionado, recorrido y con veredicto propuesto en [`receipts/G2-REVIEW-2026-11-25.md`](docs/parity/receipts/G2-REVIEW-2026-11-25.md), todavía sin firma**. Cubre T1–T12 con sus controles en §6 y una tabla de invariantes (§7) que mapea cada uno a uno de los ocho criterios de abajo. `--remote` no se habilita en una release hasta que esa revisión se firme.
-
-**Estado (2026-11-26).** El tramo local del pair está en el árbol y probado: enlace de un solo uso (256 bits, 5 min), cookie de dispositivo con revocación, `commander pair --devices/--revoke`, lease de un solo escritor con traspaso por `ack`, `/pair/session` por SSE reanudable con tope por frame, rate limit, cupo de streams vivos y auditoría de emisión, canje y baja (`src/pair/`, `src/agent/sessionStream.ts`; commits `905710b…d1b8eaa` más el cierre de C3–C6). Funciona **sólo en loopback**: el canje exige un `Origin` de la allowlist, así que un teléfono en la LAN recibe 403 y `--remote` no existe. La continuidad de superficie ya está medida (C8, [§14 del recibo G2](docs/parity/receipts/G2-REVIEW-2026-11-25.md)): el móvil emparejado aprueba un diff sobre `sess_cdeb8ccd`, el escritorio ve los mismos 5 `steps` sin duplicarlos y la vista a 390×844 muestra las decisiones sin desbordar. El recorrido amenaza por amenaza vive en el [recibo G2](docs/parity/receipts/G2-REVIEW-2026-11-25.md); acá quedan sólo las casillas.
-
-- [x] Se inicia una tarea en escritorio, se empareja el móvil, se ve la misma sesión y se aprueba un diff; el escritorio refleja la aprobación sin duplicar pasos. — Recibo G2 §14: el host inicia el turno, el móvil canjea su enlace, reclama el control y pulsa «Aprobar» sobre el diff de `nota.txt`; el servidor aplica la escritura (el archivo queda en disco), el escritorio ve los mismos 5 `steps` y hay un solo `tool_result` de `fs.write` (`tests/e2e/pairTwoDevices.spec.ts`).
-- [x] El enlace caduca a los 5 minutos, no se puede reutilizar y un `Origin` ajeno recibe 403. — `tests/pairTokens.test.ts`, `tests/pairExpiryEndpoint.test.ts`, `tests/pairEndpoints.test.ts`, `tests/pairOrigin.test.ts`.
-- [x] El servidor escucha sólo loopback por defecto; sin `--remote`/túnel explícito no hay puerto público. — `src/lib/bindHost.ts`, `tests/unit/bindHost.test.ts`, `tests/pairEndpoints.test.ts`.
-- [x] Revocar un dispositivo invalida su cookie y queda registrado en la auditoría. — `tests/pairDevice.test.ts` (la cookie muere en el request siguiente) y `tests/pairAuditEndpoint.test.ts` (entrada `revoked` con el `deviceId`).
-- [x] Dos clientes no pueden escribir a la vez; el traspaso de control se prueba y no se pierden eventos. — `tests/pairLease.test.ts`, `tests/pairSessionStreamEndpoint.test.ts`.
-- [x] Tras una caída de red, el cliente se reconecta, recupera el estado y no repite una aprobación ya aplicada. — `tests/unit/pairSessionStream.test.ts`, `tests/pairSessionStreamEndpoint.test.ts`, `tests/agent/approvalChannel.test.ts`.
-- [x] La vista de 390×844 no tiene scroll horizontal y permite aprobar/denegar con el diff visible. — Recibo G2 §14: la captura de esa corrida muestra el diff de `nota.txt` con «Aprobar», «Denegar» y «Permitir en la sesión» habilitados a ese ancho, y el spec exige `scrollWidth ≤ 390` ([`evidence/f3-c8-pair-session-390x844.png`](docs/parity/evidence/f3-c8-pair-session-390x844.png)).
-- [x] Ningún token de emparejamiento, cookie o secreto aparece en la URL, logs o artifacts. — El token viaja sólo en el fragmento (no llega al servidor) y `tests/pairAuditEndpoint.test.ts` comprueba que ni el token ni la cookie aparecen en la auditoría ni en los logs del server.
-
-**Qué falta para G2.** El recorrido T1–T12 está hecho y propone **pasa con condiciones, limitado a loopback**. Faltan la firma humana (residuales A3/A5 y parámetros abiertos), las condiciones C1, C2 y C7 —la evidencia de C8 ya está en §14 del recibo: el móvil aprueba el diff sobre `sess_cdeb8ccd`, 5 `steps` iguales en las dos vistas y la captura a 390×844 con las decisiones— y el proveedor TLS. Sin firma no se publica `--remote`: los ocho criterios marcados no cierran la fase.
-
 ### F4 · Editor y ecosistema — Hecho y verificado en VS Code · 11/11 · P1 · 12–15 d
 
 **Alcance 4A (extensión VS Code).** Compilar e instalar el `.vsix`, arrancar/reutilizar el servidor embebido sin exigir `npx` en producción, webview de chat con streaming, modelo/modo, selección de código como contexto, plan y approvals con diff; abrir archivo/línea desde un resultado de tool, mostrar diagnósticos del editor y conservar la misma sesión del escritorio, sin duplicar el bucle del agente.
@@ -146,57 +125,23 @@ Llevar el agente al editor dominante y convertir la extensibilidad en una API es
 
 **Decisión de ubicación (F4B, criterio 4 — 2026-11-25).** Las skills instaladas **se quedan en `skills/plugins/<id>/`**; no se mueven bajo `.commander/`. `skills/` es el árbol que el proyecto versiona y revisa: el loader ya descubre ahí los tres formatos, la precedencia `proyecto > plugin` sale de leer un solo árbol y git puede ignorar `skills/plugins/` en bloque sin ocultar las skills propias. `.commander/` guarda estado de máquina (permisos, worktrees, la copia del plugin y sus manifiestos), no contenido que se edita o se revisa en un diff. Para que la decisión sea verificable, la ruta vive en una sola constante —`PLUGIN_SKILLS_DIR` y `pluginSkillsPath()` en `skills/layout.ts`— que usan el loader, la instalación y la desinstalación; `tests/unit/skillLayout.test.ts` fija que el loader lee de ahí y **no** de `.commander`, y `tests/unit/pluginUninstall.test.ts` que nada fuera de esas carpetas se borra ni se deja atrás.
 
-### F5 · SSR, backend y realtime — Pendiente · sin verificar · P1 · 18–25 d · 0/7
+### F6 · Apuestas opcionales — no comprometido · P2 · n/c
 
-**Alcance 5A (hosting SSR/Workers).** Extender `DeploymentAdapter` para `ssr`/`worker`, elegir proveedor (Vercel se retiró del árbol el 2026-12-05; Cloudflare Workers es sólo un candidato), variables públicas/secretas, logs, previews, dominios y rollback.
+**No forma parte del compromiso P0/P1** y no se empieza por imitación. *Automatizaciones/cron:* horario, historial, política de approvals, presupuesto y parada, sin escrituras desatendidas sin opt-in. **Puertas para empezar:** demanda de usuarios, revisión de seguridad y prueba de que no degrada el camino local-first.
 
-**Alcance 5B (backend gestionado).** Aprovisionar auth, DB y storage por app reutilizando el contrato y las garantías de aislamiento de `/api/backend`, con migraciones, cuotas, backup/export y borrado.
+## 4. Plataforma — PL0, PL2 y PL5
 
-**Alcance 5C (realtime).** Salas autenticadas, snapshots durables y reconexión, con el cliente sin poder elegir `userId` ni capacidades y el estado crítico en el servidor.
+Plataforma local: contrato de publicación local, navegador real y conectores nativos. Cada fase trae su alcance, sus decisiones tomadas y sus criterios; el detalle de implementación y los recibos viven en `docs/parity/`.
 
-Plantilla full-stack de referencia: registro/login/logout, CRUD, subida de archivo y una sala realtime. Que una app creada en Commander se pueda publicar completa (auth, datos, archivos y realtime) sin fingir que un build estático es full-stack.
+### PL0 · Contrato de publicación local — Hecho · P0 · 2–3 d · 5/5
 
-- [ ] Una app SSR de ejemplo se despliega en preview y una ruta dinámica responde con variables de entorno correctas.
-- [ ] Registro, login, logout y sesión funcionan; sin sesión, las rutas privadas responden 401.
-- [ ] Dos usuarios no pueden leer ni modificar datos ni archivos del otro; un recurso ajeno responde 403.
-- [ ] Dos clientes realtime reciben eventos; al desconectarse y volver, recuperan el snapshot sin perder el estado durable.
-- [ ] Rollback y logs funcionan; los secretos no llegan al cliente, a la release ni a los logs.
-- [ ] La app sigue funcionando en local sin cuenta y sin red; el camino local no depende del proveedor.
-- [ ] No se publica en producción sin autorización explícita del usuario.
-
-**Decisión pendiente:** proveedor y modelo de costo antes de 5A; Vercel se retiró del árbol el 2026-12-05 y Cloudflare Workers es sólo un candidato. Sin proveedor verificado, Commander publica local/estático y lo dice.
-
-### F6 · Apuestas opcionales — no comprometido · P2 · 20–30 d · n/c
-
-**No forma parte del compromiso P0/P1** y no se empieza por imitación. *Ejecución remota/cloud:* una tarea corre en un workspace aislado, sin acceso al FS del host, con upload/download explícito, logs, cancelación, reconexión y presupuesto; paridad funcional con Remote Agents/Freebuff Cloud, no con su escala. *Automatizaciones/cron:* horario, historial, política de approvals, presupuesto y parada, sin escrituras desatendidas sin opt-in. *Voz conversacional:* el dictado ya existe; full-duplex con interrupción sólo con demanda y un proveedor de audio verificable. *Equipos/SSO:* cuentas compartidas, roles, auditoría y SSO, que exigen un modelo de identidad que no existe y no se improvisa en F3. **Puertas para empezar:** demanda de usuarios, revisión de seguridad, modelo de costo y prueba de que no degrada el camino local-first.
-
-## 4. Plataforma — PL0 a PL7
-
-Hosting, backend, conectores y cuenta, sin dejar de ser local-first. Lo remoto es opt-in y el artefacto se construye una vez y se despliega tal cual. Cada fase trae su alcance, sus decisiones tomadas y sus criterios; el detalle de implementación y los recibos viven en `docs/parity/`.
-
-### PL0 · Contrato de despliegue — Hecho · P0 · 2–3 d · 5/5
-
-**Alcance.** `DeploymentAdapter` con `detectProject(root)` (estático, SPA, Workers/SSR o desconocido), `deploy(releaseDir, environment)`, `promote(deploymentId, environment)`, `rollback(environment)`, `status(environment)` y `logs(deploymentId)`. Extender el estado local sin romperlo: `state.json` sigue siendo la fuente de verdad y se añade `remote: { provider, preview, production, deployments }` con migración tolerante, donde un `release.id` local puede mapear a uno o varios IDs remotos. Manifiesto opcional `commander.app.json` (tipo de app `static`/`spa`/`worker`/`ssr`, comando de build, carpeta de salida, variables públicas y bindings de `database`, `storage`, `auth` y `realtime`). Test double en memoria para preview, promoción y rollback sin red; no es un backend de producción. Archivos: `deploy/types.ts`, `deploy/adapter.ts`, `deploy/fakeAdapter.ts`, `deploy/preflight.ts`, `deploy/stateStore.ts`, `publisher.ts`. **Decisión tomada:** sin proveedor elegido —Vercel se retiró del árbol el 2026-12-05 y el reemplazo queda por decidir—, builds `static`/`spa` y rechazo claro de `worker`/`ssr`, credenciales sólo en el servidor, entornos preview/producción fijos sin dominios personalizados ni previews por rama.
+**Alcance.** `DeploymentAdapter` con `detectProject(root)` (estático, SPA o desconocido), `deploy(releaseDir)`, `rollback()` y `status()` sobre releases locales. El estado local sigue siendo la fuente de verdad en `state.json`, con migración tolerante, y cada release conserva su id. Manifiesto opcional `commander.app.json` (tipo de app `static`/`spa`, comando de build y carpeta de salida). Test double en memoria para publicar y volver a una release anterior sin red; es un doble, no un servicio. Archivos: `deploy/types.ts`, `deploy/adapter.ts`, `deploy/fakeAdapter.ts`, `deploy/preflight.ts`, `deploy/stateStore.ts`, `publisher.ts`. **Decisión tomada:** publicación sólo local; los tipos distintos de `static`/`spa` se rechazan con mensaje claro y ninguna credencial sale del servidor.
 
 - [x] El publicador local actual sigue pasando sus pruebas sin cambios de comportamiento.
-- [x] Un estado antiguo sin `remote` se lee y se guarda con migración.
-- [x] El test double en memoria completa preview → producción → rollback.
+- [x] Un estado antiguo sin los campos nuevos se lee y se guarda con migración tolerante.
+- [x] El test double en memoria publica una release, vuelve a la anterior y no toca la red.
 - [x] Ninguna interfaz nueva exige credenciales para publicar en local.
 - [x] `tsc --noEmit` y `vite build` en verde.
-
-### PL1 · Hosting remoto de estáticos — Fuera de alcance · sin adaptador remoto · P1 · 1/4 + 3 fuera
-
-El contrato, las rutas y la UI siguen; **no hay adaptador remoto**: Vercel se retiró del árbol el 2026-12-05 y mientras no se elija proveedor la publicación remota responde desactivada (`provider: none`). Fuera del cómputo.
-
-**Alcance.** Primer `DeploymentAdapter` real para builds estáticas/SPA, reutilizando el artefacto de `createRelease` sin volver a compilar al promover. Rutas `GET /api/deploy/status?root=…`, `POST /api/deploy/preview`, `POST /api/deploy/production`, `POST /api/deploy/rollback` y `GET /api/deploy/logs`. UI en `PublishView.tsx` con selector Local/Remoto, URL por entorno, estado del deployment y botones de abrir, promover, rollback y ver logs. Persistir el mapeo release local ↔ deployment remoto. Preflight antes de subir: rechazar `.env*`, `.npmrc`, `.netrc`, symlinks y archivos fuera de la release, avisar de source maps o secretos evidentes y comprobar tamaño y número de archivos. **Fuera:** SSR/Workers, funciones serverless, dominios personalizados y CI/CD externo o deploys en cada push.
-
-- [ ] Una app Vite de ejemplo se publica en preview y devuelve una URL pública que carga HTML, JS y CSS con los content types correctos. **Sin verificar:** el adaptador de Vercel y su demo por CLI se retiraron el 2026-12-05; sin adaptador remoto no hay corrida posible.
-- [—] ~~Promover preview a producción no vuelve a compilar ni a copiar la release~~ **retirada con Vercel (2026-12-05):** no hay adaptador remoto que la mida.
-- [ ] Rollback vuelve a la release anterior en menos de 30 segundos. **Sin verificar.**
-- [ ] El estado sobrevive a reiniciar Commander. **Sin verificar.**
-- [—] ~~Un fallo del proveedor deja el estado local en un estado recuperable, no en “publicado”~~ **retirada con Vercel (2026-12-05).**
-- [—] ~~El token del proveedor no aparece en la respuesta HTTP, en el renderer ni en los logs~~ **retirada con Vercel (2026-12-05).**
-- [x] La release no contiene `.env*`, `.npmrc`, `.netrc` ni symlinks. — El preflight es local y no depende de proveedor.
 
 ### PL2 · Navegador real y artifacts — Hecho con límites · P2 · 8/8
 
@@ -210,40 +155,6 @@ El contrato, las rutas y la UI siguen; **no hay adaptador remoto**: Vercel se re
 - [x] No queda ningún texto de “demo” ni de “simulate” en la ruta de preview.
 - [x] Navegar fuera de loopback sigue pidiendo aprobación.
 - [x] Grabar una sesión, guardar frames y comentarios, y revisarlos (UI e IndexedDB; sin verificación visual en Electron).
-
-### PL3 · Backend gestionado — Parcial: contrato, app de ejemplo y panel · P0 · 2–3 sem · 5/7
-
-**Alcance.** `BackendAdapter` con `provision(projectId, bindings)`, `migrate(projectId, migrations)`, `status(projectId)` y `rotateSecrets(projectId)`. Tres bindings iniciales: base de datos relacional/SQL, object storage y auth para la app publicada. Ampliar `commander.app.json` con `backend.database`, `backend.storage`, `backend.auth`, migraciones en `migrations/` y variables por entorno. Credenciales sólo en el entorno de despliegue, nunca en el bundle del cliente. Ejemplo funcional: registro/login, crear una fila propia, subir un archivo propio, cerrar sesión. Aislamiento: consultas filtradas por `user.id` en el servidor, IDs de recurso nunca confiados al cliente, 401 sin sesión y 403 para recursos ajenos. Archivos previstos: `deploy/backend/types.ts`, `deploy/backend/<provider>.ts`, `deploy/migrations.ts`, `PublishView.tsx`, `tests/unit/backendProvision.test.ts`, `tests/backendEndpoints.test.ts`, app de referencia en `examples/` o `templates/`. **Decisiones abiertas:** proveedor gestionado o también self-hosted; auth del proveedor o reutilizar la cuenta de Commander (recomendación: aislar, cada app su tenant); flujo explícito de exportación/borrado al borrar la app.
-
-`BackendAdapter` con `provision`/`migrate`/`status`/`rotateSecrets`, bindings de base de datos, storage y auth por app, y una app de ejemplo con aislamiento entre cuentas. Hecho: el contrato y su doble en memoria (`deploy/backend/`), las rutas `/api/backend/manage`, el runner de migraciones SQLite real (`deploy/backend/migrations.ts`, `schema_migrations`, una transacción por migración) y la app de referencia `examples/pl3-backend-app` —registro/login, notas y archivos con 401/403 y una base y un storage por proyecto— con su suite (`tests/unit/pl3ExampleApp.test.ts`, 11 casos). Las rutas `/provision`, `/migrate` y `/rotate` están expuestas: la rotación entrega el valor al sink del adaptador y responde sólo nombres; al publicar preview, producción o volver atrás, ese valor se escribe en el entorno de la release (`<publish>/<slug>/env/…`, fuera del árbol servido) para que lo lea el runner de la app (`tests/unit/releaseEnv.test.ts`). La app de ejemplo lee ese archivo al arrancar por `--env-file <ruta>` o `PL3_RELEASE_ENV` y deja las credenciales en `process.env` antes de abrir la base; por HTTP y en el banner sólo salen los nombres (`tests/unit/pl3ExampleReleaseEnv.test.ts`). El panel de `PublishView` muestra estado, bindings y migraciones sin valores de credenciales y permite rotar; router, HTTP y UI están cubiertos en `tests/unit/backendManageRoutes.test.ts`, `tests/backendManageEndpoints.test.ts` y `tests/ui/BackendBindingsPanel.test.tsx`. Falta aprovisionar contra un proveedor real y que esos valores lleguen también al entorno de un despliegue remoto; hoy el único adaptador seleccionable es el doble tras `COMMANDER_BACKEND_FAKE=1` y el entorno se escribe junto a la release local.
-
-**Sin proveedor elegido (2026-11-24).** El backend gestionado se queda en el contrato y su doble en memoria: por decisión del autor no se adopta Supabase —ni ningún otro proveedor— en este tramo, así que se retiraron el adaptador `deploy/backend/supabase.ts`, su verificador `npm run verify:g3-supabase`, su runbook y su test. Lo que sostiene los criterios ya marcados sigue en el árbol: `BackendAdapter` con `provision`/`migrate`/`status`/`rotateSecrets`, las rutas `/api/backend/manage`, el runner de migraciones SQLite, la app de ejemplo y el panel. Sin adaptador real, `createConfiguredBackendAdapter()` sólo enciende el doble con `COMMANDER_BACKEND_FAKE=1`; sin bandera, la ruta responde «deshabilitado» y no se finge un backend. La decisión de proveedor vuelve a quedar abierta y sin candidato: aprovisionar contra un proveedor real y llevar sus credenciales al entorno de un despliegue remoto es una decisión abierta, no un esqueleto pendiente de verificar. Por eso siguen `[ ]` los criterios «un proyecto nuevo aprovisiona base de datos, storage y auth» y «las credenciales no aparecen en el HTML, JS público, logs ni repositorio»: el doble no los cierra.
-
-- [ ] Un proyecto nuevo aprovisiona base de datos, storage y auth desde la UI o un comando explícito.
-- [x] Las migraciones se ejecutan en el servidor y son idempotentes.
-- [x] La app de ejemplo permite registro, login, creación de datos y subida de archivo.
-- [x] Dos cuentas distintas no ven datos ni archivos de la otra.
-- [x] Una petición sin sesión recibe 401; una petición a un recurso ajeno recibe 403.
-- [ ] Las credenciales no aparecen en el HTML, JS público, logs ni repositorio.
-- [x] El estado del backend se puede consultar sin exponer secretos.
-
-### PL4 · Realtime para apps — Parcial · 4/5 · depende de PL3 · 1 sem
-
-**Alcance.** `RealtimeAdapter` con salas, presencia, publicación de eventos y tickets de conexión autenticados. Ticket de corta duración emitido por el servidor: el navegador nunca decide `userId` ni permisos. Persistencia authoritative en la base de datos y realtime sólo como notificación. Throttle de eventos interactivos, sin bucles de heartbeat. Pruebas con dos clientes, sala no autorizada, desconexión y reconexión. Archivos previstos: `deploy/realtime/types.ts`, `deploy/realtime/<provider>.ts`, ruta de ticket y `tests/realtimeEndpoints.test.ts`, `tests/realtimeTicket.test.ts`.
-
-Salas, presencia y eventos con tickets autenticados; el estado crítico queda en la base y realtime sólo notifica.
-
-**Sin proveedor elegido (2026-12-04).** Se empezó porque no dependía de la GitHub App ni de un proveedor externo: es la única fase abierta que se podía trabajar con el adaptador local en memoria (`deploy/realtime/localAdapter.ts`), las rutas `/api/realtime` y las dos suites (`tests/realtimeTicket.test.ts`, `tests/realtimeEndpoints.test.ts`). Sigue abierto hasta que haya proveedor real: conectar un proveedor —salas, presencia y tickets en su servicio— y medir la reconexión contra ese servicio. Hoy el adaptador local sólo se enciende con `COMMANDER_REALTIME_LOCAL=1` y sin la bandera la ruta responde deshabilitada; no finge un realtime y no acredita entrega entre clientes, así que ese criterio sigue `[ ]`.
-
-**Frontera de `writeState` (2026-12-04).** Decidido: el adaptador de realtime **no guarda el estado**. `writeState` delega en un `RealtimeStateStore` cuya implementación pertenece a la base de la app publicada (PL3), y el snapshot de `sync` se lee de ahí; un evento publicado nunca lo cambia. La frontera se fija en la suite con dos adaptadores que comparten un store: el segundo ve lo escrito por el primero (`tests/realtimeTicket.test.ts`).
-
-**Decisión de cierre local (2026-12-05).** Los criterios de protocolo —403 para quien no es miembro, ticket que caduca y no se reutiliza, snapshot authoritative al reconectar y eventos que no son fuente de verdad— se pueden cerrar con el adaptador local y un recibo que lo declare sin proveedor; el criterio de «dos clientes autenticados reciben eventos» sigue hasta que haya proveedor real. La regla y sus condiciones están en [`docs/parity/pl4-local-protocol-decision-2026-12-05.md`](docs/parity/pl4-local-protocol-decision-2026-12-05.md). La corrida está en [`PL4-REALTIME-LOCAL-2026-12-05-2.md`](docs/parity/receipts/PL4-REALTIME-LOCAL-2026-12-05-2.md) y respalda las cuatro casillas marcadas; la entrega entre clientes sigue `[ ]`.
-
-- [ ] Dos clientes autenticados en la misma sala reciben eventos.
-- [x] Un cliente que no pertenece a la sala recibe 403. — [`PL4-REALTIME-LOCAL-2026-12-05-2.md`](docs/parity/receipts/PL4-REALTIME-LOCAL-2026-12-05-2.md) §2 y §3.
-- [x] El ticket expira y no se puede reutilizar. — [`PL4-REALTIME-LOCAL-2026-12-05-2.md`](docs/parity/receipts/PL4-REALTIME-LOCAL-2026-12-05-2.md) §2 y §3 (409 y 410).
-- [x] Tras reconectar, el cliente recarga el snapshot authoritative. — [`PL4-REALTIME-LOCAL-2026-12-05-2.md`](docs/parity/receipts/PL4-REALTIME-LOCAL-2026-12-05-2.md) §2 y §3 (`resync: true`).
-- [x] Los eventos no se usan como fuente de verdad para permisos ni para reglas de negocio. — [`PL4-REALTIME-LOCAL-2026-12-05-2.md`](docs/parity/receipts/PL4-REALTIME-LOCAL-2026-12-05-2.md) §2 y §3.
 
 ### PL5 · Conectores nativos — GitHub verificado · Linear fuera · P1 · 7/7
 
@@ -259,32 +170,7 @@ OAuth con PKCE, vault AES-256-GCM, refresh y revocación remota. GitHub verifica
 - [x] `src/mcp/oauth.ts` deja de ser la única vía de tokens persistentes.
 - [x] Dos conectores comparten vault, callback y flujo PKCE.
 
-**Decisión de scopes (2026-12-04): se mantiene `repo`; `public_repo` no se ofrece.** El conector hace tres llamadas: `GET /repos/{owner}/{repo}/pulls/{n}`, `GET …/pulls/{n}/files` y `POST …/issues/{n}/comments`. No lista repos, no lee el árbol ni crea PRs. `public_repo` alcanza para esas llamadas sólo en repos públicos: con uno privado GitHub responde 404 —a propósito, para no revelar que existe— y el conector parecería roto justo en el caso normal de trabajar sobre el proyecto del usuario. El riesgo de `repo` es real (el token puede leer y escribir en todo lo que el usuario alcanza), y se asume porque el scope se muestra antes de autorizar, el token vive cifrado en el vault, la revocación es explícita y el comentario siempre pide aprobación; no se piden scopes de administración. Si alguna vez se quiere `public_repo`, será un flujo explícito y separado, no el default. **Consecuencia:** PL5 quedaba 6/7 y su único criterio abierto pasaba a ser el refresco real; no cambiaba el recuento (74/95, 78 %) ni la vista (71 %, 16/27 pasos), porque la decisión no crea casilla nueva. **Actualizado el mismo día:** el refresco real se verificó después (recibo `PL5-GITHUB-REFRESH-2026-12-04`), así que PL5 pasa a 7/7 y el recuento a 75/95 (79 %); la vista sigue en 71 % (16/27 pasos) porque V3-3 también incluye clonar y abrir el repo.
-
-### PL6 · Skills de cuenta y plantillas — Parcial · P2 · 1–2 sem · 0/6
-
-**Alcance.** Formato de «skill pack» con manifiesto (`id`, versión, descripción, permisos, compatibilidad), contenido Markdown/recursos, checksum, origen y autor. Sincronización con la cuenta: instalar, actualizar, desinstalar, cache offline y resolución de conflictos por versión. Catálogo curado de plantillas con preview antes de crear, una plantilla = proyecto completo y categorías/búsqueda. Reutilizar `skills/loader.ts` y el marketplace de plugins, sin un segundo cargador paralelo. Permisos explícitos: una skill no puede ejecutar shell ni escribir fuera del proyecto sin declararlo. Archivos previstos: `skills/pack.ts`, `skills/sync.ts`, `ExtensionsSettings.tsx`, `src/data/composerTemplates.ts`, `tests/unit/skillPack.test.ts`, `tests/ui/ExtensionsSettings.skills.test.tsx`.
-
-Hay catálogo de plugins y cinco plantillas locales; falta que skills y plantillas viajen con la cuenta.
-
-- [ ] Una skill instalada en una máquina aparece en otra tras iniciar sesión.
-- [ ] Se puede usar sin conexión con la última copia cacheada.
-- [ ] Actualizar una skill no duplica archivos ni deja huérfanos.
-- [ ] Desinstalar borra sólo lo que instaló.
-- [ ] Una skill con permisos no declarados se rechaza o pide aprobación.
-- [ ] Una plantilla crea un proyecto que compila sin pasos manuales ocultos.
-
-### PL7 · Workspaces remotos — Opcional · no iniciar sin decisión · 4–6 sem · 0/5
-
-**Alcance mínimo si se aprueba.** Runner remoto con Node, shell, PTY y filesystem efímero o persistente; sincronización explícita de workspace sin sync implícito de secretos; cola de trabajos y reconexión; auth de usuario y aislamiento por workspace; límites de CPU, memoria, disco y tiempo; visor de logs y artefactos **remotos** (los artifacts locales del navegador no cubren este caso). **Decisión previa:** cambia el modelo del producto; si Commander sigue siendo una app personal local-first, se queda fuera y se documenta como no objetivo. No se empieza «porque Freebuff lo tiene».
-
-Ejecutar el agente fuera de la máquina cambia el modelo del producto y no se inicia por imitación.
-
-- [ ] Un trabajo lanzado en la nube sobrevive a cerrar el portátil.
-- [ ] Al reconectar, el usuario ve el estado y los artefactos.
-- [ ] Un workspace no puede leer archivos de otro.
-- [ ] Los secretos se inyectan en el runner, no en la imagen ni en el repositorio.
-- [ ] Se puede cancelar y limpiar un workspace sin dejar procesos huérfanos.
+**Decisión de scopes (2026-12-04): se mantiene `repo`; `public_repo` no se ofrece.** El conector hace tres llamadas: `GET /repos/{owner}/{repo}/pulls/{n}`, `GET …/pulls/{n}/files` y `POST …/issues/{n}/comments`. No lista repos, no lee el árbol ni crea PRs. `public_repo` alcanza para esas llamadas sólo en repos públicos: con uno privado GitHub responde 404 —a propósito, para no revelar que existe— y el conector parecería roto justo en el caso normal de trabajar sobre el proyecto del usuario. El riesgo de `repo` es real (el token puede leer y escribir en todo lo que el usuario alcanza), y se asume porque el scope se muestra antes de autorizar, el token vive cifrado en el vault, la revocación es explícita y el comentario siempre pide aprobación; no se piden scopes de administración. Si alguna vez se quiere `public_repo`, será un flujo explícito y separado, no el default. **Consecuencia:** PL5 quedaba 6/7 y su único criterio abierto pasaba a ser el refresco real; no cambiaba el recuento (74/95, 78 %) ni la vista (71 %, 16/27 pasos), porque la decisión no crea casilla nueva. **Actualizado el mismo día:** el refresco real se verificó después (recibo `PL5-GITHUB-REFRESH-2026-12-04`), así que PL5 pasa a 7/7.
 
 ## 5. UX 1.0 — Hecho · 10/10
 
@@ -335,7 +221,7 @@ Lo que estos números dicen y lo que no:
 
 ## 7. Vista gráfica y mapeo de etiquetas
 
-El roadmap visual numera sus cinco bloques `V0`–`V4` y sus 27 pasos `V0-1`…`V4-3`; la `V` es de *vista*, justamente para no compartir letra con las fases. Esas etiquetas **no** son las fases `F0`–`F6` de §3, ni las `PL0`–`PL7` de §4, ni los issues `F1-01`…`F1-14` de §6: agrupan por otro criterio. Para citar un paso se escribe el id completo (`V2-4`, `V4-1`) y se dice de qué documento sale.
+El roadmap visual numera sus bloques `V0`, `V1`, `V2` y `V4` y sus 21 pasos `V0-1`…`V4-3`; la `V` es de *vista*, justamente para no compartir letra con las fases. Esas etiquetas **no** son las fases `F0`–`F6` de §3, ni las `PL0`, `PL2` y `PL5` de §4, ni los issues `F1-01`…`F1-14` de §6: agrupan por otro criterio. Para citar un paso se escribe el id completo (`V2-4`, `V4-3`) y se dice de qué documento sale.
 
 | Bloque del visual | Qué cubre aquí | Colisión a vigilar |
 | --- | --- | --- |
@@ -343,15 +229,13 @@ El roadmap visual numera sus cinco bloques `V0`–`V4` y sus 27 pasos `V0-1`…`
 | **V1 · Fiabilidad medida** (`V1-1`…`V1-6`) | Paridad **F1** y puerta **G1** | No es una fase nueva: mide F1 y su puerta |
 | **V2 · Distribución del CLI** (`V2-1`…`V2-3`) | Sin fase equivalente: entrega del paquete (criterio de F1 y contrato de PL0) | No hay fase `V2`: la entrega vive como criterio, no como fase |
 | **V2-4 · Extensión de VS Code** | Paridad **F4** (4A) | El paso `V2-4` cuelga de `V2` pero su fase es `F4` |
-| **V3 · Continuidad de superficies** (`V3-1`…`V3-4`) | Paridad **F3**; la parte de hosting queda sujeta a **PL1** | Coincide en tema, no en criterios: aquí no hay G2 |
-| **V4 · Plataforma** (`V4-2`, `V4-3`) | `V4-2` (marketplace) es la apuesta **F6**/PL6; `V4-3` (coste y tokens) no tiene fase | `V4` es plataforma; la fase **F4** es el editor (VS Code, hooks, plugins y MCP) |
-| **V4-1 · Backend de las apps publicadas** | Plataforma **PL3**, con **PL4** detrás | El paso `V4-1` no es la fase `F4` de paridad: es `PL3` |
+| **V4-3 · Coste y tokens** | Sin fase equivalente: observabilidad local de la corrida | `V4` es plataforma; la fase **F4** es el editor (VS Code, hooks, plugins y MCP) |
 
 La página no es un segundo roadmap: es la vista publicada de este archivo, con pesos por paso y su evidencia. Se actualiza en el bloque `<script id="plan">` de `docs/roadmap-autonomo.html`.
 
 ## 8. Competencia — matriz del 2026-11-07
 
-De dónde salen las exigencias de §3 y §4. **Foto fechada:** documentación oficial publicada, consultada el 2026-11-07; no se ejecutaron OpenCode, Antigravity ni Freebuff en esta máquina, así que describe capacidades **documentadas**, no rendimiento. F0 revalida lo que aquí se afirma y el producto comparado puede haber cambiado.
+De dónde salen las exigencias de §3 y §4. **Foto fechada:** esta matriz conserva filas de hosting, nube y cuenta de los competidores; **no son objetivos de Commander**, y las fases remotas se retiraron del roadmap el 2026-12-05. Documentación oficial publicada, consultada el 2026-11-07; no se ejecutaron OpenCode, Antigravity ni Freebuff en esta máquina, así que describe capacidades **documentadas**, no rendimiento. F0 revalida lo que aquí se afirma y el producto comparado puede haber cambiado.
 
 ### 8.1 Cómo se construyó
 
@@ -483,9 +367,6 @@ Objetivos declarados el 2026-11-07; **no son estado medido**. La línea base se 
 | Seguridad de permisos | Escrituras sin aprobación en casos adversariales | F0 | 0 |
 | Continuidad | Reanudar la misma sesión en 3 superficies | F0 | p95 < 60 s; 0 tool calls duplicadas |
 | Artifacts | Tareas de código con plan + diff + evidencia | F2 | ≥ 90 %; grabaciones 100 % reproducibles |
-| Remoto | Enlaces caducados/reutilizados/Origin ajeno rechazados | F3 | 100 % |
-| Aislamiento | Accesos cruzados entre inquilinos | F5 | 100 % denegados; 401 sin sesión |
-| Realtime | Recuperación tras reconexión | F5 | 100 % con snapshot durable |
 | Documentación | Filas de la matriz de §8 con estado y límite | Todas | 100 % |
 
 ### 9.2 Definición de terminado de una fase
@@ -493,10 +374,9 @@ Objetivos declarados el 2026-11-07; **no son estado medido**. La línea base se 
 Una fase termina sólo si:
 
 - La funcionalidad existe y tiene pruebas focalizadas; no se sustituyen aserciones por mocks para pasar.
-- Si toca un proveedor externo, hay una ejecución real con recibo y limitaciones escritas.
 - El camino local-first sigue funcionando sin cuenta, sin red y sin proveedor cuando aplique.
 - La documentación de usuario y la matriz de §8 reflejan el estado real, incluidos los límites.
-- Hay revisión de seguridad para remote, plugins, backend o realtime.
+- Hay revisión de seguridad para plugins y MCP.
 - Hay rollback o feature flag para lo riesgoso.
 - Las métricas de la fase se registraron antes/después.
 - `tsc --noEmit`, `vite build` y las pruebas de la fase están en verde.
@@ -506,39 +386,26 @@ Una fase termina sólo si:
 
 **Ahora**
 
-1. **Bloque de aprobación fuera del roadmap (2026-11-23):** por decisión del autor no se agenda; G1 queda **abierta**, la referencia de 15 151 ms intacta y, por §2.1, sólo retiene a F1. F2, F3, F4 y PL3 avanzan con su propia evidencia.
-2. **PL3 (backend gestionado)**: sin puerta. Tiene contrato, doble, rutas, migraciones reales, app de ejemplo y panel; desde el 2026-11-24 no hay proveedor elegido, así que no hay adaptador real. **F2** quedó cerrada con su verificación automática en Electron (`npm run test:electron`).
-3. T10 y T2 se trabajan por sus issues, no por la puerta: `G1-EMPTY-TURN` cerrado con la re-medición `G1-T10-16` (6 corridas sin turno vacío), `G1-T2-READ-LOOP` abierto (T2 en 0/2, guardas aplicadas) y `G1-APPROVAL-SHELL-TAIL` con P0/P1 hechos y P2 en pausa. `G1-SUBAGENT-CLOSE` quedó cerrado con el 6/6 de `G1-T10-15`.
+1. **Bloque de aprobación fuera del roadmap (2026-11-23):** por decisión del autor no se agenda; G1 queda **abierta**, la referencia de 15 151 ms intacta y, por §2.1, sólo retiene a F1.
+2. T10 y T2 se trabajan por sus issues, no por la puerta: `G1-EMPTY-TURN` cerrado con la re-medición `G1-T10-16` (6 corridas sin turno vacío), `G1-T2-READ-LOOP` abierto (T2 en 0/2, guardas aplicadas) y `G1-APPROVAL-SHELL-TAIL` con P0/P1 hechos y P2 en pausa. `G1-SUBAGENT-CLOSE` quedó cerrado con el 6/6 de `G1-T10-15`.
 
 **Después**
 
-4. F3 está en 8/8 y no espera a G1: la prueba de dos dispositivos y la vista a 390×844 ya están corridas (C8, §14 del [recibo G2](docs/parity/receipts/G2-REVIEW-2026-11-25.md)); faltan C1, C2 y C7 y la firma de G2 para habilitar `--remote`. F4A (VS Code) quedó cerrada con C4 (recibo §11) y F4 en **11/11**.
-5. Decidir proveedor de plataforma.
-6. F5A (SSR/Workers) y 5B (backend gestionado).
-
-**Más adelante**
-
-7. F5C (realtime), PL4, PL6.
-8. F6 y PL7 sólo con una decisión de producto explícita.
-
-Con dos personas, el alcance P0 + P1 es del orden de 9–12 semanas de trabajo efectivo; con una, 12–16. Primeros 30 días: cerrar F0 (hecho), completar F1 y dejar F2 en revisión.
+3. F6 (automatizaciones) sólo con una decisión de producto explícita.
 
 ## 11. Riesgos y no objetivos
 
 | Riesgo | Prob. | Impacto | Mitigación |
 | --- | --- | --- | --- |
-| Falta un proveedor de plataforma (Vercel retirado, Linear fuera) | Media | Medio | Se mide lo que sí hay (GitHub) y no se declara paridad con mocks; un proveedor nuevo exige su propio recibo |
-| El alcance crece por comparar tres productos a la vez | Alta | Alto | Puertas G0–G2, no objetivos y fases separadas; F6 sólo con aprobación |
-| El pair remoto expone código o approvals | Media | Alto | Loopback por defecto, enlace de un uso, caducidad, cookie, Origin/CSRF, control lease, revisión de seguridad |
+| El alcance crece por comparar tres productos a la vez | Alta | Alto | Puertas G0–G1, no objetivos y fases separadas; F6 sólo con aprobación |
 | Un plugin ejecuta código no confiable | Media | Alto | Instalación explícita, manifiesto, permisos, revisión y aislamiento de fallos |
-| El backend gestionado se dispara en costo | Media | Alto | Cuotas, presupuestos, opt-in, proveedor decidido |
 | Migración de sesiones/artifacts rompe datos | Media | Alto | Esquema versionado, migración tolerante, backup y prueba de reinicio |
 | Playwright/ffmpeg no empaqueta bien en Electron | Media | Medio | Vídeo opcional, fallback a frames + informe, prueba en el instalador |
 | La UI de artifacts no se ve bien en Electron | Media | Medio | Verificación visual en el instalador, no sólo tests de jsdom |
 | Cambian las APIs de los proveedores | Media | Medio | Adaptadores, tests de contrato, versiones y recibos por release |
 | Un LSP genérico consume el proyecto | Alta | Medio | No construir un LSP propio; usar el language service de TS y los diagnósticos del editor |
 
-**No objetivos:** nube por defecto o workspace siempre encendido; app móvil nativa iOS/Android en este horizonte (la apuesta es PWA); edición multiusuario en tiempo real; seis extensiones de IDE (VS Code primero); runtime LSP universal; SSO empresarial, VPC-SC o residencia regional; marketplace propio con pagos y ejecución automática de plugins de terceros; entrenar o poseer modelos fundacionales; inferencia gratuita financiada por anuncios; facturación, planes o créditos; multi-tenant SaaS para terceros; Kubernetes o contenedores arbitrarios en el hosting.
+**No objetivos:** hosting, backend gestionado, realtime de apps, cuentas o sync de skills, workspaces en la nube y cualquier despliegue fuera de la máquina; app móvil nativa iOS/Android; edición multiusuario en tiempo real; seis extensiones de IDE (VS Code primero); runtime LSP universal; SSO empresarial, VPC-SC o residencia regional; marketplace propio con pagos y ejecución automática de plugins de terceros; entrenar o poseer modelos fundacionales; inferencia gratuita financiada por anuncios; facturación, planes o créditos; multi-tenant SaaS para terceros; Kubernetes o contenedores arbitrarios.
 
 ## 12. Cómo se mantiene
 
@@ -548,6 +415,6 @@ Con dos personas, el alcance P0 + P1 es del orden de 9–12 semanas de trabajo e
 - `docs/parity/` guarda la evidencia (baseline, dogfooding, recibos, backlogs, hojas de decisión) y `docs/parity/issues/` el cuerpo de cada issue; ningún documento de ahí es un roadmap paralelo.
 - La vista publicada se actualiza en el bloque `<script id="plan">` de `docs/roadmap-autonomo.html` (peso y % por paso); los porcentajes de fase y el global se recalculan al abrir la página.
 - Guardas en CI: `tests/unit/roadmapFigures.test.ts` comprueba que la vista y este documento citan las mismas cifras, que la tabla de §1 cuadra con las casillas de §3/§4/§5 y que se cita el recibo `G1-T10-*` más alto; `npm run check:criteria` falla si un issue cerrado conserva criterios sin marcar.
-- Pendientes verificables: `npm run check:pending` recorre cada `- [ ]` de §3–§4 y falla si una casilla no tiene su entrada en `scripts/verify-pending.ts` (o al revés), con el requisito que la bloquea; `npm run verify:pending` ejecuta los checks que existan —hoy ninguno: Vercel se retiró el 2026-12-05 y PL5 ya no está pendiente desde el 2026-12-04—; rollback y reinicio de PL1 quedan como verificación manual porque no hay comando documentado del que delegar, y el resto queda bloqueado con su requisito. Cada check en verde deja un borrador de recibo en `docs/parity/receipts/` con lo que ya imprime y sin pisar un archivo existente (si ya hay uno para esa fecha, avisa y no escribe). No marca casillas: eso sigue necesitando su corrida anotada y revisada en `docs/parity/receipts/`.
+- Pendientes verificables: `npm run check:pending` recorre cada `- [ ]` de §3–§4 y falla si una casilla no tiene su entrada en `scripts/verify-pending.ts` (o al revés); hoy no quedan casillas abiertas, así que el registro está vacío y el guard sólo vigila que no se agregue una sin entrada. Cada check en verde deja un borrador de recibo en `docs/parity/receipts/` con lo que ya imprime y sin pisar un archivo existente (si ya hay uno para esa fecha, avisa y no escribe). No marca casillas: eso sigue necesitando su corrida anotada y revisada en `docs/parity/receipts/`.
 - Gates mínimos antes de cerrar una fase: `npx tsc --noEmit`, `npx vite build` y las pruebas focalizadas de la fase, más la definición de terminado de §9.2. Los tests de endpoints usan el arnés compartido (`startServer()`), no un servidor propio.
 - La línea base se ejecuta con `npm run baseline` y se registra en [docs/parity/baseline-2026-11.md](docs/parity/baseline-2026-11.md).

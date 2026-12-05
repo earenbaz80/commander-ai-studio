@@ -1,5 +1,8 @@
 # PL4 — Hoja de decisión: cierre local de los criterios de protocolo
 
+> **Retirada:** PL4 salió del roadmap el 2026-12-05 junto con las demás fases de proveedor o acceso
+> remoto. Esta hoja y sus recibos quedan como registro histórico; no describen estado actual.
+>
 > **Fecha:** 2026-12-05
 > **Estado:** **decidida y aceptada (2026-12-05).** Cuatro de los cinco criterios de PL4 se cerraron
 > con el adaptador local y su recibo ([`receipts/PL4-REALTIME-LOCAL-2026-12-05-2.md`](receipts/PL4-REALTIME-LOCAL-2026-12-05-2.md));

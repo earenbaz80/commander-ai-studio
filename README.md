@@ -10,7 +10,7 @@ GitHub muestra los `.html` como código en el visor de archivos: el roadmap rend
 
 - [Referencia de API](docs/API.md): endpoints de IA, agente, plugins y seguridad.
 - [LM Studio](docs/API.md#lm-studio): generación, carga automática del modelo y aviso de contexto en la UI.
-- [Roadmap](ROADMAP.md): el único roadmap del proyecto — paridad F0–F6, plataforma PL0–PL7 y UX 1.0, con estado, criterios, puertas y secuencia.
+- [Roadmap](ROADMAP.md): el único roadmap del proyecto — paridad F0, F1, F2, F4 y F6; plataforma PL0, PL2 y PL5, y UX 1.0, con estado, criterios, puertas y secuencia.
 - [RUNBOOK](RUNBOOK.md): cómo diagnosticar un run de CI en rojo —qué job y qué paso fallaron, el log y el artifact— cuando no hay sesión de GitHub a mano.
 
 ## Run Locally
@@ -249,8 +249,7 @@ scrypt + salt, los tokens se guardan sólo como SHA-256 y las respuestas llevan
 `Cache-Control: no-store`. Contrato completo en
 [docs/API.md](docs/API.md#backend-multiinquilino).
 
-Es el backend local de Commander: no aprovisiona bindings para apps publicadas
-(eso sigue en **PL3** de [ROADMAP.md](ROADMAP.md) §4). La vista
+Es el backend local de Commander: no aprovisiona bindings para apps publicadas. La vista
 **Workbench → Backend** permite crear o iniciar sesión, gestionar registros y
 subir, descargar y borrar archivos contra `/api/backend`; el token vive en
 `sessionStorage` y se borra al cerrar sesión.
@@ -431,7 +430,7 @@ npm run test:node -- tests/apiRoutes.test.ts   # o los archivos focales del slic
 
 ## Pendientes del roadmap (`check:pending` / `verify:pending`)
 
-Las 24 casillas `- [ ]` de `ROADMAP.md` (§3–§4) no se marcan a ojo: cada una tiene una entrada en `scripts/verify-pending.ts` con el requisito externo que la bloquea y, cuando existe, el comando real que la comprueba. Los dos scripts sólo informan o ejecutan ese comando; **ninguno escribe en `ROADMAP.md`**. Una casilla pasa a `[x]` únicamente con su corrida anotada en `docs/parity/receipts/`.
+Hoy no quedan casillas `- [ ]` en `ROADMAP.md` (§3–§4): las fases remotas y de proveedor se retiraron el 2026-12-05. El registro de `scripts/verify-pending.ts` está vacío y el guard sólo vigila que una casilla nueva no se agregue sin su entrada. Los dos scripts sólo informan o ejecutan ese comando; **ninguno escribe en `ROADMAP.md`**. Una casilla pasa a `[x]` únicamente con su corrida anotada en `docs/parity/receipts/`.
 
 ```bash
 npm run check:pending              # informe + guardia de deriva (lo que corre CI)
@@ -439,10 +438,10 @@ npm run verify:pending             # ejecuta los checks cuyo requisito está pre
 npm run check:pending -- --json    # mismo informe, legible por máquina
 ```
 
-- **`check:pending`** (`tsx scripts/verify-pending.ts`, sin `--run`) lee cada `- [ ]` del roadmap y exige una correspondencia 1:1 con el registro: falla con exit 1 si una casilla nueva no tiene entrada, si una entrada ya no es una casilla pendiente o si una subcadena `match` casa con más de una casilla. No usa red ni credenciales y no toca el roadmap; en CI es el paso **Pendientes del roadmap (registro)**. Después del guard, imprime las 24 entradas con su estado: `verificada` (el check corrió en verde), `lista` (tiene check y le faltan sólo las credenciales para `--run`), `bloqueada` (tiene check y le falta su requisito; con `--json` se ven además las variables ausentes) o `manual` (no hay nada que ejecutar todavía y se muestra el requisito exacto).
+- **`check:pending`** (`tsx scripts/verify-pending.ts`, sin `--run`) lee cada `- [ ]` del roadmap y exige una correspondencia 1:1 con el registro: falla con exit 1 si una casilla nueva no tiene entrada, si una entrada ya no es una casilla pendiente o si una subcadena `match` casa con más de una casilla. No usa red ni credenciales y no toca el roadmap; en CI es el paso **Pendientes del roadmap (registro)**. Después del guard, imprime las entradas del registro con su estado (hoy, ninguno): `verificada` (el check corrió en verde), `lista` (tiene check y le faltan sólo las credenciales para `--run`), `bloqueada` (tiene check y le falta su requisito; con `--json` se ven además las variables ausentes) o `manual` (no hay nada que ejecutar todavía y se muestra el requisito exacto).
 - **`verify:pending`** (`--run`) recorre el mismo registro y ejecuta sólo los checks cuyo requisito está presente; los demás quedan `bloqueada` con el motivo, sin fallar por ello. Sale con 1 si algún check corrió y falló; los que no tienen su requisito no cuentan como fallo.
-- **Qué ejecuta hoy**: **ningún check**. Las **24** casillas abiertas son `manual` con su requisito: F5, PL3, PL6 y PL7 esperan adaptador o decisión de producto, la quinta de PL4 espera un proveedor real y las tres de PL1 esperan un adaptador remoto tras retirarse Vercel el 2026-12-05. La evidencia local que no cuenta para la casilla —dobles en memoria y el adaptador realtime local— aparece como `note` en su entrada.
-- **Borradores de recibo**: un check en verde deja `docs/parity/receipts/<PREFIJO>-<AAAA-MM-DD>.md` con lo que el verificador ya imprimió (criterio, commit, `dirty`, Node, SO, comando, salida) y un aviso de que es un borrador sin revisar. Nunca pisa un archivo existente: si ya hay un recibo para esa fecha, avisa con la ruta y no escribe, así que el recibo definitivo (o el de otra corrida del mismo día) queda intacto. Hoy no hay ningún prefijo activo, así que una corrida de `verify:pending` no escribe borradores: el prefijo de PL1 salió con Vercel (2026-12-05) y el de PL5 al cerrarse su casilla (2026-12-04).
+- **Qué ejecuta hoy**: **ningún check** y **ninguna casilla abierta**. El roadmap quedó sin pendientes al retirarse las fases remotas y de proveedor; el registro vacío mantiene el guard de deriva activo para cualquier casilla futura.
+- **Borradores de recibo**: un check en verde deja `docs/parity/receipts/<PREFIJO>-<AAAA-MM-DD>.md` con lo que el verificador ya imprimió (criterio, commit, `dirty`, Node, SO, comando, salida) y un aviso de que es un borrador sin revisar. Nunca pisa un archivo existente: si ya hay un recibo para esa fecha, avisa con la ruta y no escribe, así que el recibo definitivo (o el de otra corrida del mismo día) queda intacto. Hoy no hay ningún prefijo activo ni casillas abiertas, así que una corrida de `verify:pending` no escribe borradores.
 - **Lo que no hace**: no marca casillas, no decide si el criterio del roadmap se cumplió y no sustituye la revisión humana: el borrador no es evidencia por sí solo. El recibo definitivo —el que se cita al marcar la casilla— se completa a mano en `docs/parity/receipts/`, y sólo entonces se toca el roadmap.
 
 ## Evaluaciones del agente
