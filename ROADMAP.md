@@ -238,6 +238,8 @@ Salas, presencia y eventos con tickets autenticados; el estado crítico queda en
 
 **Frontera de `writeState` (2026-12-04).** Decidido: el adaptador de realtime **no guarda el estado**. `writeState` delega en un `RealtimeStateStore` cuya implementación pertenece a la base de la app publicada (PL3), y el snapshot de `sync` se lee de ahí; un evento publicado nunca lo cambia. La frontera se fija en la suite con dos adaptadores que comparten un store: el segundo ve lo escrito por el primero (`tests/unit/realtimeTicket.test.ts`).
 
+**Decisión de cierre local (2026-12-05).** Los criterios de protocolo —403 para quien no es miembro, ticket que caduca y no se reutiliza, snapshot authoritative al reconectar y eventos que no son fuente de verdad— se pueden cerrar con el adaptador local y un recibo que lo declare sin proveedor; el criterio de «dos clientes autenticados reciben eventos» sigue hasta G3. La regla y sus condiciones están en [`docs/parity/pl4-local-protocol-decision-2026-12-05.md`](docs/parity/pl4-local-protocol-decision-2026-12-05.md). Las casillas siguen `[ ]`: esto fija cómo se verifica, no verifica nada.
+
 - [ ] Dos clientes autenticados en la misma sala reciben eventos.
 - [ ] Un cliente que no pertenece a la sala recibe 403.
 - [ ] El ticket expira y no se puede reutilizar.

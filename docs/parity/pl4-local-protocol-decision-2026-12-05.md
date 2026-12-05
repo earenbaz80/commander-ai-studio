@@ -1,0 +1,94 @@
+# PL4 — Hoja de decisión: cierre local de los criterios de protocolo
+
+> **Fecha:** 2026-12-05
+> **Estado:** **decidida; ninguna casilla marcada.** Cuatro de los cinco criterios de PL4 se pueden
+> cerrar con el adaptador local y su recibo; el quinto —dos clientes recibiendo eventos— espera G3.
+> **Base:** [`ROADMAP.md` §4 · PL4](../../ROADMAP.md) · `deploy/realtime/routes.ts` ·
+> `deploy/realtime/localAdapter.ts` · `deploy/realtime/stateStore.ts` ·
+> `tests/unit/realtimeTicket.test.ts` · `tests/realtimeEndpoints.test.ts`.
+> **Qué es:** la regla previa que separa qué parte del realtime es del servidor y qué parte es del
+> proveedor, para que una corrida local no se confunda con una integración.
+> **Qué no es:** no es un recibo, no marca casillas, no crea el comando de la corrida y no adelanta
+> G3 ni autoriza `--remote`.
+
+## 1. La decisión
+
+| Criterio de PL4 | ¿Cierra con el adaptador local? |
+| --- | --- |
+| Dos clientes autenticados en la misma sala reciben eventos | **No** — espera G3 |
+| Un cliente que no pertenece a la sala recibe 403 | **Sí** |
+| El ticket expira y no se puede reutilizar | **Sí** |
+| Tras reconectar, el cliente recarga el snapshot authoritative | **Sí** |
+| Los eventos no se usan como fuente de verdad para permisos ni para reglas de negocio | **Sí** |
+
+La línea de corte es **autoridad frente a transporte**. Los cuatro criterios que cierran describen
+reglas que el servidor decide y aplica antes de que exista un proveedor: quién es el usuario (sale
+del ticket firmado, nunca del cuerpo), quién pertenece a la sala, cuándo caduca un ticket, de dónde
+se lee el estado. El adaptador local reproduce esas reglas del contrato —su cabecera lo dice: «reglas
+que sí son del contrato, no del doble»— y por eso una corrida contra él mide el comportamiento real
+del servidor. El quinto criterio mide **entrega**: que dos clientes reciban el evento a través del
+servicio, con su fan-out, su presencia y su reconexión. Eso el adaptador local lo hace en un solo
+proceso y no lo puede probar.
+
+## 2. Por qué cada uno
+
+| Criterio | Dónde vive la regla | Qué prueba la corrida local | Qué no prueba |
+| --- | --- | --- | --- |
+| 403 para quien no es miembro | `createTicket` y `redeem` exigen membresía (`RealtimeError` 403); el `userId` sale del ticket, no del cuerpo | Que un tercero con identidad propia no entra ni pidiendo ticket ni canjeando uno ajeno, y que el token no aparece en el error | ACL del proveedor, presencia real entre máquinas |
+| Ticket que caduca y no se reutiliza | `createTicket` firma con HMAC y escribe `expiresAt`; `redeem` responde 410 al vencido y 409 al ya usado, marcándolo **antes** de cualquier otra comprobación | Ambos códigos, con un ticket forzado a vencer y otro canjeado dos veces | Emisión y validación del lado del proveedor, claves gestionadas, rotación |
+| Snapshot authoritative al reconectar | `sync` lee `stateStore.read(roomId)` y devuelve los eventos desde `afterSeq`, con `resync` cuando el cursor quedó desalojado | Que el estado viene del store y no del adaptador, y que tras cortar y volver el cliente recibe el snapshot completo | Durabilidad entre reinicios (eso es la base de PL3), semántica de retención y reconexión del proveedor |
+| Eventos no autoritativos | `publish` sólo agrega a la cola de la sala; `writeState` escribe primero el store y después notifica; `snapshot` nunca lee eventos | Que publicar no cambia el snapshot y que sólo `writeState` lo cambia, con el store como única fuente | Escala, orden entre regiones, garantías del servicio |
+
+El adaptador local **no** es un mock de red: sirve las mismas rutas y aplica las mismas reglas. Lo
+que no tiene es un segundo proceso ni un servicio detrás, y por eso no puede acreditar entrega.
+
+## 3. Condiciones para que una corrida cuente
+
+Todas obligatorias; si falta una, la corrida es evidencia local y no cierra nada.
+
+1. **Comando documentado y repetible.** Hoy sólo existen las suites; antes del primer recibo tiene
+   que existir un `npm run verify:realtime-local` (o un `check` nuevo en `scripts/verify-pending.ts`)
+   que levante el servidor y ejecute la secuencia. Una suite con `fetch` inyectado no cuenta.
+2. **Servidor real en loopback con `COMMANDER_REALTIME_LOCAL=1`.** Sin la bandera las rutas responden
+   503 y no hay nada que medir; con ella, el adaptador local es el sistema bajo prueba.
+3. **Un recibo por corrida**, `docs/parity/receipts/PL4-REALTIME-LOCAL-<AAAA-MM-DD>.md`, con una
+   sección por criterio. Cada casilla cita su sección; no se cierra por bloque.
+4. **Identificación completa:** fecha local/UTC, commit medido, `dirty: false`, `node -v`, SO y el
+   comando exacto con su bandera.
+5. **Los códigos, escritos:** 403 del no miembro, 410 del ticket vencido, 409 del reusado, y el
+   `resync`/snapshot de la reconexión. Sin códigos, «funciona» no es medible.
+6. **Declaración de alcance:** el recibo dice que no hubo proveedor, que todo corrió en un proceso y
+   que el store del snapshot fue el doble en memoria. Sin eso, el recibo se lee como integración.
+7. **El quinto criterio no se toca.** Su casilla sigue `[ ]` con su requisito de G3 aunque la corrida
+   local muestre dos clientes recibiendo en el mismo proceso.
+
+## 4. Qué queda fuera hasta G3
+
+- **Entrega real:** dos clientes recibiendo eventos a través del servicio, con su fan-out.
+- **Presencia entre máquinas** y reconexión contra el servicio del proveedor, con su retención.
+- **Tickets y claves del proveedor:** emisión, validación, rotación y revocación gestionadas.
+- **Operación:** cuotas, límites, latencia, multi-región y TLS.
+- **Cualquier afirmación sobre producción** o sobre habilitar `--remote`; nada de esto cambia G2/G3.
+
+## 5. Consecuencias si se ejecuta (no ahora)
+
+- PL4 pasaría a **4/5** y seguiría **Parcial**: la fase no cierra hasta el quinto criterio.
+- §1 pasaría a Plataforma **29/38** y total **79/95 (83 %)**, con las mismas 6 fases cerradas y 5
+  parciales.
+- Del registro de `scripts/verify-pending.ts` saldrían las cuatro entradas cerradas —el guard exige
+  una por casilla `[ ]`— y quedaría la del quinto con su requisito de G3.
+- La evidencia de `V4-1` en la vista se recalcula cuando eso ocurra, no antes.
+
+## 6. Lo que esta hoja no cambia
+
+- Las cinco casillas de PL4 siguen `[ ]`; esta hoja fija **cómo** se verificaría, no verifica.
+- El adaptador local sigue apagado sin `COMMANDER_REALTIME_LOCAL=1` y las rutas siguen respondiendo
+  503 sin él: no se enciende por defecto para «poder medir».
+- La decisión de PL3 del 2026-11-24 —el doble del backend no cierra sus criterios— sigue vigente;
+  esta hoja sólo habla de PL4.
+- El requisito de G3 para el quinto criterio, y para toda la fase, sigue intacto.
+
+## 7. Vigencia
+
+Decidida el 2026-12-05. Se puede revertir con otra nota fechada, nunca reinterpretando un recibo ya
+escrito. Una casilla se mueve con su corrida anotada, según la regla de `docs/parity/README.md`.

@@ -29,6 +29,7 @@ con mock; hace falta un recibo verificable en [`receipts/`](receipts/).
 | [`g1-approval-calibration.md`](g1-approval-calibration.md) · [`g1-approval-gate-decision.md`](g1-approval-gate-decision.md) | Calibración del p95 de aprobación y la hoja de decisión que deja la salida B. |
 | [`CAL4H-PLAN-2026-11-17.md`](CAL4H-PLAN-2026-11-17.md) | Plan del bloque de 40 aprobaciones humanas. |
 | [`T10-REMEASURE-PLAN-2026-11-17.md`](T10-REMEASURE-PLAN-2026-11-17.md) | Plan de la re-medición de T10. |
+| [`pl4-local-protocol-decision-2026-12-05.md`](pl4-local-protocol-decision-2026-12-05.md) | Separa qué criterios de PL4 cierran con el adaptador local y cuáles esperan G3; sin marcar casillas. |
 
 ## Recibos, evidencia e issues
 
