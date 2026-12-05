@@ -20,6 +20,12 @@ export interface IsolatedRun<T> {
   result?: T;
   toolCalls: number;
   answer: string;
+  /** Tools en orden de llamada, para diagnosticar una corrida fallida. */
+  toolNames: string[];
+  /** Títulos de todos los pasos, en orden. */
+  stepTitles: string[];
+  /** Errores de tools en orden; el workspace temporal ya no existe al leerlos. */
+  toolErrors: Array<{ tool: string; error: string }>;
   /** Motivo cuando no hubo resultado: muerte, error de arranque o timeout. */
   error?: string;
   exitCode: number | null;
@@ -29,7 +35,7 @@ export interface IsolatedRun<T> {
 export interface IsolatedRunOptions {
   command: string;
   args: string[];
-  /** Archivo JSON donde el worker deja `{ result, toolCalls, answer }`. */
+  /** Archivo JSON donde el worker deja resultado, tools, pasos y errores. */
   resultPath: string;
   /** Tope del proceso; al vencerlo se mata al hijo. */
   timeoutMs: number;
@@ -86,6 +92,20 @@ export function runIsolated<T>(opts: IsolatedRunOptions): Promise<IsolatedRun<T>
             result: payload?.result as T,
             toolCalls: Number(payload?.toolCalls ?? 0),
             answer: String(payload?.answer ?? ''),
+            toolNames: Array.isArray(payload?.toolNames)
+              ? payload.toolNames.map((name: unknown) => String(name))
+              : [],
+            stepTitles: Array.isArray(payload?.stepTitles)
+              ? payload.stepTitles.map((title: unknown) => String(title))
+              : [],
+            toolErrors: Array.isArray(payload?.toolErrors)
+              ? payload.toolErrors
+                  .filter(
+                    (entry: any) =>
+                      entry && typeof entry.tool === 'string' && typeof entry.error === 'string'
+                  )
+                  .map((entry: any) => ({ tool: entry.tool, error: entry.error }))
+              : [],
             exitCode,
             signal,
           });
@@ -103,6 +123,9 @@ export function runIsolated<T>(opts: IsolatedRunOptions): Promise<IsolatedRun<T>
       resolve({
         toolCalls: 0,
         answer: '',
+        toolNames: [],
+        stepTitles: [],
+        toolErrors: [],
         error: cola ? `${motivo}: ${cola}` : motivo,
         exitCode,
         signal,
@@ -136,6 +159,9 @@ export function runIsolated<T>(opts: IsolatedRunOptions): Promise<IsolatedRun<T>
       resolve({
         toolCalls: 0,
         answer: '',
+        toolNames: [],
+        stepTitles: [],
+        toolErrors: [],
         error: `no se pudo lanzar la corrida: ${error.message}`,
         exitCode: null,
         signal: null,

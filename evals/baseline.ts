@@ -27,7 +27,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { AgentCloseReason } from '../src/agent/loop.js';
-import { type EvalOutcome, type EvalSpawnBatch, type EvalStopReason } from './harness.js';
+import {
+  type EvalDiff,
+  type EvalOutcome,
+  type EvalSpawnBatch,
+  type EvalStopReason,
+} from './harness.js';
 import {
   ISOLATED_SCENARIOS,
   errorOutcome,
@@ -77,6 +82,10 @@ interface BaselineRecord {
   /** Diagnóstico del padre (T10): qué tools llamó, sus pasos y turnos cortados. */
   parentTools?: string[];
   stepTitles?: string[];
+  /** Traza de T2: tools en orden, errores y diff del workspace. */
+  toolNames?: string[];
+  toolErrors?: Array<{ tool: string; error: string }>;
+  diffs?: EvalDiff[];
   truncatedTurns?: number;
   /** Todas las tandas de `spawn_agents` de T10, en orden. */
   spawns?: EvalSpawnBatch[];
@@ -166,6 +175,9 @@ for (const id of selected) {
     });
     let toolCalls = 0;
     let answer = '';
+    let toolNames: string[] = [];
+    let stepTitles: string[] = [];
+    let toolErrors: Array<{ tool: string; error: string }> = [];
     let result: EvalOutcome;
     // Cada corrida va en su propio proceso: una muerte del runner (2026-11-21,
     // código 1 sin traza) pierde como máximo esta corrida y queda registrada.
@@ -183,6 +195,9 @@ for (const id of selected) {
       });
       toolCalls = isolated.toolCalls;
       answer = isolated.answer;
+      toolNames = isolated.toolNames;
+      stepTitles = isolated.stepTitles;
+      toolErrors = isolated.toolErrors;
       result = isolated.result ?? isolatedFailureOutcome(id as IsolatedId, isolated, started);
     } catch (e: any) {
       // `runTask`/los escenarios no deberían lanzar, pero una caída del
@@ -215,6 +230,16 @@ for (const id of selected) {
       ...(result.modelFallback ? { modelFallback: result.modelFallback } : {}),
       ...(result.answeredModels?.length ? { answeredModels: result.answeredModels } : {}),
       ...(result.error ? { error: result.error } : {}),
+      // La traza se guarda sólo para T2: es la corrida que necesita distinguir
+      // «no editó» de «editó y falló», y el resto de filas no se engorda.
+      ...(id === 'T2'
+        ? {
+            toolNames,
+            stepTitles,
+            toolErrors,
+            ...(result.diffs ? { diffs: result.diffs } : {}),
+          }
+        : {}),
       ...(result.diagnostics
         ? {
             parentTools: result.diagnostics.parentTools,

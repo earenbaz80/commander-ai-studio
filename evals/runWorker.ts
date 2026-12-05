@@ -4,8 +4,9 @@
  * `evals/isolatedRun.ts` lo lanza con `node --import tsx` para que la muerte del
  * proceso no se lleve la tanda entera. Despacha por id: T1–T5 y T8 con
  * `runTask`; T6, T7, T9 y T10 con su `runT*`. Escribe
- * `{ id, result, toolCalls, answer }` en `--out`; el padre lo lee o, si no
- * existe, registra la corrida con el código de salida.
+ * `{ id, result, toolCalls, answer, toolNames, stepTitles, toolErrors }` en
+ * `--out`; el padre lo lee o, si no existe, registra la corrida con el código
+ * de salida.
  */
 import fs from 'node:fs';
 import { runTask, type EvalOutcome } from './harness.js';
@@ -36,11 +37,16 @@ const serverUrl = baseUrl;
 const modelId = model;
 const timeoutMs = Number(process.env.EVAL_TIMEOUT_MS) || undefined;
 
-async function runTaskById(taskId: IsolatedTask): Promise<{
+interface WorkerOutcome {
   result: EvalOutcome;
   toolCalls: number;
   answer: string;
-}> {
+  toolNames: string[];
+  stepTitles: string[];
+  toolErrors: Array<{ tool: string; error: string }>;
+}
+
+async function runTaskById(taskId: IsolatedTask): Promise<WorkerOutcome> {
   const task = TASKS.find((candidate) => candidate.id === taskId);
   if (!task) {
     console.error(`tarea desconocida: ${taskId}`);
@@ -57,7 +63,7 @@ async function runTaskById(taskId: IsolatedTask): Promise<{
   const counts = steps.counts();
   // La respuesta la expone el propio bucle; los pasos son el respaldo para las
   // corridas que no dejan `Finalizado`.
-  return { result, toolCalls: counts.toolCalls, answer: result.answer || counts.answer };
+  return { result, ...counts, answer: result.answer || counts.answer };
 }
 
 function runScenario(
@@ -79,11 +85,7 @@ function runScenario(
   }
 }
 
-async function runScenarioById(scenarioId: IsolatedScenario): Promise<{
-  result: EvalOutcome;
-  toolCalls: number;
-  answer: string;
-}> {
+async function runScenarioById(scenarioId: IsolatedScenario): Promise<WorkerOutcome> {
   const customKeys =
     process.env.BASELINE_CUSTOM_BASE_URL && process.env.BASELINE_CUSTOM_API_KEY
       ? {
