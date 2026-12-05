@@ -393,8 +393,8 @@ todavía no corrió en CI. Cifras vivas en [`ROADMAP.md` §3](../../ROADMAP.md);
 [recibo §10–§11](receipts/F4A-VSCODE-2026-11-30.md).
 
 La tabla de «Archivos a actualizar» arranca de las cifras del 2026-11-30 (`7/11`, `36/47`, `70/95`);
-con C1–C3 medidos eran `10/11`, `39/47` y `73/95`, y las de llegada (`11/11`, `40/47`, `74/95`) son
-las que rigen desde el 2026-12-04, con C4 medido. Antes
+con C1–C3 medidos eran `10/11`, `39/47` y `73/95`, y las de llegada (`11/11`, `40/47`, `74/95`) fueron
+las que rigieron desde el 2026-12-04, con C4 medido. Antes
 de tocar §1, recalcularlo desde las casillas y volver a correr
 `tests/unit/roadmapFigures.test.ts`: el guard exige que la fila del total sea la suma de los
 frentes y que el porcentaje se derive de ella.
