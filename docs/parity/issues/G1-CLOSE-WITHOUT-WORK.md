@@ -214,7 +214,7 @@ BASELINE_MODEL='nvidia/nvidia/nemotron-3-ultra-550b-a55b' \
 EVAL_PORT=3280 npx tsx evals/baseline.ts --only T2 --runs 3
 ```
 
-Corrió sobre `9c2d3fd*` con el árbol sucio (el arreglo de `cwd` aún sin commitear). Duración p50 59,7 s.
+Corrió sobre `9c2d3fd*` con el árbol sucio (el arreglo de `cwd` aún sin commitear). Duración p50 59,7 s. Las filas de esta tanda están en `evals/baseline-results.jsonl` (commit `008f954`).
 
 | Corrida | Pasos | Tools | Cierre | Checks | `diffs` |
 | --- | ---: | ---: | --- | ---: | --- |
@@ -230,7 +230,7 @@ La tanda previa con `nvidia/llama-3.1-nemotron-70b-instruct` no se registra: ese
 
 #### Tras el arreglo del `cwd` de `shell.run` (2026-12-05)
 
-Misma tanda sobre `5f177c5` con el árbol limpio, ya con el `cwd` resuelto:
+Misma tanda sobre `5f177c5` con el árbol limpio, ya con el `cwd` resuelto. Sus filas están en `evals/baseline-results.jsonl` (commit `6fc3e8f`):
 
 | Corrida | Pasos | Tools | Cierre | Checks | `diffs` |
 | --- | ---: | ---: | --- | ---: | --- |
@@ -244,7 +244,7 @@ Misma tanda sobre `5f177c5` con el árbol limpio, ya con el `cwd` resuelto:
 
 #### Segunda tanda tras el arreglo (2026-12-05)
 
-Repetición con el mismo modelo y presupuesto, sobre `5f177c5*` con el árbol sucio (las filas de esta tanda aún sin commitear). Duración p50 59,8 s.
+Repetición con el mismo modelo y presupuesto, sobre `5f177c5*` con el árbol sucio. Duración p50 59,8 s. Sus filas están en `evals/baseline-results.jsonl` (commit `6fc3e8f`, junto con las de la tanda anterior).
 
 | Corrida | Pasos | Tools | Cierre | Checks | `diffs` | Errores |
 | --- | ---: | ---: | --- | ---: | --- | ---: |
@@ -256,7 +256,7 @@ Repetición con el mismo modelo y presupuesto, sobre `5f177c5*` con el árbol su
 - Las tres siguieron la misma secuencia: lecturas, `fs.list`, un `fs.edit` por archivo, verificación y `shell.run` al final.
 - Las filas no guardan el `cwd` que pasó el modelo, así que no puede afirmarse que usara la forma relativa al repo; lo que sí se ve es que `shell.run` corrió sin error en las tres. El caso concreto queda cubierto por el test de `tests/agentTools.test.ts`.
 
-**No aprueba T2 ni cambia nada de su evaluación:** la ficha mide el modelo de la baseline (`nemotron-3.5-lightning-30b-a3b`), que sigue **0/3** con 1/4 checks. Los cuatro checks, su enunciado, la ficha y la casilla de T2 quedan intactos; las filas están en `evals/baseline-results.jsonl` (commit `008f954`).
+**No aprueba T2 ni cambia nada de su evaluación:** la ficha mide el modelo de la baseline (`nemotron-3.5-lightning-30b-a3b`), que sigue **0/3** con 1/4 checks. Los cuatro checks, su enunciado, la ficha y la casilla de T2 quedan intactos; las filas están en `evals/baseline-results.jsonl`: la primera tanda en `008f954` y las dos posteriores en `6fc3e8f`.
 
 ## Nota de modelo (2026-12-05)
 
