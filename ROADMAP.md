@@ -12,7 +12,7 @@ No promete fechas; los esfuerzos son órdenes de magnitud. Una fase o un criteri
 
 | Frente | Fases | Cerradas | Criterios en alcance |
 | --- | ---: | ---: | ---: |
-| Paridad | 5 | 2 (F0, F4) | 32/32 |
+| Paridad | 5 | 3 (F0, F2, F4) | 32/32 |
 | Plataforma | 3 | 2 (PL0, PL5) | 20/20 |
 | UX | 1 | 1 (UX 1.0) | 10/10 |
 | **Total** | **9** | **6/8 en alcance** | **62/62 (100 %)** |
@@ -170,7 +170,7 @@ OAuth con PKCE, vault AES-256-GCM, refresh y revocación remota. GitHub verifica
 - [x] `src/mcp/oauth.ts` deja de ser la única vía de tokens persistentes.
 - [x] Dos conectores comparten vault, callback y flujo PKCE.
 
-**Decisión de scopes (2026-12-04): se mantiene `repo`; `public_repo` no se ofrece.** El conector hace tres llamadas: `GET /repos/{owner}/{repo}/pulls/{n}`, `GET …/pulls/{n}/files` y `POST …/issues/{n}/comments`. No lista repos, no lee el árbol ni crea PRs. `public_repo` alcanza para esas llamadas sólo en repos públicos: con uno privado GitHub responde 404 —a propósito, para no revelar que existe— y el conector parecería roto justo en el caso normal de trabajar sobre el proyecto del usuario. El riesgo de `repo` es real (el token puede leer y escribir en todo lo que el usuario alcanza), y se asume porque el scope se muestra antes de autorizar, el token vive cifrado en el vault, la revocación es explícita y el comentario siempre pide aprobación; no se piden scopes de administración. Si alguna vez se quiere `public_repo`, será un flujo explícito y separado, no el default. **Consecuencia:** PL5 quedaba 6/7 y su único criterio abierto pasaba a ser el refresco real; no cambiaba el recuento (74/95, 78 %) ni la vista (71 %, 16/27 pasos), porque la decisión no crea casilla nueva. **Actualizado el mismo día:** el refresco real se verificó después (recibo `PL5-GITHUB-REFRESH-2026-12-04`), así que PL5 pasa a 7/7.
+**Decisión de scopes (2026-12-04): se mantiene `repo`; `public_repo` no se ofrece.** El conector hace tres llamadas: `GET /repos/{owner}/{repo}/pulls/{n}`, `GET …/pulls/{n}/files` y `POST …/issues/{n}/comments`. No lista repos, no lee el árbol ni crea PRs. `public_repo` alcanza para esas llamadas sólo en repos públicos: con uno privado GitHub responde 404 —a propósito, para no revelar que existe— y el conector parecería roto justo en el caso normal de trabajar sobre el proyecto del usuario. El riesgo de `repo` es real (el token puede leer y escribir en todo lo que el usuario alcanza), y se asume porque el scope se muestra antes de autorizar, el token vive cifrado en el vault, la revocación es explícita y el comentario siempre pide aprobación; no se piden scopes de administración. Si alguna vez se quiere `public_repo`, será un flujo explícito y separado, no el default. **Consecuencia:** PL5 quedaba 6/7 y su único criterio abierto pasaba a ser el refresco real; no cambiaba el recuento de entonces (74/95, 78 %) ni la vista de entonces (71 %, 16/27 pasos), porque la decisión no crea casilla nueva. **Actualizado el mismo día:** el refresco real se verificó después (recibo `PL5-GITHUB-REFRESH-2026-12-04`), así que PL5 pasa a 7/7.
 
 ## 5. UX 1.0 — Hecho · 10/10
 

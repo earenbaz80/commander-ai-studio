@@ -117,7 +117,7 @@ Actualizar [baseline-2026-11.md](baseline-2026-11.md) §5 y §9:
 - anotar las limitaciones (scopes de GitHub, ventana de revocación);
 - actualizar el estado de F0 en `ROADMAP.md` §3 sólo después de los recibos.
 
-**G0 se cierra** con dos piezas: GitHub verificado (OAuth y Actions, ya con recibo) y la línea base de 24 corridas registrada. Vercel y Linear no forman parte de la puerta desde el 2026-11-10. F5 no depende ya de un criterio de Vercel, pero 5A sigue necesitando una decisión de proveedor en G3.
+**G0 se cierra** con dos piezas: GitHub verificado (OAuth y Actions, ya con recibo) y la línea base de 24 corridas registrada. Vercel y Linear no forman parte de la puerta desde el 2026-11-10. F5 quedó fuera del roadmap el 2026-12-05, junto con la decisión de proveedor que la bloqueaba.
 
 ## 4. Fase B — baseline F0 de las 10 tareas
 
@@ -328,7 +328,7 @@ Parar y no declarar nada si:
 
 En esos casos, el estado correcto es `bloqueado` o `no verificado`, nunca `hecho`.
 
-**Bloque `CAL4H` en pausa (2026-11-23).** El bloque humano que mediría el p95 de aprobación no se ejecuta por ahora: G1 sigue abierta con esa única regla en rojo, el criterio no se declara no aplicable y la referencia de 15 151 ms no se toca. La pausa no detiene el resto del trabajo: los pasos que no dependen de la puerta (T10, V2-4, F3, PL3) siguen.
+**Bloque `CAL4H` en pausa (2026-11-23).** El bloque humano que mediría el p95 de aprobación no se ejecuta por ahora: G1 sigue abierta con esa única regla en rojo, el criterio no se declara no aplicable y la referencia de 15 151 ms no se toca. La pausa no detiene el resto del trabajo: los pasos que no dependen de la puerta (T10 y V2-4) siguen; F3 y PL3 se retiraron el 2026-12-05.
 
 ## 9. Checklist final
 

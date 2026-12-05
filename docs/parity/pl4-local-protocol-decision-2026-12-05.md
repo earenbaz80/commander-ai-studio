@@ -6,8 +6,9 @@
 > **Fecha:** 2026-12-05
 > **Estado:** **decidida y aceptada (2026-12-05).** Cuatro de los cinco criterios de PL4 se cerraron
 > con el adaptador local y su recibo ([`receipts/PL4-REALTIME-LOCAL-2026-12-05-2.md`](receipts/PL4-REALTIME-LOCAL-2026-12-05-2.md));
-> el quinto —dos clientes recibiendo eventos— sigue sin verificar.
-> **Base:** [`ROADMAP.md` §4 · PL4](../../ROADMAP.md) · `deploy/realtime/routes.ts` ·
+> el quinto —dos clientes recibiendo eventos— quedó sin verificar antes del retiro de la fase.
+> **Base histórica:** PL4, retirada de [`ROADMAP.md`](../../ROADMAP.md) §4 el 2026-12-05 ·
+> `deploy/realtime/routes.ts` ·
 > `deploy/realtime/localAdapter.ts` · `deploy/realtime/stateStore.ts` ·
 > `tests/realtimeTicket.test.ts` · `tests/realtimeEndpoints.test.ts`.
 > **Qué es:** la regla previa que separa qué parte del realtime es del servidor y qué parte es del
@@ -65,8 +66,8 @@ Todas obligatorias; si falta una, la corrida es evidencia local y no cierra nada
    corrida (`COMMANDER_REALTIME_TICKET_TTL_MS`) se declara frente al default de 60 s.
 6. **Declaración de alcance:** el recibo dice que no hubo proveedor, que todo corrió en un proceso y
    que el store del snapshot fue el doble en memoria. Sin eso, el recibo se lee como integración.
-7. **El quinto criterio no se toca.** Su casilla sigue `[ ]` con su requisito de corrida real aunque la corrida
-   local muestre dos clientes recibiendo en el mismo proceso.
+7. **El quinto criterio no se toca.** Su casilla quedó `[ ]` con su requisito de corrida real; la fase se
+   retiró sin verificarlo.
 
 ## 4. Qué queda fuera de esta hoja
 
@@ -74,28 +75,29 @@ Todas obligatorias; si falta una, la corrida es evidencia local y no cierra nada
 - **Presencia entre máquinas** y reconexión contra el servicio del proveedor, con su retención.
 - **Tickets y claves del proveedor:** emisión, validación, rotación y revocación gestionadas.
 - **Operación:** cuotas, límites, latencia, multi-región y TLS.
-- **Cualquier afirmación sobre producción** o sobre habilitar `--remote`; nada de esto cambia G2.
+- **Cualquier afirmación sobre producción** o sobre habilitar `--remote`; nada de esto habilitaba G2, retirada el 2026-12-05.
 
 ## 5. Consecuencias al ejecutarse (2026-12-05)
 
-- PL4 pasó a **4/5** y sigue **Parcial**: la fase no cierra hasta el quinto criterio.
-- §1 pasó a Plataforma **29/38** y total **79/95 (83 %)**, con las mismas 6 fases cerradas y 6
-  parciales.
-- Del registro de `scripts/verify-pending.ts` salieron las cuatro entradas cerradas —el guard exige
-  una por casilla `[ ]`— y queda la del quinto con su requisito de corrida real.
-- La evidencia de `V4-1` en la vista queda pendiente de recalcular; esta hoja no toca la vista.
+- PL4 quedó en **4/5** y **Parcial** hasta su retiro el 2026-12-05; no llegó a cerrar el quinto criterio.
+- §1 quedó entonces en Plataforma **29/38** y total **79/95 (83 %)**. Tras la poda de fases remotas,
+  hoy es Plataforma **20/20** y total **62/62**.
+- Al retirarse la fase, sus cinco casillas salieron del roadmap y el registro de
+  `scripts/verify-pending.ts` quedó vacío.
+- La vista ya no incluye `V4-1`; esta hoja no la modifica.
 
 ## 6. Lo que esta hoja no cambia
 
 - La hoja no verifica por sí sola: la corrida que cerró cuatro casillas está en el recibo citado y la
-  quinta sigue `[ ]`.
+  quinta quedó `[ ]`; la fase se retiró sin cerrarla.
 - El adaptador local sigue apagado sin `COMMANDER_REALTIME_LOCAL=1` y las rutas siguen respondiendo
   503 sin él: no se enciende por defecto para «poder medir».
-- La decisión de PL3 del 2026-11-24 —el doble del backend no cierra sus criterios— sigue vigente;
-  esta hoja sólo habla de PL4.
-- El quinto criterio sigue `[ ]` y sin verificar; esta hoja no lo mueve.
+- La decisión de PL3 del 2026-11-24 —el doble del backend no cierra sus criterios— quedó como
+  precedente histórico; PL3 se retiró el 2026-12-05 y esta hoja sólo habla de PL4.
+- El quinto criterio quedó `[ ]` y sin verificar; esta hoja no lo movió.
 
 ## 7. Vigencia
 
-Decidida el 2026-12-05. Se puede revertir con otra nota fechada, nunca reinterpretando un recibo ya
-escrito. Una casilla se mueve con su corrida anotada, según la regla de `docs/parity/README.md`.
+Decidida el 2026-12-05 y retirada del roadmap ese mismo día. Queda como registro histórico y no se
+revierte desde esta hoja; una casilla se movía con su corrida anotada, según la regla de
+`docs/parity/README.md`.

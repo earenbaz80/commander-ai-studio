@@ -8,7 +8,7 @@
 
 ## 1. Resumen
 
-Al 2026-11-07 la Fase 0 no se podía cerrar: no había ninguna cuenta ni credencial de Vercel, Linear ni GitHub conectada a este Commander. Desde el **2026-11-10** el alcance cambió: GitHub está conectado y verificado (OAuth y Actions), y Vercel y Linear quedaron **fuera de alcance por decisión explícita**. La línea base vigente de 24 corridas se midió el 2026-11-11 con NVIDIA (§6): **8/24 pasaron, 16 fallaron, 0 timeouts y 0 inválidas**, así que **G0 queda cerrada** y la muestra sirve como referencia para G1. La paridad es baja y debe leerse como el techo actual del modelo gratuito, no como una regresión de la app. **F5** ya no está bloqueada por un criterio de Vercel, aunque 5A siga necesitando una decisión de proveedor en G3.
+Al 2026-11-07 la Fase 0 no se podía cerrar: no había ninguna cuenta ni credencial de Vercel, Linear ni GitHub conectada a este Commander. Desde el **2026-11-10** el alcance cambió: GitHub está conectado y verificado (OAuth y Actions), y Vercel y Linear quedaron **fuera de alcance por decisión explícita**. La línea base vigente de 24 corridas se midió el 2026-11-11 con NVIDIA (§6): **8/24 pasaron, 16 fallaron, 0 timeouts y 0 inválidas**, así que **G0 queda cerrada** y la muestra sirve como referencia para G1. La paridad es baja y debe leerse como el techo actual del modelo gratuito, no como una regresión de la app. **F5** quedó fuera del roadmap el 2026-12-05, junto con la decisión de proveedor que la bloqueaba.
 
 Los resultados de modelo se atribuyen al modelo y servidor indicados; no se extrapolan a otros proveedores. Lo que sigue distingue lo **ejecutado y medido**, lo que está **fuera de alcance** y lo que sigue **sin verificar**, con el runbook exacto para cerrar cada criterio.
 

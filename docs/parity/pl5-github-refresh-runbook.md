@@ -199,7 +199,7 @@ verificador de pendientes y se ejecutó una sola vez, con el servidor detenido.
 
 - **Comando:** `npm run verify:pending -- --expire-token`, con `VERCEL_TOKEN=` y
   `VERCEL_PROJECT_ID=` vacíos para que no disparara PL1 (quedó `bloqueada` en ese
-  log, como se esperaba; no es un fallo de PL5).
+  log, como se esperaba; PL1 se retiró el 2026-12-05 y no es un fallo de PL5).
 - **Un paso en vez de tres:** el check lee la línea base, fuerza `expiresAt` al
   pasado, hace las dos llamadas concurrentes y comprueba la persistencia en el
   mismo proceso, en lugar de los modos `show`/`expire`/`refresh` de §3.
