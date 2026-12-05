@@ -15,6 +15,12 @@
  * borrador nunca pisa un archivo existente: si ya hay uno para esa fecha, avisa
  * y no escribe.
  *
+ * Las casillas abiertas de `docs/parity/issues/*.md` tampoco quedan fuera del
+ * recuento: se aceptan sólo si están declaradas en `PAUSED_ISSUE_CHECKS` con su
+ * motivo. Una casilla de issue no declarada, o una declaración que ya no tiene
+ * casilla abierta, hace fallar el guard; así una pausa explícita no se confunde
+ * con una casilla olvidada.
+ *
  * Qué NO hace: no escribe en ROADMAP.md, no marca casillas y no sustituye un
  * recibo. Una casilla sólo se marca con su corrida anotada en
  * `docs/parity/receipts/`. Si el registro y el roadmap se separan (una
@@ -32,6 +38,7 @@ import { spawnSync } from 'node:child_process';
 import { localDate, writeDraftReceipt } from './pendingReceipts';
 
 const ROADMAP = 'ROADMAP.md';
+const ISSUES_DIR = path.resolve('docs/parity/issues');
 const RECEIPTS_DIR = path.resolve('docs/parity/receipts');
 
 interface CheckOutcome {
@@ -92,6 +99,41 @@ interface PendingRow {
   line: number;
 }
 
+interface IssuePendingRow extends PendingRow {
+  file: string;
+}
+
+interface PausedIssueCheck {
+  file: string;
+  /** Subcadena única de la casilla abierta. */
+  match: string;
+  /** Por qué está en pausa y no es una casilla olvidada. */
+  reason: string;
+}
+
+/**
+ * Casillas abiertas de issues en pausa por una decisión explícita. No se
+ * ejecutan: el guard comprueba que siguen abiertas y que ninguna casilla nueva
+ * queda sin declarar. Una pausa se retira de aquí cuando su casilla se marca.
+ */
+const PAUSED_ISSUE_CHECKS: PausedIssueCheck[] = [
+  {
+    file: 'G1-APPROVAL-SHELL-TAIL.md',
+    match: 'CAL4H — en pausa (2026-11-23)',
+    reason: 'P2/CAL4H pausado por decisión del autor del 2026-11-23; requiere operador humano.',
+  },
+  {
+    file: 'G1-APPROVAL-SHELL-TAIL.md',
+    match: 'en CAL4H, el p95 de `shell.run`',
+    reason: 'Criterio de CAL4H en pausa; no se mide sin el bloque humano.',
+  },
+  {
+    file: 'G1-APPROVAL-SHELL-TAIL.md',
+    match: 'la mejora se mide en un bloque humano válido',
+    reason: 'Criterio de CAL4H en pausa; no se mide sin el bloque humano.',
+  },
+];
+
 function readPendingRows(): PendingRow[] {
   const rows: PendingRow[] = [];
   fs.readFileSync(ROADMAP, 'utf8')
@@ -103,6 +145,34 @@ function readPendingRows(): PendingRow[] {
       if (!text) return;
       rows.push({ text, line: index + 1 });
     });
+  return rows;
+}
+
+/** Casillas abiertas de los issues, incluidas las numeradas y las viñetas. */
+function readIssuePendingRows(): IssuePendingRow[] {
+  const rows: IssuePendingRow[] = [];
+  const files = fs
+    .readdirSync(ISSUES_DIR)
+    .filter((file) => file.endsWith('.md') && file !== 'README.md')
+    .sort();
+
+  for (const file of files) {
+    let inFence = false;
+    fs.readFileSync(path.join(ISSUES_DIR, file), 'utf8')
+      .split(/\r?\n/)
+      .forEach((line, index) => {
+        if (/^\s*```/.test(line)) {
+          inFence = !inFence;
+          return;
+        }
+        if (inFence) return;
+        const match = /^\s*(?:[-*+]|\d+\.)\s+\*{0,2}\[ \]\*{0,2}\s+(.+)$/.exec(line);
+        if (!match) return;
+        const text = match[1].trim();
+        if (!text) return;
+        rows.push({ file, text, line: index + 1 });
+      });
+  }
   return rows;
 }
 
@@ -126,6 +196,39 @@ function checkRegistryDrift(rows: PendingRow[]): string[] {
     if (claimed.has(entry)) continue;
     problems.push(
       `registro: «${entry.match}» ya no es una casilla pendiente en ${ROADMAP}; quita la entrada o revisa si se marcó con su recibo`
+    );
+  }
+  return problems;
+}
+
+/** Devuelve 1 si una casilla de issue no está declarada como pausa, o al revés. */
+function checkIssueRegistryDrift(rows: IssuePendingRow[]): string[] {
+  const problems: string[] = [];
+  const claimed = new Set<PausedIssueCheck>();
+
+  for (const row of rows) {
+    const matches = PAUSED_ISSUE_CHECKS.filter(
+      (item) => item.file === row.file && row.text.includes(item.match)
+    );
+    if (matches.length !== 1) {
+      problems.push(
+        `docs/parity/issues/${row.file}:${row.line}: la casilla abierta ${matches.length === 0 ? 'no está declarada como en pausa' : 'casa con más de una declaración de pausa'}: «${row.text.slice(0, 90)}»`
+      );
+      continue;
+    }
+    if (claimed.has(matches[0])) {
+      problems.push(
+        `docs/parity/issues/${row.file}:${row.line}: la declaración de pausa «${matches[0].match}» ya está reclamada por otra casilla`
+      );
+      continue;
+    }
+    claimed.add(matches[0]);
+  }
+
+  for (const entry of PAUSED_ISSUE_CHECKS) {
+    if (claimed.has(entry)) continue;
+    problems.push(
+      `registro de pausas: «${entry.match}» (${entry.file}) ya no es una casilla abierta; quita la declaración o revisa si se marcó`
     );
   }
   return problems;
@@ -155,11 +258,12 @@ function main(): void {
   const json = args.includes('--json');
 
   const rows = readPendingRows();
-  const problems = checkRegistryDrift(rows);
+  const issueRows = readIssuePendingRows();
+  const problems = [...checkRegistryDrift(rows), ...checkIssueRegistryDrift(issueRows)];
   if (problems.length > 0) {
     for (const problem of problems) console.error(`[check:pending] ${problem}`);
     console.error(
-      '\n[check:pending] agrega o quita la entrada en scripts/verify-pending.ts; no marques la casilla sin su recibo.'
+      '\n[check:pending] agrega o quita la entrada en scripts/verify-pending.ts; una casilla de issue sólo se acepta si está declarada en PAUSED_ISSUE_CHECKS. No marques la casilla sin su recibo.'
     );
     process.exitCode = 1;
     return;
@@ -224,9 +328,23 @@ function main(): void {
     }
 
     const failures = results.filter((item) => item.failure);
+    const issueReport = issueRows.map((row) => {
+      const entry = PAUSED_ISSUE_CHECKS.find(
+        (item) => item.file === row.file && row.text.includes(item.match)
+      );
+      return {
+        file: row.file,
+        line: row.line,
+        text: row.text,
+        state: 'paused' as const,
+        reason: entry?.reason ?? '',
+      };
+    });
     const summary = {
       pending: rows.length,
       entries: PENDING_CHECKS.length,
+      issuePending: issueRows.length,
+      issuePaused: issueReport.length,
       verified: results.filter((item) => item.kind === 'verificada').length,
       ready: results.filter((item) => item.kind === 'lista').length,
       blocked: results.filter((item) => item.kind === 'bloqueada').length,
@@ -234,11 +352,18 @@ function main(): void {
     };
 
     if (json) {
-      console.log(JSON.stringify({ summary, pending: results }, null, 2));
+      console.log(JSON.stringify({ summary, pending: results, issues: issueReport }, null, 2));
     } else {
       console.log(
         `[check:pending] ${summary.pending} casilla(s) sin marcar · ${summary.entries} entrada(s) en el registro`
       );
+      console.log(
+        `[check:pending] ${summary.issuePending} casilla(s) abierta(s) en issues · ${summary.issuePaused} en pausa declarada`
+      );
+      for (const item of issueReport) {
+        console.log(`  ${item.file}:${item.line} en pausa  ${item.text.slice(0, 110)}`);
+        console.log(`            ${item.reason}`);
+      }
       for (const item of results) {
         if (item.failure) {
           console.log(`  ${item.phase.padEnd(4)} falló      ${item.requirement}`);
