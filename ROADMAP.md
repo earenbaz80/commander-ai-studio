@@ -13,17 +13,17 @@ No promete fechas; los esfuerzos son órdenes de magnitud. Una fase o un criteri
 | Frente | Fases | Cerradas | Criterios en alcance |
 | --- | ---: | ---: | ---: |
 | Paridad | 7 | 2 (F0, F4) | 40/47 |
-| Plataforma | 8 | 2 (PL0, PL5) | 25/38 |
+| Plataforma | 8 | 2 (PL0, PL5) | 29/38 |
 | UX | 1 | 1 (UX 1.0) | 10/10 |
-| **Total** | **16** | **6/13 en alcance** | **75/95 (79 %)** |
+| **Total** | **16** | **6/13 en alcance** | **79/95 (83 %)** |
 
 - **6 fases cerradas:** F0, PL0, UX 1.0, F2, F4 y PL5.
-- **5 parciales:** F1, F3, PL2, PL3 y PL6.
-- **2 pendientes:** F5 y PL4.
+- **6 parciales:** F1, F3, PL2, PL3, PL4 y PL6.
+- **1 pendiente:** F5.
 - **Fuera del cómputo:** PL1 (fuera de alcance) y F6/PL7 (opcionales).
 - **Puertas:** G0 cerrada; G1 abierta (dogfooding ejecutado; **no retiene fases**, §2.1); G2 no iniciada con revisión propuesta y sin firma.
 
-El 79 % cuenta criterios de fase, no esfuerzo, tiempo ni valor de producto. Tampoco dice que la app esté al 79 %: dice que 75 de los 95 criterios en alcance tienen evidencia. Cada criterio es una casilla de este documento: cuenta el `[x]` o la cobertura que la fase declara (F2 cerró con sus siete criterios y su verificación en Electron; F3 suma ocho: seis con test y las dos de C8 con la corrida de dos dispositivos); los `[—]`, las fases opcionales y PL1 quedan fuera del numerador y del denominador. F0 cerró G0 con una baseline NVIDIA válida de 24 corridas (8/24, 0 timeouts y 0 inválidas); la paridad es baja. El dogfooding de G1 se ejecutó el 2026-11-12 (17/28, 60,7 %) y la puerta sigue abierta por una sola regla: el p95 de aprobación.
+El 83 % cuenta criterios de fase, no esfuerzo, tiempo ni valor de producto. Tampoco dice que la app esté al 83 %: dice que 79 de los 95 criterios en alcance tienen evidencia. Cada criterio es una casilla de este documento: cuenta el `[x]` o la cobertura que la fase declara (F2 cerró con sus siete criterios y su verificación en Electron; F3 suma ocho: seis con test y las dos de C8 con la corrida de dos dispositivos); los `[—]`, las fases opcionales y PL1 quedan fuera del numerador y del denominador. F0 cerró G0 con una baseline NVIDIA válida de 24 corridas (8/24, 0 timeouts y 0 inválidas); la paridad es baja. El dogfooding de G1 se ejecutó el 2026-11-12 (17/28, 60,7 %) y la puerta sigue abierta por una sola regla: el p95 de aprobación.
 
 **El norte no es la cifra, es el producto:** un agente que corre local-first, que pide aprobación con diff antes de escribir, que deja evidencia revisable de lo que hizo y que puede instalarse y publicarse sin cuenta. Lo que sigue a §2 mide cuánto de eso está verificado.
 
@@ -227,23 +227,23 @@ El contrato, las rutas y la UI siguen; **no hay adaptador remoto**: Vercel se re
 - [ ] Las credenciales no aparecen en el HTML, JS público, logs ni repositorio.
 - [x] El estado del backend se puede consultar sin exponer secretos.
 
-### PL4 · Realtime para apps — Pendiente · depende de PL3 · 1 sem · 0/5
+### PL4 · Realtime para apps — Parcial · 4/5 · depende de PL3 · 1 sem
 
 **Alcance.** `RealtimeAdapter` con salas, presencia, publicación de eventos y tickets de conexión autenticados. Ticket de corta duración emitido por el servidor: el navegador nunca decide `userId` ni permisos. Persistencia authoritative en la base de datos y realtime sólo como notificación. Throttle de eventos interactivos, sin bucles de heartbeat. Pruebas con dos clientes, sala no autorizada, desconexión y reconexión. Archivos previstos: `deploy/realtime/types.ts`, `deploy/realtime/<provider>.ts`, ruta de ticket y `tests/realtimeEndpoints.test.ts`, `tests/realtimeTicket.test.ts`.
 
 Salas, presencia y eventos con tickets autenticados; el estado crítico queda en la base y realtime sólo notifica.
 
-**Sin proveedor elegido (2026-12-04).** Se empezó porque no dependía de la GitHub App ni de un proveedor externo: es la única fase abierta que se podía trabajar con el adaptador local en memoria (`deploy/realtime/localAdapter.ts`), las rutas `/api/realtime` y las dos suites (`tests/realtimeTicket.test.ts`, `tests/realtimeEndpoints.test.ts`). Sigue abierto hasta que haya proveedor real: conectar un proveedor —salas, presencia y tickets en su servicio— y medir la reconexión contra ese servicio. Hoy el adaptador local sólo se enciende con `COMMANDER_REALTIME_LOCAL=1` y sin la bandera la ruta responde deshabilitada; no finge un realtime, así que las casillas siguen `[ ]`.
+**Sin proveedor elegido (2026-12-04).** Se empezó porque no dependía de la GitHub App ni de un proveedor externo: es la única fase abierta que se podía trabajar con el adaptador local en memoria (`deploy/realtime/localAdapter.ts`), las rutas `/api/realtime` y las dos suites (`tests/realtimeTicket.test.ts`, `tests/realtimeEndpoints.test.ts`). Sigue abierto hasta que haya proveedor real: conectar un proveedor —salas, presencia y tickets en su servicio— y medir la reconexión contra ese servicio. Hoy el adaptador local sólo se enciende con `COMMANDER_REALTIME_LOCAL=1` y sin la bandera la ruta responde deshabilitada; no finge un realtime y no acredita entrega entre clientes, así que ese criterio sigue `[ ]`.
 
 **Frontera de `writeState` (2026-12-04).** Decidido: el adaptador de realtime **no guarda el estado**. `writeState` delega en un `RealtimeStateStore` cuya implementación pertenece a la base de la app publicada (PL3), y el snapshot de `sync` se lee de ahí; un evento publicado nunca lo cambia. La frontera se fija en la suite con dos adaptadores que comparten un store: el segundo ve lo escrito por el primero (`tests/realtimeTicket.test.ts`).
 
-**Decisión de cierre local (2026-12-05).** Los criterios de protocolo —403 para quien no es miembro, ticket que caduca y no se reutiliza, snapshot authoritative al reconectar y eventos que no son fuente de verdad— se pueden cerrar con el adaptador local y un recibo que lo declare sin proveedor; el criterio de «dos clientes autenticados reciben eventos» sigue hasta que haya proveedor real. La regla y sus condiciones están en [`docs/parity/pl4-local-protocol-decision-2026-12-05.md`](docs/parity/pl4-local-protocol-decision-2026-12-05.md). Las casillas siguen `[ ]`: esto fija cómo se verifica, no verifica nada.
+**Decisión de cierre local (2026-12-05).** Los criterios de protocolo —403 para quien no es miembro, ticket que caduca y no se reutiliza, snapshot authoritative al reconectar y eventos que no son fuente de verdad— se pueden cerrar con el adaptador local y un recibo que lo declare sin proveedor; el criterio de «dos clientes autenticados reciben eventos» sigue hasta que haya proveedor real. La regla y sus condiciones están en [`docs/parity/pl4-local-protocol-decision-2026-12-05.md`](docs/parity/pl4-local-protocol-decision-2026-12-05.md). La corrida está en [`PL4-REALTIME-LOCAL-2026-12-05-2.md`](docs/parity/receipts/PL4-REALTIME-LOCAL-2026-12-05-2.md) y respalda las cuatro casillas marcadas; la entrega entre clientes sigue `[ ]`.
 
 - [ ] Dos clientes autenticados en la misma sala reciben eventos.
-- [ ] Un cliente que no pertenece a la sala recibe 403.
-- [ ] El ticket expira y no se puede reutilizar.
-- [ ] Tras reconectar, el cliente recarga el snapshot authoritative.
-- [ ] Los eventos no se usan como fuente de verdad para permisos ni para reglas de negocio.
+- [x] Un cliente que no pertenece a la sala recibe 403. — [`PL4-REALTIME-LOCAL-2026-12-05-2.md`](docs/parity/receipts/PL4-REALTIME-LOCAL-2026-12-05-2.md) §2 y §3.
+- [x] El ticket expira y no se puede reutilizar. — [`PL4-REALTIME-LOCAL-2026-12-05-2.md`](docs/parity/receipts/PL4-REALTIME-LOCAL-2026-12-05-2.md) §2 y §3 (409 y 410).
+- [x] Tras reconectar, el cliente recarga el snapshot authoritative. — [`PL4-REALTIME-LOCAL-2026-12-05-2.md`](docs/parity/receipts/PL4-REALTIME-LOCAL-2026-12-05-2.md) §2 y §3 (`resync: true`).
+- [x] Los eventos no se usan como fuente de verdad para permisos ni para reglas de negocio. — [`PL4-REALTIME-LOCAL-2026-12-05-2.md`](docs/parity/receipts/PL4-REALTIME-LOCAL-2026-12-05-2.md) §2 y §3.
 
 ### PL5 · Conectores nativos — GitHub verificado · Linear fuera · P1 · 7/7
 

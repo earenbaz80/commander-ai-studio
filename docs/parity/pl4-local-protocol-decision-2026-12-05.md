@@ -1,8 +1,9 @@
 # PL4 — Hoja de decisión: cierre local de los criterios de protocolo
 
 > **Fecha:** 2026-12-05
-> **Estado:** **decidida; ninguna casilla marcada.** Cuatro de los cinco criterios de PL4 se pueden
-> cerrar con el adaptador local y su recibo; el quinto —dos clientes recibiendo eventos— sigue sin verificar.
+> **Estado:** **decidida y aceptada (2026-12-05).** Cuatro de los cinco criterios de PL4 se cerraron
+> con el adaptador local y su recibo ([`receipts/PL4-REALTIME-LOCAL-2026-12-05-2.md`](receipts/PL4-REALTIME-LOCAL-2026-12-05-2.md));
+> el quinto —dos clientes recibiendo eventos— sigue sin verificar.
 > **Base:** [`ROADMAP.md` §4 · PL4](../../ROADMAP.md) · `deploy/realtime/routes.ts` ·
 > `deploy/realtime/localAdapter.ts` · `deploy/realtime/stateStore.ts` ·
 > `tests/realtimeTicket.test.ts` · `tests/realtimeEndpoints.test.ts`.
@@ -72,18 +73,19 @@ Todas obligatorias; si falta una, la corrida es evidencia local y no cierra nada
 - **Operación:** cuotas, límites, latencia, multi-región y TLS.
 - **Cualquier afirmación sobre producción** o sobre habilitar `--remote`; nada de esto cambia G2.
 
-## 5. Consecuencias si se ejecuta (no ahora)
+## 5. Consecuencias al ejecutarse (2026-12-05)
 
-- PL4 pasaría a **4/5** y seguiría **Parcial**: la fase no cierra hasta el quinto criterio.
-- §1 pasaría a Plataforma **29/38** y total **79/95 (83 %)**, con las mismas 6 fases cerradas y 5
+- PL4 pasó a **4/5** y sigue **Parcial**: la fase no cierra hasta el quinto criterio.
+- §1 pasó a Plataforma **29/38** y total **79/95 (83 %)**, con las mismas 6 fases cerradas y 6
   parciales.
-- Del registro de `scripts/verify-pending.ts` saldrían las cuatro entradas cerradas —el guard exige
-  una por casilla `[ ]`— y quedaría la del quinto con su requisito de corrida real.
-- La evidencia de `V4-1` en la vista se recalcula cuando eso ocurra, no antes.
+- Del registro de `scripts/verify-pending.ts` salieron las cuatro entradas cerradas —el guard exige
+  una por casilla `[ ]`— y queda la del quinto con su requisito de corrida real.
+- La evidencia de `V4-1` en la vista queda pendiente de recalcular; esta hoja no toca la vista.
 
 ## 6. Lo que esta hoja no cambia
 
-- Las cinco casillas de PL4 siguen `[ ]`; esta hoja fija **cómo** se verificaría, no verifica.
+- La hoja no verifica por sí sola: la corrida que cerró cuatro casillas está en el recibo citado y la
+  quinta sigue `[ ]`.
 - El adaptador local sigue apagado sin `COMMANDER_REALTIME_LOCAL=1` y las rutas siguen respondiendo
   503 sin él: no se enciende por defecto para «poder medir».
 - La decisión de PL3 del 2026-11-24 —el doble del backend no cierra sus criterios— sigue vigente;

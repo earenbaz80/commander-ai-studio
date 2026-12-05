@@ -81,7 +81,7 @@ interface PendingEntry {
 }
 
 /**
- * Las 28 casillas `[ ]` del roadmap, en el orden en que aparecen.
+ * Las 24 casillas `[ ]` del roadmap, en el orden en que aparecen.
  * `check` sólo existe cuando hay código que ejecuta el criterio de verdad.
  */
 const PENDING_CHECKS: PendingEntry[] = [
@@ -165,30 +165,6 @@ const PENDING_CHECKS: PendingEntry[] = [
     match: 'Dos clientes autenticados en la misma sala',
     requirement: 'sin corrida real de entrega entre clientes; el adaptador local no cuenta',
     note: '`tests/realtimeTicket.test.ts` y `tests/realtimeEndpoints.test.ts` con el adaptador local',
-  },
-  {
-    phase: 'PL4',
-    match: 'Un cliente que no pertenece a la sala',
-    requirement: 'sin corrida real de entrega entre clientes; el adaptador local no cuenta',
-    note: '`tests/realtimeTicket.test.ts` y `tests/realtimeEndpoints.test.ts` con el adaptador local',
-  },
-  {
-    phase: 'PL4',
-    match: 'El ticket expira y no se puede reutilizar',
-    requirement: 'sin corrida real de entrega entre clientes; el adaptador local no cuenta',
-    note: '`tests/realtimeTicket.test.ts` y `tests/realtimeEndpoints.test.ts` con el adaptador local',
-  },
-  {
-    phase: 'PL4',
-    match: 'Tras reconectar, el cliente recarga el snapshot',
-    requirement: 'sin corrida real de entrega entre clientes; el adaptador local no cuenta',
-    note: '`tests/realtimeTicket.test.ts` y `tests/realtimeEndpoints.test.ts` con el adaptador local',
-  },
-  {
-    phase: 'PL4',
-    match: 'Los eventos no se usan como fuente de verdad',
-    requirement: 'sin corrida real de entrega entre clientes; el adaptador local no cuenta',
-    note: '`tests/realtimeTicket.test.ts` con el adaptador local',
   },
 
   // PL6 · Skills de cuenta y plantillas (§4)
