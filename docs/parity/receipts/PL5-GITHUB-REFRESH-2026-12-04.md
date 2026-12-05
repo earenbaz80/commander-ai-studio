@@ -5,8 +5,9 @@
 > ambas llamadas, refresh token rotado y un proceso nuevo leyendo el token persistido. El log
 > completo queda en `.commander/pl5-run-2026-12-04.log` (ignorado por git).
 >
-> **No mueve la casilla por sí solo.** La casilla de PL5 en `ROADMAP.md` sigue `[ ]` hasta que se
-> revise este recibo; el efecto recomendado está en §7.
+> **Casilla cerrada.** Revisado después de la corrida, PL5 quedó en `[x]` en `ROADMAP.md` citando
+> este archivo (fase en 7/7, total en 75/95); la nota al final de §7 lo deja por escrito y el
+> runbook cuenta qué quedó sin medir. Esta cabecera describe el cierre, no cambia la corrida.
 > Runbook: [`../pl5-github-refresh-runbook.md`](../pl5-github-refresh-runbook.md).
 
 ## 1 · Identificación
