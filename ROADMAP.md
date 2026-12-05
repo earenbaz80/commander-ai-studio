@@ -185,13 +185,13 @@ Hosting, backend, conectores y cuenta, sin dejar de ser local-first. Lo remoto e
 - [x] Ninguna interfaz nueva exige credenciales para publicar en local.
 - [x] `tsc --noEmit` y `vite build` en verde.
 
-### PL1 · Hosting remoto de estáticos — Fuera de alcance · sin adaptador remoto · P1 · 1/4 + 6 fuera
+### PL1 · Hosting remoto de estáticos — Fuera de alcance · sin adaptador remoto · P1 · 1/4 + 3 fuera
 
 El contrato, las rutas y la UI siguen; **no hay adaptador remoto**: Vercel se retiró del árbol el 2026-12-05 y hasta que G3 elija proveedor la publicación remota responde desactivada (`provider: none`). Fuera del cómputo hasta G3.
 
 **Alcance.** Primer `DeploymentAdapter` real para builds estáticas/SPA, reutilizando el artefacto de `createRelease` sin volver a compilar al promover. Rutas `GET /api/deploy/status?root=…`, `POST /api/deploy/preview`, `POST /api/deploy/production`, `POST /api/deploy/rollback` y `GET /api/deploy/logs`. UI en `PublishView.tsx` con selector Local/Remoto, URL por entorno, estado del deployment y botones de abrir, promover, rollback y ver logs. Persistir el mapeo release local ↔ deployment remoto. Preflight antes de subir: rechazar `.env*`, `.npmrc`, `.netrc`, symlinks y archivos fuera de la release, avisar de source maps o secretos evidentes y comprobar tamaño y número de archivos. **Fuera:** SSR/Workers, funciones serverless, dominios personalizados y CI/CD externo o deploys en cada push.
 
-- [ ] Una app Vite de ejemplo se publica en preview y devuelve una URL pública que carga HTML, JS y CSS con los content types correctos. **Sin proveedor elegido (G3):** el adaptador de Vercel y `npm run deploy:example` se retiraron el 2026-12-05.
+- [ ] Una app Vite de ejemplo se publica en preview y devuelve una URL pública que carga HTML, JS y CSS con los content types correctos. **Sin proveedor elegido (G3):** el adaptador de Vercel y su demo por CLI se retiraron el 2026-12-05.
 - [—] ~~Promover preview a producción no vuelve a compilar ni a copiar la release~~ **retirada con Vercel (2026-12-05):** no hay adaptador remoto que la mida.
 - [ ] Rollback vuelve a la release anterior en menos de 30 segundos. **Sin proveedor elegido (G3).**
 - [ ] El estado sobrevive a reiniciar Commander. **Sin proveedor elegido (G3).**
