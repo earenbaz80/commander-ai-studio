@@ -121,3 +121,9 @@ refresco real. La casilla **no se tocó**: queda para revisión, y al marcarla d
 La parte de «sobrevive a un reinicio» ya estaba medida antes con un token sintético en dos procesos
 (`saveToken` en uno, `getToken` en otro con el mismo `COMMANDER_VAULT_DIR`); este recibo añade el
 refresco real y la persistencia del token refrescado en otro proceso, no un reinicio del servidor.
+
+**Nota (2026-12-05).** Revisado después de escribir §7: la casilla de PL5 en `ROADMAP.md` ya está en
+`[x]` y cita este archivo, con la fase en 7/7 y el total en 75/95 (79 %). Los límites de §5 y §6
+—reinicio con el token ya refrescado, scopes reales de la App y su revocación— quedaron anotados en
+esa misma casilla. Esta nota no cambia la corrida, sus cifras ni el alcance de §6; el párrafo de
+arriba se conserva tal como se escribió antes de la revisión.
