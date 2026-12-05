@@ -258,6 +258,24 @@ Repetición con el mismo modelo y presupuesto, sobre `5f177c5*` con el árbol su
 
 **No aprueba T2 ni cambia nada de su evaluación:** la ficha mide el modelo de la baseline (`nemotron-3.5-lightning-30b-a3b`), que sigue **0/3** con 1/4 checks. Los cuatro checks, su enunciado, la ficha y la casilla de T2 quedan intactos; las filas están en `evals/baseline-results.jsonl` (commit `008f954`).
 
+## Nota de modelo (2026-12-05)
+
+El criterio de T2 se mide contra el modelo de la baseline, `nvidia/nvidia/nemotron-3.5-lightning-30b-a3b`. Las tandas con otros modelos son sondas de diagnóstico, no una segunda baseline: no se suman a su porcentaje ni cambian la casilla.
+
+| Modelo | Clase | Corridas T2 | Resultado | Uso |
+| --- | --- | ---: | --- | --- |
+| `nvidia/nvidia/nemotron-3.5-lightning-30b-a3b` | baseline | 24 | **1 pasada**, 0 con diffs | criterio de T2 |
+| `nvidia/nvidia/nemotron-3-ultra-550b-a55b` | capacidad alta | 9 | 9/9 checks; 4 `model`, 3 `cap`, 2 `budget` | sonda de tamaño |
+| `nvidia/mistralai/mistral-large-4-1t-a52b` | capacidad alta | 3 | 3/3 `model`/`completed` | sonda de contraste |
+| `nvidia/llama-3.1-nemotron-70b-instruct` | — | 0 | id ausente de `/v1/models`; filas descartadas | descartado |
+
+Sobre el 1/24 del 30B:
+
+- Esa única pasada es del 2026-11-30 sobre `2b178ba`, con 4/4 checks y `stopReason: completed`, pero **sin `diffs` ni `toolNames`**: la instrumentación llegó en `71f57aa`, así que no se puede saber qué editó.
+- De las 24 filas, **ninguna registra diffs**: el 30B no aplicó un solo cambio en T2 en las corridas instrumentadas. Los cierres se reparten entre `null` (9, filas previas a `closeReason`), `model` (6), `gate` (6), `cap` (2) y `no-progress` (1).
+- Las 15 corridas posteriores a los gates no incluyen ninguna pasada, mientras que las 9 anteriores a los gates incluyen una. La diferencia no es significativa con esta muestra y queda como pregunta abierta, no como regresión demostrada.
+- Las filas mezclan esquemas (nueve sin `closeReason` ni `diffs`), así que cualquier agregado histórico hay que leerlo con esa salvedad.
+
 ## Evidencia de la instrumentación
 
 - Commit de instrumentación y filas: `71f57aa` (`Instrumenta las corridas de T2 con tools, pasos, errores y diff`).
