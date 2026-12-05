@@ -156,6 +156,32 @@ Presupuesto live por defecto: 300 s y 30 pasos por corrida. Medida sobre el árb
 
 Ninguna corrida aplicó una mutación ni produjo diffs. Los cuatro checks de T2 siguen con sus nombres y criterios intactos, con el mismo 1/4; la casilla y el criterio de T2 no cambian y T2 sigue **0/3**.
 
+## Evidencia tras el arreglo de rutas (2026-12-05)
+
+Dos tandas más, mismo modelo y presupuesto (`--only T2 --runs 3`), después de corregir la resolución de rutas relativas al repo:
+
+### Tanda A · commit `eef4c6e*` (árbol sucio)
+
+| Corrida | Pasos | Tools | Cierre | Checks | `diffs` |
+| --- | ---: | ---: | --- | ---: | --- |
+| T2-1 | 54 | 13 | `cap` / `error` | 1/4 | `[]` |
+| T2-2 | 28 | 7 | `gate` / `error` | 1/4 | `[]` |
+| T2-3 | 53 | 11 | `no-progress` / `error` | 1/4 | `[]` |
+
+Las tres se quedaron en lecturas (`fs.read`, `fs.list`, `fs.glob`): ninguna llamó `fs.edit`, `fs.write` ni `fs.propose.*`, así que el arreglo no llegó a ejercitarse. T2-1 agotó los pasos del modelo, T2-2 no cerró y T2-3 cortó por falta de progreso.
+
+### Tanda B · commit `fe89a39` (árbol limpio)
+
+| Corrida | Pasos | Tools | Cierre | Checks | `diffs` |
+| --- | ---: | ---: | --- | ---: | --- |
+| T2-1 | 45 | 10 | `gate` / `error` | 1/4 | `[]` |
+| T2-2 | 48 | 11 | `gate` / `error` | 1/4 | `[]` |
+| T2-3 | 51 | 11 | `gate` / `error` | 1/4 | `[]` |
+
+Mismo patrón sin escrituras ni propuestas y `toolErrors` vacío: el gate bloqueó las tres. La sugerencia de ruta de `missingPathError` tampoco se usó, porque no hubo ningún error de ruta que corregir; esta tanda no muestra cambio atribuible a ella.
+
+En ambas tandas los cuatro checks de T2 siguen con sus nombres y criterios, en 1/4; la casilla y el criterio no cambian y T2 sigue **0/3**. Las filas están en `evals/baseline-results.jsonl` (commits `f37e5f0` y `d0e0931`).
+
 ## Evidencia de la instrumentación
 
 - Commit de instrumentación y filas: `71f57aa` (`Instrumenta las corridas de T2 con tools, pasos, errores y diff`).
