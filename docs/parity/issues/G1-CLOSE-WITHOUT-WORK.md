@@ -298,7 +298,7 @@ Mismo modelo, mismo comando y mismo presupuesto en los dos lados: `BASELINE_MODE
 
 El aviso del gate se empujaba con `pushTurn('user', 'SISTEMA: …')`, igual que el gate de verificación. Con el objetivo pidiendo cerrar, ese turno competía y perdía: el modelo leía primero el enunciado y cerraba igual. Por eso el rechazo bloqueaba la corrida sin producir la edición.
 
-**Arreglo** (en el árbol de trabajo al escribir esta nota, sin commitear):
+**Arreglo** (commit `5d51131`, ya en `main` y pusheado):
 
 - El aviso viaja como turno `system`, sin el prefijo `SISTEMA:`, y la corrección se anexa al `OBJETIVO` del prompt (`promptGoal()`), que es lo que el modelo lee primero. Ambas vías —nativa y JSON— reciben el objetivo corregido.
 - `refusalForWork` reformula el objetivo («el objetivo de esta tarea es dejar aplicado el cambio en …») en vez de prohibir el cierre; se quitó «No cierres».
