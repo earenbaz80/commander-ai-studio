@@ -4516,6 +4516,9 @@ function localRuntimeTuningFrom(body: any): LocalRuntimeTuning {
     body?.cacheReuse === undefined || body?.cacheReuse === null || String(body.cacheReuse).trim() === ''
       ? undefined
       : Number(body.cacheReuse);
+  const int = (value: unknown) =>
+    value === undefined || value === null || String(value).trim() === '' ? undefined : Number(value);
+  const specType = text(body?.specType)?.trim();
   const slotSavePath = text(body?.slotSavePath)?.trim();
   const kvSlotsMaxBytes =
     body?.kvSlotsMaxBytes === undefined ||
@@ -4533,6 +4536,13 @@ function localRuntimeTuningFrom(body: any): LocalRuntimeTuning {
     ...(cacheTypeV ? { cacheTypeV } : {}),
     ...(tensorSplit ? { tensorSplit } : {}),
     ...(cacheReuse === undefined ? {} : { cacheReuse }),
+    ...(specType ? { specType } : {}),
+    ...(int(body?.specNgramMatch) === undefined ? {} : { specNgramMatch: int(body.specNgramMatch) }),
+    ...(int(body?.specNgramMin) === undefined ? {} : { specNgramMin: int(body?.specNgramMin) }),
+    ...(int(body?.specNgramMax) === undefined ? {} : { specNgramMax: int(body?.specNgramMax) }),
+    ...(int(body?.batchSize) === undefined ? {} : { batchSize: int(body?.batchSize) }),
+    ...(int(body?.ubatchSize) === undefined ? {} : { ubatchSize: int(body?.ubatchSize) }),
+    ...(int(body?.threads) === undefined ? {} : { threads: int(body?.threads) }),
     ...(slotSavePath ? { slotSavePath } : {}),
     ...(kvSlotsMaxBytes === undefined ? {} : { kvSlotsMaxBytes }),
   };

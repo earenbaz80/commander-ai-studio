@@ -55,6 +55,20 @@ export interface LocalRuntimeTuning {
    */
   cacheReuse?: number;
 
+  /** `--spec-type`: decodificación especulativa (ngram o draft). */
+  specType?: string;
+  /** `--spec-ngram-mod-n-match`: longitud del n-grama buscado en ngram-mod. */
+  specNgramMatch?: number;
+  /** `--spec-ngram-mod-n-min`: drafts mínimos por paso en ngram-mod. */
+  specNgramMin?: number;
+  /** `--spec-ngram-mod-n-max`: drafts máximos por paso en ngram-mod. */
+  specNgramMax?: number;
+  /** `-b`: lote lógico máximo del servidor. */
+  batchSize?: number;
+  /** `-ub`: lote físico máximo del servidor. */
+  ubatchSize?: number;
+  /** `-t`: hilos de generación. */
+  threads?: number;
   /** `--slot-save-path`: carpeta donde aparcar el KV del slot entre turnos. */
   slotSavePath?: string;
   /** Tope de disco (bytes) de todos los slots KV; no es un flag de llama.cpp. */
@@ -70,6 +84,13 @@ export interface NormalizedLocalRuntimeTuning {
   cacheTypeV?: string;
   tensorSplit?: string;
   cacheReuse: number;
+  specType?: string;
+  specNgramMatch?: number;
+  specNgramMin?: number;
+  specNgramMax?: number;
+  batchSize?: number;
+  ubatchSize?: number;
+  threads?: number;
   slotSavePath?: string;
   kvSlotsMaxBytes: number;
 }
@@ -94,6 +115,13 @@ export interface LocalRuntimeStatus {
   cacheTypeV?: string;
   tensorSplit?: string;
   cacheReuse?: number;
+  specType?: string;
+  specNgramMatch?: number;
+  specNgramMin?: number;
+  specNgramMax?: number;
+  batchSize?: number;
+  ubatchSize?: number;
+  threads?: number;
   slotSavePath?: string;
   kvSlotsMaxBytes?: number;
 }
@@ -143,6 +171,25 @@ export const QUANTIZED_KV_TYPES = new Set<string>([
   'q4_0',
   'iq4_nl',
 ]);
+
+/** Tipos de especulación que entiende la build instalada (`--spec-type`). */
+export const SPEC_TYPES = [
+  'none',
+  'draft-simple',
+  'draft-eagle3',
+  'draft-mtp',
+  'draft-dflash',
+  'draft-dspark',
+  'ngram-simple',
+  'ngram-map-k',
+  'ngram-map-k4v',
+  'ngram-mod',
+  'ngram-cache',
+] as const;
+
+const BATCH_MAX = 8_192;
+const THREADS_MAX = 128;
+const NGRAM_MAX = 128;
 
 /**
  * Valida y completa los ajustes. Jinja y flash attention van activos por
@@ -194,10 +241,39 @@ export function normalizeLocalRuntimeTuning(
     throw new Error('cache-reuse inválido (0–8192 tokens)');
   }
 
+  const readInt = (value: unknown, label: string, max: number): number | undefined => {
+    if (value === undefined || value === null || String(value).trim() === '') return undefined;
+    const number = Math.round(Number(value));
+    if (!Number.isFinite(number) || number < 1 || number > max) {
+      throw new Error(`${label} inválido (1–${max})`);
+    }
+    return number;
+  };
+  const batchSize = readInt(input.batchSize, 'batch-size', BATCH_MAX);
+  const ubatchSize = readInt(input.ubatchSize, 'ubatch-size', BATCH_MAX);
+  if (batchSize !== undefined && ubatchSize !== undefined && ubatchSize > batchSize) {
+    throw new Error('ubatch-size no puede superar batch-size');
+  }
+  const threads = readInt(input.threads, 'threads', THREADS_MAX);
   const slotSavePathRaw = typeof input.slotSavePath === 'string' ? input.slotSavePath.trim() : '';
   if (slotSavePathRaw && (slotSavePathRaw.length > 500 || /[\u0000-\u001f]/.test(slotSavePathRaw))) {
     throw new Error('slot-save-path inválido');
   }
+  const specNgramMatch = readInt(input.specNgramMatch, 'ngram-mod n-match', NGRAM_MAX);
+  const specNgramMin = readInt(input.specNgramMin, 'ngram-mod n-min', NGRAM_MAX);
+  const specNgramMax = readInt(input.specNgramMax, 'ngram-mod n-max', NGRAM_MAX);
+  if (specNgramMin !== undefined && specNgramMax !== undefined && specNgramMin > specNgramMax) {
+    throw new Error('ngram-mod n-min no puede superar n-max');
+  }
+  const specTypeRaw = typeof input.specType === 'string' ? input.specType.trim().toLowerCase() : '';
+  const specTypes = specTypeRaw
+    ? [...new Set(specTypeRaw.split(',').map((type) => type.trim()).filter(Boolean))]
+    : [];
+  const unknownSpec = specTypes.find((type) => !(SPEC_TYPES as readonly string[]).includes(type));
+  if (unknownSpec) {
+    throw new Error(`spec-type inválido (${unknownSpec}); usá ${SPEC_TYPES.join(', ')}`);
+  }
+
   const rawKvCap = input.kvSlotsMaxBytes;
   const kvSlotsMaxBytes =
     rawKvCap === undefined || rawKvCap === null || String(rawKvCap).trim() === ''
@@ -223,6 +299,13 @@ export function normalizeLocalRuntimeTuning(
     ...(cacheTypeK ? { cacheTypeK } : {}),
     ...(cacheTypeV ? { cacheTypeV } : {}),
     ...(tensorSplitRaw ? { tensorSplit: tensorSplitRaw } : {}),
+    ...(specTypes.length ? { specType: specTypes.join(',') } : {}),
+    ...(specNgramMatch ? { specNgramMatch } : {}),
+    ...(specNgramMin ? { specNgramMin } : {}),
+    ...(specNgramMax ? { specNgramMax } : {}),
+    ...(batchSize ? { batchSize } : {}),
+    ...(ubatchSize ? { ubatchSize } : {}),
+    ...(threads ? { threads } : {}),
     ...(slotSavePathRaw ? { slotSavePath: slotSavePathRaw } : {}),
     cacheReuse,
     kvSlotsMaxBytes,
@@ -264,6 +347,13 @@ export function buildLlamaServerArgs(input: LlamaServerArgsInput): string[] {
     ...(input.cacheTypeV ? ['--cache-type-v', input.cacheTypeV] : []),
     ...(input.tensorSplit ? ['--tensor-split', input.tensorSplit] : []),
     ...(input.cacheReuse > 0 ? ['--cache-reuse', String(input.cacheReuse)] : []),
+    ...(input.batchSize ? ['--batch-size', String(input.batchSize)] : []),
+    ...(input.ubatchSize ? ['--ubatch-size', String(input.ubatchSize)] : []),
+    ...(input.threads ? ['--threads', String(input.threads)] : []),
+    ...(input.specType ? ['--spec-type', input.specType] : []),
+    ...(input.specNgramMatch ? ['--spec-ngram-mod-n-match', String(input.specNgramMatch)] : []),
+    ...(input.specNgramMin ? ['--spec-ngram-mod-n-min', String(input.specNgramMin)] : []),
+    ...(input.specNgramMax ? ['--spec-ngram-mod-n-max', String(input.specNgramMax)] : []),
     ...(input.slotSavePath ? ['--slot-save-path', input.slotSavePath] : []),
   ];
 }
@@ -344,6 +434,13 @@ function sameTuning(
     (current.cacheTypeV ?? undefined) === tuning.cacheTypeV &&
     (current.tensorSplit ?? undefined) === tuning.tensorSplit &&
     (current.cacheReuse ?? undefined) === tuning.cacheReuse &&
+    (current.specType ?? undefined) === tuning.specType &&
+    (current.specNgramMatch ?? undefined) === tuning.specNgramMatch &&
+    (current.specNgramMin ?? undefined) === tuning.specNgramMin &&
+    (current.specNgramMax ?? undefined) === tuning.specNgramMax &&
+    (current.batchSize ?? undefined) === tuning.batchSize &&
+    (current.ubatchSize ?? undefined) === tuning.ubatchSize &&
+    (current.threads ?? undefined) === tuning.threads &&
     (current.slotSavePath ?? undefined) === tuning.slotSavePath
   );
 }

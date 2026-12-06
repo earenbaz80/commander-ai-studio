@@ -67,6 +67,41 @@ describe('ajustes persistidos del runtime', () => {
     expect(readLocalRuntimeTuning(root)).toEqual({});
   });
 
+  test('conserva batch, hilos y especulación al reescribir ajustes', () => {
+    const root = tempDir();
+    const written = writeLocalRuntimeTuning(
+      {
+        specType: 'ngram-mod',
+        specNgramMatch: 24,
+        specNgramMax: 16,
+        batchSize: 2_048,
+        ubatchSize: 1_024,
+        threads: 8,
+        slotSavePath: 'C:/commander-slots',
+      },
+      root
+    );
+    expect(written).toMatchObject({
+      specType: 'ngram-mod',
+      specNgramMatch: 24,
+      specNgramMax: 16,
+      batchSize: 2_048,
+      ubatchSize: 1_024,
+      threads: 8,
+      slotSavePath: 'C:/commander-slots',
+    });
+    expect(readLocalRuntimeTuning(root)).toEqual(written);
+    // Un valor inválido se suelta solo; el resto del archivo se conserva.
+    expect(
+      sanitizeLocalRuntimeTuning({
+        specType: 'draft-magic',
+        batchSize: 512,
+        ubatchSize: 4_096,
+        threads: 999,
+      })
+    ).toEqual({ batchSize: 512 });
+  });
+
   test('descarta sólo los campos inválidos', () => {
     const root = tempDir();
     const file = localRuntimeSettingsPath(root);

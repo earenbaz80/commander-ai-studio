@@ -5,6 +5,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
   LocalLlamaRuntimeManager,
+  buildLlamaServerArgs,
   findLlamaBinaries,
   localModelPath,
   normalizeLocalRuntimeTuning,
@@ -214,6 +215,51 @@ describe('runtime nativo de llama.cpp', () => {
       4 * 1024 ** 3
     );
     expect(() => normalizeLocalRuntimeTuning({ kvSlotsMaxBytes: 512 })).toThrow('Tope KV');
+  });
+
+  test('pasa batch, hilos y especulación ngram a llama-server', () => {
+    const args = buildLlamaServerArgs({
+      modelPath: 'modelo.gguf',
+      context: 8_192,
+      gpuLayers: 99,
+      port: 4_569,
+      ...normalizeLocalRuntimeTuning({
+        batchSize: 2_048,
+        ubatchSize: 1_024,
+        threads: 8,
+        specType: 'ngram-mod',
+        specNgramMatch: 24,
+        specNgramMin: 8,
+        specNgramMax: 16,
+        slotSavePath: 'C:/commander-slots',
+      }),
+    });
+    expect(args.slice(args.indexOf('--batch-size'))).toEqual([
+      '--batch-size',
+      '2048',
+      '--ubatch-size',
+      '1024',
+      '--threads',
+      '8',
+      '--spec-type',
+      'ngram-mod',
+      '--spec-ngram-mod-n-match',
+      '24',
+      '--spec-ngram-mod-n-min',
+      '8',
+      '--spec-ngram-mod-n-max',
+      '16',
+      '--slot-save-path',
+      'C:/commander-slots',
+    ]);
+    expect(() => normalizeLocalRuntimeTuning({ ubatchSize: 2_048, batchSize: 512 })).toThrow(
+      'ubatch-size'
+    );
+    expect(() => normalizeLocalRuntimeTuning({ specType: 'draft-magic' })).toThrow('spec-type');
+    expect(() => normalizeLocalRuntimeTuning({ specNgramMin: 32, specNgramMax: 16 })).toThrow(
+      'n-min'
+    );
+    expect(() => normalizeLocalRuntimeTuning({ threads: 0 })).toThrow('threads');
   });
 
   test('aparca y restaura el KV del slot por HTTP y aplana el nombre', async () => {

@@ -1,5 +1,9 @@
 # Runtime local — roadmap de velocidad (paridad con Strata)
 
+> **Estado:** Fase 0 cerrada el 2026-12-06 con resultado negativo (ver §2.1).
+> Los flags quedan en el runtime para la Fase 1; `ngram-mod` no se usa.
+> Fase 1 (MTP) probada ese mismo día: este GGUF no trae capas MTP (ver §3.1).
+>
 > **Objetivo:** acercar el motor propio de Commander (llama.cpp build 12375 +
 > GGUF IQ3_XXS de Qwen3.8-Flash-Next) a lo que Strata logra en esta misma
 > máquina, sin depender de Strata como proveedor.
@@ -29,11 +33,61 @@ Lo que Strata descartó en su autotune, para no repetirlo: `--kv-resident 64K`
 (−9,8 %), pin por necesidad (−9,5 %), hilo de control en el último núcleo
 (−5,7 %) y `--kv-grow` (neutro).
 
-## 2. Fase 1 — especulación real y KV entre turnos
+## 2. Fase 0 — flags y especulación sin draft (en curso)
+
+**Hipótesis:** `--spec-type ngram-mod` (copia secuencias repetidas del contexto)
+acelera código, JSON y tool calls sin cargar un modelo draft; subir `-ub` mejora
+el prefill. Coste: cero modelos nuevos, sólo flags.
+
+- [x] Runtime: `batchSize`, `ubatchSize`, `threads`, `specType`,
+      `specNgramMatch` y `specNgramMax` validados, persistidos y con reinicio al
+      cambiar (`sameTuning`).
+- [x] Argumentos: `-b`, `-ub`, `-t`, `--spec-type`,
+      `--spec-ngram-mod-n-match`, `--spec-ngram-mod-n-max`.
+- [x] Medición A/B por la API del proyecto, mismo bench (72 de prompt, 128 de
+      salida, temp 0,2) y un prompt de código/JSON:
+      - base: `ngram` apagado, `-ub 512` (11,3 tok/s de referencia).
+      - ngram: `specType=ngram-mod, specNgramMatch=24, specNgramMax=16`.
+      - lote: `batchSize=2048, ubatchSize=1024` (y 2048 si la VRAM aguanta).
+- [x] Decidir: se queda si el decode sube ≥1,3× en el prompt de código sin
+      degradar prosa, y si el prefill sube ≥1,3×.
+- [x] Panel sin cambios: la medición no los justifica.
+
+### 2.1. Resultado (2026-12-06)
+
+Mismo prompt de código (176–212 tokens), 128 tokens de salida, temp 0,2, 8K,
+por la API del runtime (`POST /api/local-models/runtime/start` en un servidor de
+prueba en 3299, con directorio de ajustes temporal).
+
+| Configuración | Código (tok/s) | Prosa (tok/s) |
+|---|---|---|
+| Base, `-ub 512` | 10,2 / 11,9 | — |
+| Base, `-ub 1024` | 10,3 / 10,4 | 9,9 |
+| `ngram-mod` 24/16 (n-min 48 por defecto) | 11,2 | 11,7 |
+| `ngram-mod` 8/16 con `n-min 8` | 6,1 / 6,7 | — |
+
+Conclusión: `ngram-mod` no aporta en código real (+8 %, dentro del ruido) y con
+ventana corta degrada ~40 %. El +48 % que apareció en la primera corrida era
+texto de razonamiento (el modelo gastó los 128 tokens pensando), no la salida de
+código. `-ub 1024` tampoco cambia el decode. El prefill corto (103–212 tokens)
+sigue en 20–28 tok/s en todas las configuraciones: el techo está en el camino
+CPU y en el tamaño del prompt, no en el lote.
+
+Se descarta `ngram-mod` y no se expone nada en el panel. La palanca sigue siendo
+tokens por paso (Fase 1), como predecía el análisis de Strata.
+
+**Riesgo:** `ngram-mod` con ventanas de 48–64 (defaults) gasta más de lo que
+ahorra; por eso se prueban 16–24. Si el modelo no soporta el tipo, el arranque
+falla con el error de llama-server y se descarta el flag.
+
+## 3. Fase 1 — especulación real y KV entre turnos
 
 **Hipótesis:** con aceptación 60–85 % y pasos de ~90 ms, el decode llega a
 25–40 tok/s. Es la palanca más grande después de Fase 0.
 
+- [x] Comprobar si el GGUF trae cabezas MTP: arrancar con
+      `--spec-type draft-mtp` y leer el log. Si no, `draft-simple` con un draft
+      GGUF del mismo vocabulario (`--spec-draft-model`).
 - [ ] Medir aceptación y tok/s por tipo de tarea (código, JSON, prosa).
 - [x] Aparcar/restaurar el KV entre turnos (`--slot-save-path`) para que un
       turno del agente no vuelva a prefilar 1,3–1,6K tokens.
@@ -42,7 +96,33 @@ Lo que Strata descartó en su autotune, para no repetirlo: `--kv-resident 64K`
 **Criterio de salida:** ≥25 tok/s sostenidos en código con aceptación ≥60 %, y
 prefill reutilizado ≥90 % en turnos consecutivos.
 
-### 2.1. Resultado del aparcado de KV (2026-12-06)
+### 3.1. Resultado MTP (2026-12-06)
+
+`POST /api/local-models/runtime/start` con `specType: "draft-mtp"` arranca
+llama-server pero el proceso muere al cargar:
+
+```
+common_speculative_init_result: creating MTP draft context against the target model '…IQ3_XXS-00001-of-00002.gguf'
+llama_init_from_model: context type MTP requested but model doesn't contain MTP layers
+common_speculative_init_result: failed to create MTP context
+```
+
+No hubo medición de aceptación ni de tok/s: el runtime devuelve 503 y no queda
+servidor al que pedirle. Conclusión: **este GGUF no incluye las capas MTP** y
+llama.cpp no las acepta como draft externo.
+
+Existe la cabeza suelta en `G:\Nostroma Models\mtp\mtp-q2_0.gguf` (848 MB, 31
+tensores `mtp.*`, expertos q2_0, extraída de los shards BF16). No sirve como
+`--spec-draft-model`: es una cabeza, no un modelo completo, y el tipo MTP de
+llama.cpp la busca dentro del modelo objetivo. Conectarla requiere soporte de
+motor (lo que hace Strata con `--mtp`), no un flag.
+
+Siguiente dentro de Fase 1, sin MTP: `draft-simple` con un GGUF completo del
+mismo vocabulario (no hay ninguno en la máquina: `local_models` tiene Qwen2.5
+0.5B/7B, vocabulario distinto) o seguir por el aparcado de KV entre turnos, que
+no necesita draft.
+
+### 3.2. Resultado del aparcado de KV (2026-12-06)
 
 Implementado: `slotSavePath` en los ajustes del runtime (`--slot-save-path`),
 creación de la carpeta al arrancar, y `saveSlot`/`restoreSlot` sobre
@@ -80,7 +160,7 @@ Conclusiones:
   dentro del mismo runtime `cache_prompt` ya reutiliza) y aparcan al cerrar. La
   poda conserva 10 archivos y 7 días.
 
-### 2.2. Latencia de un turno tras reiniciar (2026-12-06)
+### 3.3. Latencia de un turno tras reiniciar (2026-12-06)
 
 Medido por el endpoint real del chat (`POST /api/local-models/stream`), 8K,
 1149–1214 tokens de prompt y 24 de salida:
@@ -99,7 +179,7 @@ devolvía 400 al restaurar). Corregido: `stop` y `start` esperan los aparcados e
 vuelo, y el restore también. Los archivos medidos van de 19 a 491 MB según el
 estado del slot; la poda acota el disco.
 
-### 2.3. Coste del aparcado: umbral de tokens nuevos (2026-12-06)
+### 3.4. Coste del aparcado: umbral de tokens nuevos (2026-12-06)
 
 Aparcar cada turno reescribía cientos de MB (491 MB con 1 149 tokens) sin que el
 archivo aportara nada nuevo: `cache_prompt` ya reutiliza el prefijo dentro del
@@ -128,7 +208,7 @@ la mitad las escrituras a cambio de restaurar prefijos algo más viejos.
 El tope se aplica en el acto: al guardarlo se poda con el valor nuevo y al
 arrancar el server se poda con el tope guardado, sin esperar a otro aparcado.
 
-## 3. Fase 2 — motor con caché de expertos (paridad real)
+## 4. Fase 2 — motor con caché de expertos (paridad real)
 
 Esto es lo que hace Strata y **no se consigue con flags**: `--n-cpu-moe` es
 estático por capa (hoy 7–8 de 48) y `-ot` sólo mueve tensores fijos.
@@ -144,19 +224,24 @@ estático por capa (hoy 7–8 de 48) y `-ot` sólo mueve tensores fijos.
 **Criterio de salida:** 30–45 tok/s de bench, 55–85 en caliente y prefill
 ≥800 tok/s, con RSS ≤55 GB. Es un proyecto de semanas/meses, no una sesión.
 
-## 4. Fuera de alcance
+## 5. Fuera de alcance
 
 - Usar Strata como proveedor para “llegar” sin mejorar el motor (sigue
   disponible como `strata-local`, pero no es el objetivo).
 - Reescribir el reparto MoE actual: 7–8 capas a 8K/32K ya está medido y estable.
 - Tocar el KV cuantizado o flash-attn: ya están en el punto bueno.
 
-## 5. Bitácora
+## 6. Bitácora
 
 | Fecha | Cambio | Medición | Resultado |
 |---|---|---|---|
 | 2026-11 | Reparto por contexto (8 capas a 8K) | 72/128, 8K | 11,1–12,1 tok/s |
 | 2026-11 | Reparto a 32K (7 capas) | 72/128, 32K | ~9,8 tok/s |
+| 2026-12-06 | Flags de Fase 0 en el runtime | — | pendiente de medir |
+| 2026-12-06 | `ngram-mod` 24/16 | 176 tok, código | 11,2 vs 10,4 base: descartado |
+| 2026-12-06 | `ngram-mod` 8/16 n-min 8 | 176 tok, código | 6,1–6,7: descartado |
+| 2026-12-06 | `-ub 1024` | 176 tok, código | 10,3 vs 10,2–11,9 base: neutro |
+| 2026-12-06 | `draft-mtp` | — | 503: el GGUF no trae capas MTP |
 | 2026-12-06 | KV parking + restore | 1 113 tok, 8K | 97,7 % en turnos; 0 → 97,9 % tras reinicio |
 | 2026-12-06 | KV enganchado al chat | 1 149 tok, 8K | turno tras reinicio: 6,15 s vs 18,97 s sin slot |
 | 2026-12-06 | Umbral de aparcado (512 tok) | 1 149–1 882 tok, 8K | T2 sin reescritura; restore tras reinicio 5,27 s vs 18,24 s |

@@ -11,6 +11,7 @@ import { KV_SLOTS_MAX_TOTAL_LIMIT, KV_SLOTS_MIN_TOTAL_BYTES } from './localKvSlo
 import {
   KV_CACHE_TYPES,
   QUANTIZED_KV_TYPES,
+  SPEC_TYPES,
   normalizeLocalRuntimeTuning,
   type LocalRuntimeTuning,
 } from './localLlamaRuntime';
@@ -112,6 +113,27 @@ export function sanitizeLocalRuntimeTuning(raw: unknown): LocalRuntimeTuning {
     const number = Math.round(Number(value));
     return Number.isFinite(number) && number >= min && number <= max ? number : undefined;
   };
+  const batchSize = intIn(record.batchSize, 1, 8_192);
+  const ubatchSize = intIn(record.ubatchSize, 1, 8_192);
+  const threads = intIn(record.threads, 1, 128);
+  const specNgramMatch = intIn(record.specNgramMatch, 1, 128);
+  const specNgramMin = intIn(record.specNgramMin, 1, 128);
+  const specNgramMax = intIn(record.specNgramMax, 1, 128);
+  if (batchSize) tuning.batchSize = batchSize;
+  if (ubatchSize && (!batchSize || ubatchSize <= batchSize)) tuning.ubatchSize = ubatchSize;
+  if (threads) tuning.threads = threads;
+  if (specNgramMatch) tuning.specNgramMatch = specNgramMatch;
+  if (specNgramMin && (!specNgramMax || specNgramMin <= specNgramMax)) tuning.specNgramMin = specNgramMin;
+  if (specNgramMax) tuning.specNgramMax = specNgramMax;
+  if (typeof record.specType === 'string') {
+    const types = record.specType
+      .split(',')
+      .map((type) => type.trim().toLowerCase())
+      .filter((type) => (SPEC_TYPES as readonly string[]).includes(type));
+    const unique = [...new Set(types)];
+    if (unique.length) tuning.specType = unique.join(',');
+  }
+
   const moe = Number(record.cpuMoeLayers);
   if (Number.isFinite(moe) && moe > 0 && moe <= 999) tuning.cpuMoeLayers = Math.round(moe);
 
