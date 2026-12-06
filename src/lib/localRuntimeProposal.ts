@@ -44,6 +44,10 @@ export interface LocalRuntimeProposal {
 /** Reserva de VRAM para buffers de cómputo y del sistema. */
 const VRAM_RESERVE_RATIO = 0.15;
 const VRAM_RESERVE_MB = 768;
+/** RAM que se deja libre para el sistema y la caché de página antes de decir que algo «cabe». */
+const RAM_RESERVE_GB = 8;
+/** Contexto del modo streaming: cada prefill lee expertos del disco y el KV compite por VRAM. */
+const STREAMING_CONTEXT = 8_192;
 const CONTEXT_TIERS = [8_192, 16_384, 32_768, 65_536, 131_072] as const;
 
 const roundGb = (value: number): number => Number(value.toFixed(1));
@@ -176,6 +180,12 @@ export function proposeLocalRuntimeTuning(input: {
 
   let gpuLayers = 99;
   let cpuMoeLayers: number | undefined;
+  /**
+   * Los expertos no caben en RAM: el runtime los lee del GGUF por mmap cuando
+   * hacen falta. Es el modo con el que se sirve un MoE más grande que la
+   * máquina; funciona, pero la velocidad pasa a depender del disco.
+   */
+  let streamingExperts = false;
 
   if (!profile) {
     notes.push('No se pudo leer la cabecera del GGUF: se mantienen los valores por defecto.');
@@ -187,7 +197,25 @@ export function proposeLocalRuntimeTuning(input: {
       } expertos${profile.expertsUsed ? ` (${profile.expertsUsed} activos)` : ''}.`.trim()
     );
     notes.push(`Expertos ${gb(profile.expertBytes)}; capas densas ${gb(profile.denseBytes)}.`);
-    if (usableVramMb !== undefined) {
+    const expertGb = profile.expertBytes / 1024 ** 3;
+    const ramTotalGb = hardware.ramTotalGb;
+    streamingExperts =
+      ramTotalGb !== undefined && expertGb > Math.max(0, ramTotalGb - RAM_RESERVE_GB);
+    if (streamingExperts) {
+      // Todos los expertos a CPU: con mmap no se copian a RAM, se leen de la
+      // caché de página o del disco. La VRAM queda para densas y KV.
+      gpuLayers = profile.blockCount ?? 99;
+      cpuMoeLayers = expertLayers;
+      context = Math.min(context, STREAMING_CONTEXT);
+      notes.push(
+        `Los expertos (${gb(profile.expertBytes)}) no caben en ${ramTotalGb} GB de RAM ` +
+          `(quedan ~${roundGb(Math.max(0, Number(ramTotalGb) - RAM_RESERVE_GB))} GB tras reservar ${RAM_RESERVE_GB}): ` +
+          'se sirven por mmap desde el GGUF y los que no están en la caché de página se leen del disco. ' +
+          `Modo streaming: los ${expertLayers} expertos de capa van a CPU (--n-cpu-moe ${expertLayers}), ` +
+          `la VRAM queda para densas y KV, y el contexto se acota a ${context} tokens. ` +
+          'Funciona, pero la velocidad depende del disco y puede caer a pocos tokens por segundo.'
+      );
+    } else if (usableVramMb !== undefined) {
       gpuLayers = profile.blockCount ?? 99;
       const denseMb = mb(profile.denseBytes);
       const perLayerMb = mb(profile.expertBytes) / expertLayers;
@@ -239,13 +267,22 @@ export function proposeLocalRuntimeTuning(input: {
   if (cpuMoeLayers && cpuMoeLayers > 0) {
     proposed.cacheTypeK = 'q8_0';
     proposed.cacheTypeV = 'q8_0';
-    notes.push('Caché KV en q8_0: con expertos en RAM es lo que sostiene el contexto propuesto.');
+    notes.push(
+      streamingExperts
+        ? 'Caché KV en q8_0: en modo streaming la VRAM sólo tiene densas y KV.'
+        : 'Caché KV en q8_0: con expertos en RAM es lo que sostiene el contexto propuesto.'
+    );
   }
   if (hardware.gpuCount > 1) {
     proposed.tensorSplit = Array.from({ length: hardware.gpuCount }, () => '1').join(',');
     notes.push(`${hardware.gpuCount} GPU detectadas: reparto tensor-split ${proposed.tensorSplit}.`);
   }
-  if (hardware.ramTotalGb !== undefined && profile && profile.tensorBytes / 1024 ** 3 > hardware.ramTotalGb) {
+  if (
+    !streamingExperts &&
+    hardware.ramTotalGb !== undefined &&
+    profile &&
+    profile.tensorBytes / 1024 ** 3 > hardware.ramTotalGb
+  ) {
     notes.push(
       `El GGUF ocupa ${gb(profile.tensorBytes)} y la máquina tiene ${hardware.ramTotalGb} GB de RAM: puede no entrar completa.`
     );

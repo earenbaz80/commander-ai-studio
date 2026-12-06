@@ -69,6 +69,54 @@ describe('propuesta de ajustes del runtime', () => {
     expect(notes.join(' ')).toContain('--n-cpu-moe 33');
   });
 
+  test('un MoE más grande que la RAM arranca en modo streaming por mmap', () => {
+    const { proposed, notes } = proposeLocalRuntimeTuning({
+      profile: moeProfile({
+        architecture: 'qwen4exp',
+        expertCount: 512,
+        expertsUsed: 10,
+        tensorBytes: 90 * GiB,
+        expertBytes: 86 * GiB,
+        denseBytes: 4 * GiB,
+      }),
+      hardware: {
+        vramTotalMb: 16_311,
+        vramFreeMb: 16_311,
+        ramTotalGb: 64,
+        gpuCount: 1,
+      },
+    });
+
+    // 86 GB de expertos no caben en 64 - 8 GB: todos a CPU y el resto del
+    // reparto no finge que la RAM los tiene.
+    expect(proposed.cpuMoeLayers).toBe(48);
+    expect(proposed.gpuLayers).toBe(48);
+    expect(proposed.context).toBe(8_192);
+    expect(proposed.cacheTypeK).toBe('q8_0');
+    expect(proposed.cacheTypeV).toBe('q8_0');
+    const text = notes.join(' ');
+    expect(text).toContain('mmap');
+    expect(text).toContain('modo streaming');
+    expect(text).toContain('--n-cpu-moe 48');
+  });
+
+  test('un MoE que sí cabe en RAM no se trata como streaming', () => {
+    const { proposed, notes } = proposeLocalRuntimeTuning({
+      profile: moeProfile(),
+      hardware: {
+        vramTotalMb: 16_311,
+        vramFreeMb: 16_311,
+        ramTotalGb: 64,
+        gpuCount: 1,
+      },
+    });
+
+    expect(proposed.cpuMoeLayers).toBeLessThan(48);
+    // 16 GB de VRAM caen en el tier de 32K; el modo streaming acota más.
+    expect(proposed.context).toBe(32_768);
+    expect(notes.join(' ')).not.toContain('mmap');
+  });
+
   test('no propone MoE en CPU cuando el modelo entra completo en VRAM', () => {
     const { proposed, notes } = proposeLocalRuntimeTuning({
       profile: moeProfile({
