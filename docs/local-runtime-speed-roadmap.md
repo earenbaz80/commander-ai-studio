@@ -204,8 +204,10 @@ El reinicio mantiene la ganancia (~13 s menos) y los turnos cortos dejan de
 escribir. Coste residual: el tamaño crece ~0,6 MB por token, así que un slot de
 8K ronda los 4,8 GB. La poda ahora acota también el total: `maxTotalBytes`
 (`KV_SLOTS_MAX_TOTAL_BYTES`, 8 GiB por defecto) borra del archivo más viejo al
-más nuevo, sin tocar nunca el reciente, así que el disco ocupado no pasa de
-~8 GiB. El tope es configurable (`kvSlotsMaxBytes`, 256 MiB–1 TiB): se edita en
+más nuevo y en la poda por tamaño no toca el más reciente. Es un objetivo de
+poda, no un máximo garantizado: si el slot más reciente supera por sí solo el
+tope, se conserva y el disco puede quedar por encima. El tope es configurable
+(`kvSlotsMaxBytes`, 1 MiB–1 TiB): se edita en
 los ajustes del panel (TOPE KV en GB) y se aplica al siguiente guardado sin
 reiniciar el motor, o se cambia en `.commander/local-runtime.json`. La línea de
 estado del runtime muestra el valor vigente. Subir el umbral a 1 024 reduciría a
@@ -252,4 +254,4 @@ estático por capa (hoy 7–8 de 48) y `-ot` sólo mueve tensores fijos.
 | 2026-12-06 | KV parking + restore | 1 113 tok, 8K | 97,7 % en turnos; 0 → 97,9 % tras reinicio |
 | 2026-12-06 | KV enganchado al chat | 1 149 tok, 8K | turno tras reinicio: 6,15 s vs 18,97 s sin slot |
 | 2026-12-06 | Umbral de aparcado (512 tok) | 1 149–1 882 tok, 8K | T2 sin reescritura; restore tras reinicio 5,27 s vs 18,24 s |
-| 2026-12-06 | Tope de disco del aparcado | slots de 0,5–1,1 GB medidos | máximo ~8 GiB (`KV_SLOTS_MAX_TOTAL_BYTES`) |
+| 2026-12-06 | Tope de disco del aparcado | slots de 0,5–1,1 GB medidos | objetivo ~8 GiB (`KV_SLOTS_MAX_TOTAL_BYTES`); el reciente se conserva |

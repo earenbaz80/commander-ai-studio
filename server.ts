@@ -4978,7 +4978,7 @@ app.post('/api/local-models/runtime/settings', (req, res) => {
     kvSlotsMaxBytes: Number(req.body.kvSlotsMaxBytes),
   });
   if (next.kvSlotsMaxBytes === undefined) {
-    return res.status(400).json({ success: false, error: 'Tope KV inválido (256 MiB–1 TiB)' });
+    return res.status(400).json({ success: false, error: 'Tope KV inválido (1 MiB–1 TiB)' });
   }
   lastLocalRuntimeTuning = writeLocalRuntimeTuning(next);
   // Libera disco ya, sin esperar al próximo aparcado.

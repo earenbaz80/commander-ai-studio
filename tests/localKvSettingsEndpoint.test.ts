@@ -12,6 +12,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { KV_SLOTS_MIN_TOTAL_BYTES } from '../src/lib/localKvSlots.js';
 import { spawnServer, type ServerHarness } from './helpers/serverHarness.js';
 
 const MIB = 1024 ** 2;
@@ -82,4 +83,21 @@ test('un tope fuera de rango responde 400 y no toca los slots', async () => {
   const empty = await srv.request('POST', '/api/local-models/runtime/settings', {});
   assert.equal(empty.status, 400);
   assert.equal(empty.body.success, false);
+});
+
+test('el tope mínimo (1 MiB) se acepta y un byte menos se rechaza', async () => {
+  const min = await srv.request('POST', '/api/local-models/runtime/settings', {
+    kvSlotsMaxBytes: KV_SLOTS_MIN_TOTAL_BYTES,
+  });
+  assert.equal(min.status, 200);
+  assert.equal(min.body.kvSlotsMaxBytes, KV_SLOTS_MIN_TOTAL_BYTES);
+  // Con 1 MiB sólo sobrevive el slot más reciente de los dos de 1 MiB.
+  assert.deepEqual(fs.readdirSync(slots).sort(), ['kv-3.bin']);
+
+  const below = await srv.request('POST', '/api/local-models/runtime/settings', {
+    kvSlotsMaxBytes: KV_SLOTS_MIN_TOTAL_BYTES - 1,
+  });
+  assert.equal(below.status, 400);
+  assert.equal(below.body.success, false);
+  assert.deepEqual(fs.readdirSync(slots).sort(), ['kv-3.bin']);
 });

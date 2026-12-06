@@ -98,8 +98,9 @@ export interface PruneSlotOptions {
 /**
  * Borra los `.bin` que sobran: descarta los que superan `maxAgeMs`, conserva los
  * `keep` más recientes y, si aun así el total supera `maxTotalBytes`, sigue
- * borrando del más viejo al más nuevo. El más reciente no se borra nunca, para
- * no tirar el slot que se acaba de aparcar.
+ * borrando del más viejo al más nuevo. La poda por tamaño no borra el más
+ * reciente, para no tirar el slot que se acaba de aparcar; la poda por edad sí
+ * puede descartarlo.
  */
 export function pruneSlotFiles(dir: string, options: PruneSlotOptions = {}): string[] {
   const keep = options.keep ?? 10;
