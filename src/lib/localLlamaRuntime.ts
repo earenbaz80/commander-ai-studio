@@ -16,6 +16,11 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
+import {
+  KV_SLOTS_MAX_TOTAL_BYTES,
+  KV_SLOTS_MAX_TOTAL_LIMIT,
+  KV_SLOTS_MIN_TOTAL_BYTES,
+} from './localKvSlots';
 
 export interface LlamaBinaries {
   server?: string;
@@ -49,6 +54,11 @@ export interface LocalRuntimeTuning {
    * `--cache-reuse 256`, 73 / 896 / 2209 ms: la diferencia es ruido.
    */
   cacheReuse?: number;
+
+  /** `--slot-save-path`: carpeta donde aparcar el KV del slot entre turnos. */
+  slotSavePath?: string;
+  /** Tope de disco (bytes) de todos los slots KV; no es un flag de llama.cpp. */
+  kvSlotsMaxBytes?: number;
 }
 
 /** Ajustes ya validados y listos para construir argumentos o comparar procesos. */
@@ -60,6 +70,8 @@ export interface NormalizedLocalRuntimeTuning {
   cacheTypeV?: string;
   tensorSplit?: string;
   cacheReuse: number;
+  slotSavePath?: string;
+  kvSlotsMaxBytes: number;
 }
 
 export interface LocalRuntimeStatus {
@@ -82,6 +94,8 @@ export interface LocalRuntimeStatus {
   cacheTypeV?: string;
   tensorSplit?: string;
   cacheReuse?: number;
+  slotSavePath?: string;
+  kvSlotsMaxBytes?: number;
 }
 
 export interface LocalRuntimeResult extends LocalRuntimeStatus {
@@ -180,6 +194,23 @@ export function normalizeLocalRuntimeTuning(
     throw new Error('cache-reuse inválido (0–8192 tokens)');
   }
 
+  const slotSavePathRaw = typeof input.slotSavePath === 'string' ? input.slotSavePath.trim() : '';
+  if (slotSavePathRaw && (slotSavePathRaw.length > 500 || /[\u0000-\u001f]/.test(slotSavePathRaw))) {
+    throw new Error('slot-save-path inválido');
+  }
+  const rawKvCap = input.kvSlotsMaxBytes;
+  const kvSlotsMaxBytes =
+    rawKvCap === undefined || rawKvCap === null || String(rawKvCap).trim() === ''
+      ? KV_SLOTS_MAX_TOTAL_BYTES
+      : Math.round(Number(rawKvCap));
+  if (
+    !Number.isFinite(kvSlotsMaxBytes) ||
+    kvSlotsMaxBytes < KV_SLOTS_MIN_TOTAL_BYTES ||
+    kvSlotsMaxBytes > KV_SLOTS_MAX_TOTAL_LIMIT
+  ) {
+    throw new Error('Tope KV inválido (1 MiB–1 TiB)');
+  }
+
   const quantized = [cacheTypeK, cacheTypeV].some((type) => !!type && QUANTIZED_KV_TYPES.has(type));
   if (quantized && !flashAttention) {
     throw new Error('La caché KV cuantizada requiere flash-attn');
@@ -192,7 +223,9 @@ export function normalizeLocalRuntimeTuning(
     ...(cacheTypeK ? { cacheTypeK } : {}),
     ...(cacheTypeV ? { cacheTypeV } : {}),
     ...(tensorSplitRaw ? { tensorSplit: tensorSplitRaw } : {}),
+    ...(slotSavePathRaw ? { slotSavePath: slotSavePathRaw } : {}),
     cacheReuse,
+    kvSlotsMaxBytes,
   };
 }
 
@@ -231,6 +264,7 @@ export function buildLlamaServerArgs(input: LlamaServerArgsInput): string[] {
     ...(input.cacheTypeV ? ['--cache-type-v', input.cacheTypeV] : []),
     ...(input.tensorSplit ? ['--tensor-split', input.tensorSplit] : []),
     ...(input.cacheReuse > 0 ? ['--cache-reuse', String(input.cacheReuse)] : []),
+    ...(input.slotSavePath ? ['--slot-save-path', input.slotSavePath] : []),
   ];
 }
 
@@ -309,7 +343,8 @@ function sameTuning(
     (current.cacheTypeK ?? undefined) === tuning.cacheTypeK &&
     (current.cacheTypeV ?? undefined) === tuning.cacheTypeV &&
     (current.tensorSplit ?? undefined) === tuning.tensorSplit &&
-    (current.cacheReuse ?? undefined) === tuning.cacheReuse
+    (current.cacheReuse ?? undefined) === tuning.cacheReuse &&
+    (current.slotSavePath ?? undefined) === tuning.slotSavePath
   );
 }
 
@@ -397,6 +432,13 @@ export class LocalLlamaRuntimeManager {
       throw new Error('Capas GPU inválidas (0–999)');
     }
     const tuning = normalizeLocalRuntimeTuning(options);
+    // La carpeta de slots tiene que existir antes de lanzar el servidor: el flag
+    // no la crea y un save fallaría al escribir.
+    if (tuning.slotSavePath) {
+      const dir = path.resolve(tuning.slotSavePath);
+      fs.mkdirSync(dir, { recursive: true });
+      tuning.slotSavePath = dir;
+    }
 
     const current = this.status;
     if (
@@ -530,6 +572,91 @@ export class LocalLlamaRuntimeManager {
     this.status = { state: 'stopped' };
     return { success: true, ...this.status };
   }
+
+  async saveSlot(filename: string): Promise<LocalRuntimeSlotResult> {
+    return this.slotAction('save', filename);
+  }
+
+  async restoreSlot(filename: string): Promise<LocalRuntimeSlotResult> {
+    return this.slotAction('restore', filename);
+  }
+
+  /**
+   * `POST /slots/0?action=save|restore` de llama-server. El runtime tiene que
+   * haber arrancado con `--slot-save-path`; el nombre se aplana antes de usarlo.
+   */
+  private async slotAction(
+    action: 'save' | 'restore',
+    filename: string
+  ): Promise<LocalRuntimeSlotResult> {
+    if (this.busy) return { success: false, error: 'Hay otra operación del runtime en curso' };
+    const status = this.status;
+    if (status.state !== 'running' || !status.port) {
+      return { success: false, error: 'El runtime no está cargado' };
+    }
+    if (!status.slotSavePath) {
+      return { success: false, error: 'El runtime no arrancó con --slot-save-path' };
+    }
+    const name = slotFileName(filename);
+    if (!name) {
+      return { success: false, error: 'Nombre de slot inválido (letras, números, . _ -)' };
+    }
+    try {
+      const response = await this.deps.fetch(
+        `http://127.0.0.1:${status.port}/slots/0?action=${action}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ filename: name }),
+          signal: AbortSignal.timeout(30_000),
+        }
+      );
+      const detail = await response.text().catch(() => '');
+      if (!response.ok) {
+        return {
+          success: false,
+          error: `llama-server HTTP ${response.status}${detail ? `: ${detail.slice(0, 200)}` : ''}`,
+        };
+      }
+      let body: any = null;
+      try {
+        body = detail ? JSON.parse(detail) : null;
+      } catch {
+        /* respuesta sin JSON: sin tokens, el siguiente turno volverá a guardar */
+      }
+      const tokens =
+        typeof body?.n_saved === 'number'
+          ? body.n_saved
+          : typeof body?.n_restored === 'number'
+            ? body.n_restored
+            : undefined;
+      return {
+        success: true,
+        path: path.join(status.slotSavePath, name),
+        ...(tokens === undefined ? {} : { tokens }),
+      };
+    } catch (error: any) {
+      return { success: false, error: error?.message || `No se pudo ${action} el slot` };
+    }
+  }
+}
+
+export interface LocalRuntimeSlotResult {
+  success: boolean;
+  path?: string;
+  /** Tokens que tenía el slot al guardar/restaurar (`n_saved`/`n_restored`). */
+  tokens?: number;
+  error?: string;
+}
+
+/**
+ * Nombre de archivo de slot: plano y seguro. `path.basename` corta cualquier
+ * separador antes de validar, así que `../x` o `a/b` no llegan a la carpeta.
+ */
+export function slotFileName(value: unknown): string | null {
+  const base = typeof value === 'string' ? path.basename(value.trim().replace(/\\/g, '/')) : '';
+  if (!base || base.length > 120 || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(base)) return null;
+  return base;
 }
 
 export function localModelPath(root: string, filename: unknown): string | null {

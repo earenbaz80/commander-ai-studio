@@ -7,6 +7,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { KV_SLOTS_MAX_TOTAL_LIMIT, KV_SLOTS_MIN_TOTAL_BYTES } from './localKvSlots';
 import {
   KV_CACHE_TYPES,
   QUANTIZED_KV_TYPES,
@@ -107,6 +108,10 @@ export function sanitizeLocalRuntimeTuning(raw: unknown): LocalRuntimeTuning {
   }
   if (typeof record.flashAttention === 'boolean') tuning.flashAttention = record.flashAttention;
 
+  const intIn = (value: unknown, min: number, max: number): number | undefined => {
+    const number = Math.round(Number(value));
+    return Number.isFinite(number) && number >= min && number <= max ? number : undefined;
+  };
   const moe = Number(record.cpuMoeLayers);
   if (Number.isFinite(moe) && moe > 0 && moe <= 999) tuning.cpuMoeLayers = Math.round(moe);
 
@@ -118,6 +123,18 @@ export function sanitizeLocalRuntimeTuning(raw: unknown): LocalRuntimeTuning {
   const cacheTypeV = cacheType(record.cacheTypeV);
   const tensorSplit = typeof record.tensorSplit === 'string' ? record.tensorSplit.trim() : '';
   if (tensorSplit && TENSOR_SPLIT_RE.test(tensorSplit)) tuning.tensorSplit = tensorSplit;
+
+  const kvSlotsMaxBytes = intIn(
+    record.kvSlotsMaxBytes,
+    KV_SLOTS_MIN_TOTAL_BYTES,
+    KV_SLOTS_MAX_TOTAL_LIMIT
+  );
+  if (kvSlotsMaxBytes) tuning.kvSlotsMaxBytes = kvSlotsMaxBytes;
+
+  const slotSavePath = typeof record.slotSavePath === 'string' ? record.slotSavePath.trim() : '';
+  if (slotSavePath && slotSavePath.length <= 500 && !/[\u0000-\u001f]/.test(slotSavePath)) {
+    tuning.slotSavePath = slotSavePath;
+  }
 
   // llama.cpp rechaza la caché KV cuantizada sin flash-attn: si el archivo trae
   // esa combinación, se conserva el ajuste de atención y se sueltan los tipos.

@@ -164,6 +164,12 @@ import {
   localModelPath,
   type LocalRuntimeTuning,
 } from './src/lib/localLlamaRuntime';
+import {
+  KV_SLOTS_MAX_TOTAL_BYTES,
+  conversationSlotFor,
+  pruneSlotFiles,
+  shouldParkKvSlot,
+} from './src/lib/localKvSlots';
 import { readGgufProfile } from './src/lib/ggufProfile';
 import {
   detectLocalHardware,
@@ -178,6 +184,7 @@ import { fetchChatWithOverflowRetry } from './src/lib/localPromptOverflow';
 import {
   readLocalContextFor,
   readLocalRuntimeTuning,
+  sanitizeLocalRuntimeTuning,
   writeLocalContextFor,
   writeLocalRuntimeTuning,
 } from './src/lib/localRuntimeSettings';
@@ -4465,6 +4472,8 @@ const localLlamaRuntime = new LocalLlamaRuntimeManager({
  * un reinicio de Commander no vuelva en silencio a los valores por defecto.
  */
 let lastLocalRuntimeTuning: LocalRuntimeTuning = readLocalRuntimeTuning();
+// Aplica el tope guardado al arrancar: libera disco sin esperar al próximo turno.
+pruneLocalKvSlots();
 
 /**
  * VRAM en uso justo antes de arrancar el runtime actual. La diferencia con la de
@@ -4507,6 +4516,13 @@ function localRuntimeTuningFrom(body: any): LocalRuntimeTuning {
     body?.cacheReuse === undefined || body?.cacheReuse === null || String(body.cacheReuse).trim() === ''
       ? undefined
       : Number(body.cacheReuse);
+  const slotSavePath = text(body?.slotSavePath)?.trim();
+  const kvSlotsMaxBytes =
+    body?.kvSlotsMaxBytes === undefined ||
+    body?.kvSlotsMaxBytes === null ||
+    String(body.kvSlotsMaxBytes).trim() === ''
+      ? undefined
+      : Number(body.kvSlotsMaxBytes);
   return {
     ...(typeof body?.jinja === 'boolean' ? { jinja: body.jinja } : {}),
     ...(typeof body?.flashAttention === 'boolean' ? { flashAttention: body.flashAttention } : {}),
@@ -4517,7 +4533,104 @@ function localRuntimeTuningFrom(body: any): LocalRuntimeTuning {
     ...(cacheTypeV ? { cacheTypeV } : {}),
     ...(tensorSplit ? { tensorSplit } : {}),
     ...(cacheReuse === undefined ? {} : { cacheReuse }),
+    ...(slotSavePath ? { slotSavePath } : {}),
+    ...(kvSlotsMaxBytes === undefined ? {} : { kvSlotsMaxBytes }),
   };
+}
+
+/**
+ * KV por conversación: archivo estable, restaurar una vez por proceso y aparcar
+ * al cerrar el turno. `restoredKvSlots` recuerda qué runtime (pid) ya restauró
+ * cada archivo; dentro del mismo proceso `cache_prompt` ya reutiliza el prefijo.
+ */
+const restoredKvSlots = new Map<string, number>();
+/** Último archivo aparcado por runtime: evita reescribir cientos de MB por turno. */
+const parkedKvSlots = new Map<string, { pid: number; tokens: number }>();
+/** Aparcados en vuelo: stop/start esperan a que terminen antes de tocar el motor. */
+const pendingKvParks = new Set<Promise<void>>();
+
+async function settleKvParks(): Promise<void> {
+  if (pendingKvParks.size === 0) return;
+  await Promise.allSettled([...pendingKvParks]);
+}
+
+/** Carpeta de slots vigente: la del runtime cargado o la de los settings. */
+function localKvSlotsDir(): string | null {
+  const configured =
+    localLlamaRuntime.getStatus().slotSavePath ?? lastLocalRuntimeTuning.slotSavePath;
+  return configured ? path.resolve(configured) : null;
+}
+
+/** Poda inmediata con el tope y la edad vigentes; devuelve los archivos borrados. */
+function pruneLocalKvSlots(): string[] {
+  const dir = localKvSlotsDir();
+  if (!dir) return [];
+  const removed = pruneSlotFiles(dir, {
+    keep: 10,
+    maxTotalBytes: lastLocalRuntimeTuning.kvSlotsMaxBytes ?? KV_SLOTS_MAX_TOTAL_BYTES,
+  });
+  if (removed.length > 0) console.log(`[local-kv] podados ${removed.length} slots viejos`);
+  return removed;
+}
+
+function localConversationSlot(body: any, modelPath: string): string | null {
+  const status = localLlamaRuntime.getStatus();
+  if (status.state !== 'running' || !status.slotSavePath) return null;
+  return conversationSlotFor({
+    model: path.basename(modelPath),
+    messages: body?.messages,
+    systemInstruction: body?.systemInstruction,
+    prompt: body?.prompt,
+  });
+}
+
+async function restoreConversationSlot(file: string | null): Promise<void> {
+  if (!file) return;
+  // Un aparcado en vuelo todavía está escribiendo el archivo: esperar evita
+  // restaurar un slot truncado (llama-server responde 400).
+  await settleKvParks();
+  const status = localLlamaRuntime.getStatus();
+  const { pid, slotSavePath } = status;
+  if (status.state !== 'running' || !slotSavePath || !pid) return;
+  if (restoredKvSlots.get(file) === pid) return;
+  if (!fs.existsSync(path.join(slotSavePath, file))) return;
+  const result = await localLlamaRuntime.restoreSlot(file);
+  if (result.success) {
+    restoredKvSlots.set(file, pid);
+    parkedKvSlots.set(file, { pid, tokens: result.tokens ?? 0 });
+    console.log(`[local-kv] KV restaurado: ${file}`);
+  } else {
+    console.warn(`[local-kv] no se pudo restaurar ${file}: ${result.error}`);
+  }
+}
+
+/** Aparca el slot al cerrar el turno sin retrasar la respuesta al cliente. */
+function parkConversationSlot(file: string | null, tokens: number): void {
+  if (!file) return;
+  const status = localLlamaRuntime.getStatus();
+  const { pid, slotSavePath } = status;
+  if (status.state !== 'running' || !slotSavePath || !pid) return;
+  const last = parkedKvSlots.get(file);
+  if (!shouldParkKvSlot({ currentTokens: tokens, lastTokens: last?.tokens, lastPid: last?.pid, pid })) {
+    return;
+  }
+  let task: Promise<void>;
+  task = localLlamaRuntime
+    .saveSlot(file)
+    .then((result) => {
+      if (!result.success) {
+        console.warn(`[local-kv] no se pudo aparcar ${file}: ${result.error}`);
+        return;
+      }
+      restoredKvSlots.set(file, pid);
+      parkedKvSlots.set(file, { pid, tokens: result.tokens ?? tokens });
+      pruneLocalKvSlots();
+    })
+    .catch(() => {})
+    .finally(() => {
+      pendingKvParks.delete(task);
+    });
+  pendingKvParks.add(task);
 }
 
 function detectLlamaBinary(): string | null {
@@ -4700,6 +4813,8 @@ app.get('/api/local-models/runtime', (_req, res) => {
   res.json({
     success: true,
     ...status,
+    // Tope del aparcado vigente: se ve aunque el runtime esté detenido.
+    kvSlotsMaxBytes: lastLocalRuntimeTuning.kvSlotsMaxBytes ?? KV_SLOTS_MAX_TOTAL_BYTES,
     availability: localLlamaRuntime.getAvailability(),
     plan: status.state === 'running' ? lastLocalRuntimePlan : null,
   });
@@ -4789,6 +4904,9 @@ app.post('/api/local-models/runtime/start', async (req, res) => {
       ...(proposal.proposed.tensorSplit ? { tensorSplit: proposal.proposed.tensorSplit } : {}),
       ...tuning,
     };
+    // Un cambio de modelo también invalida el slot: se espera el aparcado en
+    // vuelo antes de reemplazar el proceso.
+    await settleKvParks();
     const context = requestedContext || proposal.proposed.context;
     const gpuLayers =
       req.body?.gpuLayers == null ? proposal.proposed.gpuLayers : Number(req.body.gpuLayers);
@@ -4823,9 +4941,49 @@ app.post('/api/local-models/runtime/start', async (req, res) => {
 });
 
 app.post('/api/local-models/runtime/stop', async (_req, res) => {
+  // El turno anterior pudo dejar el KV aparcándose: matar el motor a mitad
+  // dejaba el archivo truncado y el restore siguiente devolvía 400.
+  await settleKvParks();
   const result = await localLlamaRuntime.stop();
   lastLocalRuntimePlan = null;
   return res.status(result.success ? 200 : 500).json(result);
+});
+
+/**
+ * Ajustes de disco del aparcado que no son flags de llama.cpp. Se aplican al
+ * siguiente guardado, sin reiniciar el motor: bajar el tope no cuesta un arranque.
+ */
+app.post('/api/local-models/runtime/settings', (req, res) => {
+  if (req.body?.kvSlotsMaxBytes === undefined) {
+    return res.status(400).json({ success: false, error: 'Nada que actualizar' });
+  }
+  const next = sanitizeLocalRuntimeTuning({
+    ...lastLocalRuntimeTuning,
+    kvSlotsMaxBytes: Number(req.body.kvSlotsMaxBytes),
+  });
+  if (next.kvSlotsMaxBytes === undefined) {
+    return res.status(400).json({ success: false, error: 'Tope KV inválido (256 MiB–1 TiB)' });
+  }
+  lastLocalRuntimeTuning = writeLocalRuntimeTuning(next);
+  // Libera disco ya, sin esperar al próximo aparcado.
+  const removed = pruneLocalKvSlots();
+  return res.json({
+    success: true,
+    kvSlotsMaxBytes: lastLocalRuntimeTuning.kvSlotsMaxBytes,
+    removed: removed.length,
+  });
+});
+
+/** Aparca el KV del slot 0 en `--slot-save-path` para reutilizarlo luego. */
+app.post('/api/local-models/runtime/slot/save', async (req, res) => {
+  const result = await localLlamaRuntime.saveSlot(String(req.body?.filename || ''));
+  return res.status(result.success ? 200 : 400).json(result);
+});
+
+/** Restaura el KV aparcado antes de un turno, para no volver a prefilar. */
+app.post('/api/local-models/runtime/slot/restore', async (req, res) => {
+  const result = await localLlamaRuntime.restoreSlot(String(req.body?.filename || ''));
+  return res.status(result.success ? 200 : 400).json(result);
 });
 
 app.post('/api/local-models/download', async (req, res) => {
@@ -4951,6 +5109,8 @@ app.post('/api/local-models/generate', async (req, res) => {
       if (!baseUrl) {
         return res.status(503).json({ success: false, error: 'El runtime de llama.cpp no tiene endpoint' });
       }
+      const kvSlot = localConversationSlot(req.body, modelPath);
+      await restoreConversationSlot(kvSlot);
       const history = Array.isArray(messages) && messages.length > 0
         ? messages.map((message: any) => ({ role: String(message?.role || 'user'), content: String(message?.content || '') }))
         : [
@@ -4982,6 +5142,10 @@ app.post('/api/local-models/generate', async (req, res) => {
       }
       const data = await upstream.json();
       const truncated = truncatedChatCompletions(data, Number(maxTokens));
+      parkConversationSlot(
+        kvSlot,
+        Number(data?.usage?.prompt_tokens || 0) + Number(data?.usage?.completion_tokens || 0),
+      );
       if (truncated) return res.json({ success: false, ok: false, error: truncated });
       const choice = data?.choices?.[0];
       return res.json({
@@ -5102,6 +5266,8 @@ app.post('/api/local-models/stream', async (req, res) => {
       return res.status(503).json({ success: false, error: 'El runtime de llama.cpp no tiene endpoint' });
     }
 
+    const kvSlot = localConversationSlot(body, modelPath);
+    await restoreConversationSlot(kvSlot);
     const history = Array.isArray(body.messages) && body.messages.length > 0
       ? body.messages.map((message: any) => ({
           role: String(message?.role || 'user'),
@@ -5205,6 +5371,7 @@ app.post('/api/local-models/stream', async (req, res) => {
       }
       if (text) send({ type: 'chunk', text });
       finish();
+      parkConversationSlot(kvSlot, usage.prompt_tokens + usage.completion_tokens);
       return;
     }
 
@@ -5255,6 +5422,7 @@ app.post('/api/local-models/stream', async (req, res) => {
       }
     }
     finish();
+    parkConversationSlot(kvSlot, usage.prompt_tokens + usage.completion_tokens);
   } catch (error: any) {
     if (res.writableEnded) return;
     const message = abort.signal.aborted

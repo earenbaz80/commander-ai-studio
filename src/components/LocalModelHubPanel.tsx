@@ -76,6 +76,17 @@ const formatBytes = (bytes: number): string => {
 const formatSpeed = (bytes: number): string =>
   bytes > 0 ? `${formatBytes(bytes)}/s` : '—';
 
+/** El tope del KV se edita en GB y viaja al servidor en bytes. */
+const bytesToGb = (bytes: number): string => {
+  const gb = bytes / 1024 ** 3;
+  return Number.isInteger(gb) ? String(gb) : gb.toFixed(2);
+};
+
+const gbToBytes = (value: string): number | undefined => {
+  const gb = Number(value);
+  return Number.isFinite(gb) && gb > 0 ? Math.round(gb * 1024 ** 3) : undefined;
+};
+
 const formatEta = (seconds: number | null): string => {
   if (seconds == null || !Number.isFinite(seconds) || seconds <= 0) return '—';
   if (seconds >= 3600) return `${Math.floor(seconds / 3600)} h ${Math.floor((seconds % 3600) / 60)} min`;
@@ -109,6 +120,8 @@ export const LocalModelHubPanel: React.FC<LocalModelHubPanelProps> = ({
   const [advanced, setAdvanced] = useState(false);
   const [jinja, setJinja] = useState(true);
   const [flashAttention, setFlashAttention] = useState(true);
+  const [kvCapGb, setKvCapGb] = useState('8');
+  const [kvCapBusy, setKvCapBusy] = useState(false);
   const [cpuMoeLayers, setCpuMoeLayers] = useState('');
   const [cacheTypeK, setCacheTypeK] = useState('');
   const [cacheTypeV, setCacheTypeV] = useState('');
@@ -152,6 +165,7 @@ export const LocalModelHubPanel: React.FC<LocalModelHubPanelProps> = ({
       const data = await res.json().catch(() => ({}));
       if (data.success) {
         setRuntime(data);
+        if (data.kvSlotsMaxBytes) setKvCapGb(bytesToGb(data.kvSlotsMaxBytes));
         onRuntimeStatusChange?.(Boolean(data.availability?.available));
       }
     } catch {
@@ -226,6 +240,7 @@ export const LocalModelHubPanel: React.FC<LocalModelHubPanelProps> = ({
             ? { cacheTypeK: undefined, cacheTypeV: undefined }
             : {}),
         });
+        if (saved.kvSlotsMaxBytes) setKvCapGb(bytesToGb(saved.kvSlotsMaxBytes));
       } catch {
         /* la propuesta es opcional: quedan los valores por defecto */
       } finally {
@@ -415,6 +430,7 @@ export const LocalModelHubPanel: React.FC<LocalModelHubPanelProps> = ({
     setError('');
     setNotice('');
     try {
+      const kvSlotsMaxBytes = gbToBytes(kvCapGb);
       const res = await fetch('/api/local-models/runtime/start', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -430,6 +446,7 @@ export const LocalModelHubPanel: React.FC<LocalModelHubPanelProps> = ({
           cacheTypeK,
           cacheTypeV,
           tensorSplit,
+          ...(kvSlotsMaxBytes ? { kvSlotsMaxBytes } : {}),
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -437,6 +454,7 @@ export const LocalModelHubPanel: React.FC<LocalModelHubPanelProps> = ({
       setRuntime(data);
       setNotice(`Runtime listo: ${data.model || runtimeModel}`);
       onSelectModel(`local/${runtimeModel}`);
+      void refreshRuntime();
     } catch (e: any) {
       setError(e?.message || 'No se pudo arrancar llama.cpp');
     } finally {
@@ -455,6 +473,35 @@ export const LocalModelHubPanel: React.FC<LocalModelHubPanelProps> = ({
       setError(e?.message || 'No se pudo detener llama.cpp');
     } finally {
       setRuntimeBusy(false);
+    }
+  };
+
+  /** Cambia el tope sin reiniciar llama-server: la próxima poda ya usa el valor nuevo. */
+  const applyKvCap = async () => {
+    const kvSlotsMaxBytes = gbToBytes(kvCapGb);
+    if (!kvSlotsMaxBytes) {
+      setError(L('Tope KV inválido', 'Invalid KV cap'));
+      return;
+    }
+    setKvCapBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const res = await fetch('/api/local-models/runtime/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kvSlotsMaxBytes }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) throw new Error(data.error || 'No se pudo guardar el tope KV');
+      setRuntime((current) =>
+        current ? { ...current, kvSlotsMaxBytes: data.kvSlotsMaxBytes } : current
+      );
+      setNotice(L('Tope KV aplicado', 'KV cap applied'));
+    } catch (e: any) {
+      setError(e?.message || 'No se pudo guardar el tope KV');
+    } finally {
+      setKvCapBusy(false);
     }
   };
 
@@ -933,6 +980,33 @@ export const LocalModelHubPanel: React.FC<LocalModelHubPanelProps> = ({
                 </select>
               </label>
             </div>
+            <div className="grid items-end gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+              <label className="flex items-center gap-1 text-[9px] text-[var(--nc-text-dim)]">
+                {L('TOPE KV (GB)', 'KV CAP (GB)')}
+                <input
+                  value={kvCapGb}
+                  onChange={(event) => setKvCapGb(event.target.value)}
+                  inputMode="decimal"
+                  title={L(
+                    'Máximo de disco para los slots KV aparcados (por defecto 8 GB). Se aplica sin reiniciar el motor.',
+                    'Maximum disk for parked KV slots (8 GB by default). Applies without restarting the engine.'
+                  )}
+                  className="min-w-0 w-full border border-[var(--nc-border-light)] bg-[var(--nc-bg-main)] px-1 py-1 text-[10px] text-white outline-none"
+                />
+              </label>
+              <button
+                type="button"
+                onClick={() => void applyKvCap()}
+                disabled={kvCapBusy}
+                className="border border-[var(--nc-text-accent)] px-2 py-1 text-[9px] font-bold text-[var(--nc-text-accent)] disabled:opacity-40"
+              >
+                {kvCapBusy ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  L('APLICAR', 'APPLY')
+                )}
+              </button>
+            </div>
           </div>
         )}
         {runtime?.state === 'running' && (
@@ -944,7 +1018,9 @@ export const LocalModelHubPanel: React.FC<LocalModelHubPanelProps> = ({
             {runtime.cacheTypeK || runtime.cacheTypeV
               ? ` · KV ${runtime.cacheTypeK || 'auto'}/${runtime.cacheTypeV || 'auto'}`
               : ''}
-            {runtime.tensorSplit ? ` · split ${runtime.tensorSplit}` : ''} · {runtime.baseUrl}
+            {runtime.tensorSplit ? ` · split ${runtime.tensorSplit}` : ''}
+            {runtime.kvSlotsMaxBytes ? ` · KV cap ${formatBytes(runtime.kvSlotsMaxBytes)}` : ''} ·{' '}
+            {runtime.baseUrl}
           </div>
         )}
         {runtime?.error && <div className="text-[9px] text-red-300">{runtime.error}</div>}

@@ -182,6 +182,7 @@ export function mergeProposedTuning(
     ...(cacheTypeK ? { cacheTypeK } : {}),
     ...(cacheTypeV ? { cacheTypeV } : {}),
     ...(tensorSplit ? { tensorSplit } : {}),
+    ...(saved.kvSlotsMaxBytes ? { kvSlotsMaxBytes: saved.kvSlotsMaxBytes } : {}),
   });
 }
 

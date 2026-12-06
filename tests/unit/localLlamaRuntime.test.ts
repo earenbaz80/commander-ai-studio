@@ -8,6 +8,7 @@ import {
   findLlamaBinaries,
   localModelPath,
   normalizeLocalRuntimeTuning,
+  slotFileName,
 } from '../../src/lib/localLlamaRuntime';
 
 class FakeChild extends EventEmitter {
@@ -205,6 +206,53 @@ describe('runtime nativo de llama.cpp', () => {
     expect(normalizeLocalRuntimeTuning({}).cacheReuse).toBe(256);
     expect(normalizeLocalRuntimeTuning({ cacheReuse: 0 }).cacheReuse).toBe(0);
     expect(() => normalizeLocalRuntimeTuning({ cacheReuse: 99_999 })).toThrow('cache-reuse');
+  });
+
+  test('el tope de disco del KV es configurable y arranca en 8 GiB', () => {
+    expect(normalizeLocalRuntimeTuning({}).kvSlotsMaxBytes).toBe(8 * 1024 ** 3);
+    expect(normalizeLocalRuntimeTuning({ kvSlotsMaxBytes: 4 * 1024 ** 3 }).kvSlotsMaxBytes).toBe(
+      4 * 1024 ** 3
+    );
+    expect(() => normalizeLocalRuntimeTuning({ kvSlotsMaxBytes: 512 })).toThrow('Tope KV');
+  });
+
+  test('aparca y restaura el KV del slot por HTTP y aplana el nombre', async () => {
+    const dir = tempDir();
+    const model = path.join(dir, 'modelo.gguf');
+    fs.writeFileSync(model, 'GGUF');
+    const slots = path.join(dir, 'slots');
+    const calls: { url: string; body?: string }[] = [];
+    const manager = new LocalLlamaRuntimeManager({
+      findBinaries: () => ({ server: 'C:/llama/llama-server.exe' }),
+      spawn: (() => new FakeChild()) as any,
+      fetch: (async (url: string, init?: RequestInit) => {
+        calls.push({ url: String(url), body: init?.body as string });
+        return new Response('{}', { status: 200 });
+      }) as typeof fetch,
+      sleep: async () => undefined,
+      timeoutMs: 1_000,
+    });
+
+    // Sin runtime cargado no hay slot que aparcar.
+    expect((await manager.saveSlot('conv.bin')).success).toBe(false);
+
+    const started = await manager.start({ modelPath: model, slotSavePath: slots });
+    expect(started.success).toBe(true);
+    expect(fs.existsSync(slots)).toBe(true);
+
+    const saved = await manager.saveSlot('conv-1.bin');
+    expect(saved.success).toBe(true);
+    expect(saved.path).toBe(path.join(slots, 'conv-1.bin'));
+    expect((await manager.restoreSlot('conv-1.bin')).success).toBe(true);
+
+    const slotCalls = calls.filter((call) => call.url.includes('/slots/0'));
+    expect(slotCalls.map((call) => call.url.split('?')[1])).toEqual(['action=save', 'action=restore']);
+    expect(JSON.parse(slotCalls[0].body || '{}')).toEqual({ filename: 'conv-1.bin' });
+
+    // El nombre se aplana: una ruta no escapa de la carpeta, y un nombre raro se rechaza.
+    expect(slotFileName('../x.bin')).toBe('x.bin');
+    expect(slotFileName('..')).toBeNull();
+    expect((await manager.saveSlot('a b.bin')).success).toBe(false);
   });
 
   test('acepta todos los tipos de caché KV de la build instalada', () => {

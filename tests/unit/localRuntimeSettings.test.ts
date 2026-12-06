@@ -92,6 +92,15 @@ describe('ajustes persistidos del runtime', () => {
     ).toEqual({ flashAttention: false });
   });
 
+  test('conserva el tope de KV configurable dentro del rango', () => {
+    const gib = 1024 ** 3;
+    expect(sanitizeLocalRuntimeTuning({ kvSlotsMaxBytes: 4 * gib })).toEqual({
+      kvSlotsMaxBytes: 4 * gib,
+    });
+    expect(sanitizeLocalRuntimeTuning({ kvSlotsMaxBytes: 512 })).toEqual({});
+    expect(sanitizeLocalRuntimeTuning({ kvSlotsMaxBytes: 2 * 1024 * gib })).toEqual({});
+  });
+
   test('conserva cache-reuse dentro del rango y descarta el resto', () => {
     expect(sanitizeLocalRuntimeTuning({ cacheReuse: 512 })).toEqual({ cacheReuse: 512 });
     expect(sanitizeLocalRuntimeTuning({ cacheReuse: 0 })).toEqual({ cacheReuse: 0 });
