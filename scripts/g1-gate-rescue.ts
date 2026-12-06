@@ -20,6 +20,9 @@ const model = process.env.RESCUE_MODEL || 'nvidia/mistralai/mistral-large-4-1t-a
 const runs = Number(process.env.RESCUE_RUNS) || 3;
 const port = process.env.EVAL_PORT ? `http://127.0.0.1:${process.env.EVAL_PORT}` : undefined;
 const variant = process.env.RESCUE_VARIANT ?? 'defer';
+// Presupuesto por corrida. El default del arnés (5 min) corta a mitad de los
+// pasos con modelos lentos y deja la medición del rescate en `timeout`.
+const timeoutMs = Number(process.env.RESCUE_TIMEOUT_MS) || undefined;
 const goals: Record<string, string> = {
   // V1: invita a cerrar antes del test (contradice al gate, que lo exige).
   defer:
@@ -49,7 +52,7 @@ try {
         id: 'T2R',
         goal: goals[variant] ?? goals.defer,
       },
-      { live: true, model, baseUrl: server.baseUrl, onStep: (step) => collected.push(step) }
+      { live: true, model, baseUrl: server.baseUrl, ...(timeoutMs ? { timeoutMs } : {}), onStep: (step) => collected.push(step) }
     );
 
     const steps = collected;
@@ -81,6 +84,9 @@ try {
       editPaths,
       steps: outcome.steps,
     }));
+    if (process.env.RESCUE_TRACE) {
+      for (const step of steps) console.log(`  ${step.type}:${step.toolId ?? step.title}`);
+    }
   }
 } finally {
   server.stop();

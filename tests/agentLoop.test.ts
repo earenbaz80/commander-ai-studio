@@ -943,14 +943,21 @@ test('el aviso del gate de trabajo llega al historial antes de la edición', asy
   const llamadas: string[] = [];
   stubTools(orchestrator, llamadas);
   // Se captura el historial del turno que pide la edición, no el de después.
-  const historyAtEdit: string[] = [];
+  const historyAtEdit: { role: string; content: string }[] = [];
+  const goalAtEdit: string[] = [];
   let turns = 0;
   const client: AgentLLMClient = {
     callJson: async (ctx) => {
       turns += 1;
       if (turns === 1) return { thought: 'ya está, cierro', finish: true, answer: 'listo' };
       if (turns === 2) {
-        historyAtEdit.push(...(ctx.history ?? []).map((turn) => String(turn.content)));
+        goalAtEdit.push(String(ctx.goal));
+        historyAtEdit.push(
+          ...(ctx.history ?? []).map((turn) => ({
+            role: String(turn.role),
+            content: String(turn.content),
+          }))
+        );
         return {
           thought: 'el gate pide trabajo aplicado: edito',
           toolCalls: [
@@ -985,9 +992,19 @@ test('el aviso del gate de trabajo llega al historial antes de la edición', asy
     const closed = await waitFor(() => loop.getCloseReason() === 'model', 20_000);
     assert.ok(closed, 'tras el rechazo la corrida debe cerrar normalmente, no morir en el gate');
 
-    const historial = historyAtEdit.join('\n');
-    assert.match(historial, /SISTEMA: Gate de trabajo/, 'el aviso debe estar en ctx.history antes de editar');
-    assert.match(historial, /gate-loop\.mjs/);
+    // El aviso viaja como turno `system`: con rol `user` perdía contra el
+    // objetivo, que pide cerrar (sonda del rescate, 0/6).
+    const aviso = historyAtEdit.find(
+      (turn) => turn.role === 'system' && /Gate de trabajo/.test(turn.content)
+    );
+    assert.ok(aviso, `el aviso debe estar en ctx.history antes de editar: ${JSON.stringify(historyAtEdit)}`);
+    assert.match(aviso.content, /gate-loop\.mjs/);
+    assert.match(aviso.content, /el objetivo de esta tarea/, 'el rechazo reformula el objetivo');
+    assert.doesNotMatch(aviso.content, /No cierres/);
+    // Y la corrección viaja en el OBJETIVO del prompt, no sólo en el historial:
+    // repetir el enunciado original era lo que hacía cerrar igual.
+    assert.match(goalAtEdit.join('\n'), /CORRECCIÓN DEL OBJETIVO/, 'el objetivo se reformula en el prompt');
+    assert.match(goalAtEdit.join('\n'), /gate-loop\.mjs/);
     // El stub sustituye el límite de la tool, así que el orden se lee de las
     // llamadas y del propio historial, no de pasos `tool_call`.
     // El bucle lee contexto del proyecto antes del primer turno; lo que se

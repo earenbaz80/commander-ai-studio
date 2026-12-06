@@ -174,6 +174,10 @@ test('T2 cierra antes de editar, el gate lo rechaza una vez y después edita y c
   const gates = steps.filter((step) => step.title === 'Gate de trabajo');
   assert.equal(gates.length, 1, JSON.stringify(gates.map((step) => step.content)));
   assert.match(String(gates[0].content), /Gate de trabajo/);
+  // Reformula el objetivo en vez de pedir «no cierres»: el modelo ya viene
+  // cerrando porque el objetivo se lo pide.
+  assert.match(String(gates[0].content), /el objetivo de esta tarea/);
+  assert.doesNotMatch(String(gates[0].content), /No cierres/);
   const gateAt = steps.indexOf(gates[0]);
   const editAt = steps.findIndex((step) => step.type === 'tool_call' && step.toolId === 'fs.write');
   assert.ok(editAt > gateAt, 'la edición debe llegar después del rechazo');

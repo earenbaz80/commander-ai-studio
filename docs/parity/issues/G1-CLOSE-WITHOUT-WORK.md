@@ -91,7 +91,7 @@ Un `WorkGate` por corrida, alimentado por los resultados de tools:
 - tras `MAX_WORK_REFUSALS` rechazos, cierra como `gate`/incompleto con el motivo, nunca como `model` con «Objetivo completado.»;
 - si las rutas están aplicadas, deja actuar al `VerifyGate` existente: la verificación posterior y en verde sigue siendo obligatoria.
 
-Enganche: en `AgentLoop`, el `WorkGate` se consulta antes de `markClose('model')` y antes de `blockClosingForVerification()`. Si bloquea, el cierre no se produce: se devuelve el motivo al modelo como turno `SISTEMA`, igual que hace hoy el gate de verificación.
+Enganche: en `AgentLoop`, el `WorkGate` se consulta antes de `markClose('model')` y antes de `blockClosingForVerification()`. Si bloquea, el cierre no se produce: se devuelve el motivo al modelo en un turno `system` y la corrección se anexa al `OBJETIVO` del prompt, no como turno `user` con prefijo `SISTEMA:` (ver «Arreglo del aviso del gate y sonda de rescate», abajo).
 
 El mensaje de rechazo debe nombrar el trabajo que falta, por ejemplo:
 
@@ -293,6 +293,28 @@ Mismo modelo, mismo comando y mismo presupuesto en los dos lados: `BASELINE_MODE
 - **HEAD cierra con motivo**: tres rechazos del gate, dos cortes por falta de progreso y un tope de pasos; dos corridas sí editaron `slug.mjs` y se quedaron sin el test (3/4).
 - **El presupuesto de pasos no se endureció**: `budgetedStepCount()` excluye los avisos de repetición, así que hay más margen que cuando se comparaba `steps.length`; que HEAD use más pasos es conducta del modelo, no un límite más ajustado.
 - Con esto, la pasada única del 2026-11-30 sigue siendo una entre 9 corridas pre-gate (3 de la primera sonda + 6 de este A/B): los gates no la explican. Los cuatro checks de T2, su enunciado y la casilla quedan intactos.
+
+## Arreglo del aviso del gate y sonda de rescate (2026-12-06)
+
+El aviso del gate se empujaba con `pushTurn('user', 'SISTEMA: …')`, igual que el gate de verificación. Con el objetivo pidiendo cerrar, ese turno competía y perdía: el modelo leía primero el enunciado y cerraba igual. Por eso el rechazo bloqueaba la corrida sin producir la edición.
+
+**Arreglo** (en el árbol de trabajo al escribir esta nota, sin commitear):
+
+- El aviso viaja como turno `system`, sin el prefijo `SISTEMA:`, y la corrección se anexa al `OBJETIVO` del prompt (`promptGoal()`), que es lo que el modelo lee primero. Ambas vías —nativa y JSON— reciben el objetivo corregido.
+- `refusalForWork` reformula el objetivo («el objetivo de esta tarea es dejar aplicado el cambio en …») en vez de prohibir el cierre; se quitó «No cierres».
+- El gate de verificación queda intacto: sigue como turno `user` con `SISTEMA:`, porque `tests/agentVerifyGate.api.test.ts` depende de ese texto.
+- Tests: `tests/agentLoop.test.ts` exige el aviso en `ctx.history` con rol `system` y `CORRECCIÓN DEL OBJETIVO` en el goal; `tests/workContract.test.ts` repite T2 con un rechazo y exige el texto reformulado, sin «No cierres».
+
+**Sonda.** `scripts/g1-gate-rescue.ts` con `RESCUE_MODEL='nvidia/mistralai/mistral-large-4-1t-a52b'`, el contrato de T2 y un objetivo que invita a cerrar antes del test (`RESCUE_VARIANT=early`). Mide las ediciones `fs.edit`/`fs.write` posteriores al primer rechazo del gate:
+
+| Momento | Corridas | Edición tras el rechazo | Resultado |
+| --- | ---: | ---: | --- |
+| Antes del arreglo | 3 | **0/3** | cierre `gate` y 3/4 checks en las tres |
+| Después del arreglo | 6 | **2/6** | dos rescates con `slug.test.mjs` editado y **4/4**; dos cierres `gate` fatales y dos `timeout` |
+
+En la variante `defer` (3 corridas) ninguna llegó al rechazo: las tres agotaron pasos.
+
+La muestra es **chica** (3 + 6 corridas, con un modelo distinto del de la baseline y `RESCUE_TIMEOUT_MS` propio para no cortar por el default de 5 min): indica que el aviso ahora puede convertirse en trabajo, no una tasa. No es una corrida de la baseline, no toca los cuatro checks, su enunciado ni la casilla, y T2 sigue **0/3** con el 30B.
 
 ## Evidencia de la instrumentación
 

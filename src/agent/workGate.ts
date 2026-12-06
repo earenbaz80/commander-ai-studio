@@ -93,8 +93,14 @@ export function refusalForWork(gate: WorkGate): ClosingDecision {
     };
   }
 
+  // El rechazo reformula el objetivo en vez de prohibir el cierre: el modelo
+  // tiene que ver la tarea que sigue abierta, no una orden de «no cierres» que
+  // compite con un objetivo que sí pide cerrar.
   return {
     allow: false,
-    text: `Gate de trabajo: ${falta}. No cierres hasta aplicar el cambio con fs.edit o fs.write; una propuesta de fs.propose no modifica el workspace. Si de verdad no puedes, explica qué bloquea.`,
+    text:
+      `Gate de trabajo: el objetivo de esta tarea es dejar aplicado el cambio en ${paths} y esa edición todavía no existe. ` +
+      'El próximo paso es aplicarlo con fs.edit o fs.write —una propuesta de fs.propose no modifica el workspace— y verificarlo; con la edición aplicada el cierre se acepta. ' +
+      'Si de verdad no puedes, explica qué bloquea.',
   };
 }

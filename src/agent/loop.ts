@@ -179,6 +179,8 @@ export class AgentLoop {
    * bucle del CLI: acá se podía cerrar «listo» sin correr nada tras editar.
    */
   private verifyGate = new VerifyGate();
+  /** Corrección del objetivo que deja un rechazo del gate de trabajo. */
+  private goalCorrection: string | null = null;
   /** Gate opt-in de trabajo aplicado: sin contrato no interviene. */
   private workGate = new WorkGate();
   private lifecycleFactory?: AgentLifecycleFactory;
@@ -306,6 +308,7 @@ export class AgentLoop {
     // modelo: sin reiniciarlo, una corrida nueva hereda los fallos de la anterior.
     this.noProgressSteps = 0;
     this.verifyGate = new VerifyGate();
+    this.goalCorrection = null;
     this.workGate.configure(task.workContract, task.cwd);
     this.modelTurns = 0;
     this.lifecycleClosing = null;
@@ -362,6 +365,7 @@ export class AgentLoop {
     this.repeats.clear();
     this.noProgressSteps = 0;
     this.verifyGate = new VerifyGate();
+    this.goalCorrection = null;
     this.workGate.configure(task.workContract, task.cwd);
     const { rules, mcpParts } = await this.prepare();
     this.modelTurns = 0;
@@ -729,8 +733,22 @@ export class AgentLoop {
       this.stop();
       return true;
     }
-    this.pushTurn('user', `SISTEMA: ${text}`);
+    // El rechazo no compite con el objetivo: lo corrige. El turno `system` da
+    // el aviso en el historial y la corrección viaja en el propio OBJETIVO del
+    // prompt, que es lo que el modelo lee primero y donde pedía cerrar.
+    this.goalCorrection = text;
+    this.pushTurn('system', text);
     return true;
+  }
+
+  /**
+   * Objetivo que ve el modelo. Tras un rechazo del gate de trabajo lleva la
+   * corrección anexada: repetir el enunciado original invitaba a cerrar igual.
+   */
+  private promptGoal(): string {
+    const base = this.task?.goal ?? '';
+    if (!this.goalCorrection) return base;
+    return `${base}\n\nCORRECCIÓN DEL OBJETIVO (gate de trabajo, prevalece sobre el enunciado anterior): ${this.goalCorrection}`;
   }
 
   /**
@@ -813,7 +831,7 @@ export class AgentLoop {
     try {
       native = await this.callToolsWithLifecycle(
         {
-          goal: this.task.goal,
+          goal: this.promptGoal(),
           cwd: this.task.cwd,
           history: [],
           toolSchema: this.toolSchema(),
@@ -919,7 +937,7 @@ export class AgentLoop {
     if (!this.task) return;
     const llmRes = await this.callJsonWithLifecycle(
       {
-        goal: this.task.goal,
+        goal: this.promptGoal(),
         cwd: this.task.cwd,
         // En JSON no hay canal de resultados aparte: el historial es lo que
         // lleva el contenido de las tools. Sin esto el modelo relee el archivo
