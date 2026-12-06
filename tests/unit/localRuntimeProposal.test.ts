@@ -209,6 +209,50 @@ describe('propuesta de ajustes del runtime', () => {
     expect(notes.join(' ')).toContain('32768 tokens');
   });
 
+  test('el reparto de expertos sigue al contexto pedido: 8K deja una capa más en GPU que 32K', () => {
+    // Números del GGUF real servido en la RTX 5060 Ti: 40 GiB de expertos, 3,8
+    // GiB densas, 48 capas y 15 412 MB libres.
+    const profile = moeProfile({
+      architecture: 'qwen4exp',
+      expertCount: 512,
+      expertsUsed: 10,
+      tensorBytes: 44 * GiB,
+      expertBytes: 40 * GiB,
+      denseBytes: Math.round(3.8 * GiB),
+      headCountKv: 2,
+      keyLength: 256,
+      valueLength: 256,
+    });
+    const hardware = { vramTotalMb: 16_311, vramFreeMb: 15_412, ramTotalGb: 64, gpuCount: 1 };
+
+    const wide = proposeLocalRuntimeTuning({ profile, hardware });
+    expect(wide.proposed.context).toBe(32_768);
+    expect(wide.proposed.cpuMoeLayers).toBe(41);
+    expect(wide.notes.join(' ')).toContain('7 de 48 capas');
+
+    // Con 8K el KV baja de 1 632 a 408 MB y esa VRAM paga otra capa de expertos.
+    const narrow = proposeLocalRuntimeTuning({ profile, hardware, context: 8_192 });
+    expect(narrow.proposed.context).toBe(8_192);
+    expect(narrow.proposed.cpuMoeLayers).toBe(40);
+    expect(narrow.proposed.gpuLayers).toBe(48);
+    expect(narrow.proposed.cacheTypeK).toBe('q8_0');
+    const text = narrow.notes.join(' ');
+    expect(text).toContain('8 de 48 capas');
+    expect(text).toContain('8192 tokens de contexto');
+    expect(text).toContain('--n-cpu-moe 40');
+  });
+
+  test('acota el contexto pedido a la ventana que declara el GGUF', () => {
+    const { proposed, notes } = proposeLocalRuntimeTuning({
+      profile: moeProfile({ contextLength: 16_384 }),
+      hardware: { vramTotalMb: 16_311, vramFreeMb: 15_412, ramTotalGb: 64, gpuCount: 1 },
+      context: 32_768,
+    });
+
+    expect(proposed.context).toBe(16_384);
+    expect(notes.join(' ')).toContain('16384 tokens');
+  });
+
   test('estima la caché KV del contexto con las cabezas del GGUF', () => {
     // 48 capas × 2 cabezas KV × (256 + 256) bytes × 8 192 tokens en q8_0.
     const profile = moeProfile({

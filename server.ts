@@ -4682,7 +4682,14 @@ app.get('/api/local-models/runtime/proposal', (req, res) => {
     }
     const profile = readGgufProfile(modelPath);
     const hardware = detectLocalHardware();
-    const proposal = proposeLocalRuntimeTuning({ profile, hardware });
+    // `context` es el que el panel tiene en el campo CTX: el reparto de expertos
+    // se deriva con ese KV, no con el del tramo de VRAM.
+    const context = Number(req.query.context) || 0;
+    const proposal = proposeLocalRuntimeTuning({
+      profile,
+      hardware,
+      ...(context > 0 ? { context } : {}),
+    });
     return res.json({
       success: true,
       model: path.basename(modelPath),
@@ -4708,13 +4715,16 @@ app.post('/api/local-models/runtime/start', async (req, res) => {
     // del GGUF (reparto MoE, caché KV) y con los ajustes guardados: un arranque
     // sin reparto explícito tiene que llevar `--n-cpu-moe`, o llama.cpp intenta
     // meter 80 GB de expertos en 16 GB de VRAM y cae a ~1 tok/s.
-    // Sin contexto ni capas en la petición se deriva del GGUF y del hardware:
-    // forzar 8K y todas las capas a la GPU recortaba la ventana del modelo. La
-    // propuesta se calcula siempre porque además describe el arranque que el
-    // chat anuncia (contexto acotado y expertos por mmap en modo streaming).
+    // Sin contexto se deriva del GGUF y del hardware, y el reparto MoE se
+    // calcula con el contexto efectivo (el pedido, si lo hay): el KV de 8K deja
+    // hueco para una capa de expertos más que el de 32K. La propuesta se calcula
+    // siempre porque además describe el arranque que el chat anuncia (contexto
+    // acotado y expertos por mmap en modo streaming).
+    const requestedContext = Number(req.body?.context) || 0;
     const proposal = proposeLocalRuntimeTuning({
       profile: readGgufProfile(modelPath),
       hardware: detectLocalHardware(),
+      ...(requestedContext > 0 ? { context: requestedContext } : {}),
     });
     // El reparto MoE y la caché KV salen del modelo y del hardware, igual que en
     // el arranque automático: lo guardado de un arranque anterior no puede fijar
@@ -4728,7 +4738,7 @@ app.post('/api/local-models/runtime/start', async (req, res) => {
       ...(proposal.proposed.tensorSplit ? { tensorSplit: proposal.proposed.tensorSplit } : {}),
       ...tuning,
     };
-    const context = Number(req.body?.context) || proposal.proposed.context;
+    const context = requestedContext || proposal.proposed.context;
     const gpuLayers =
       req.body?.gpuLayers == null ? proposal.proposed.gpuLayers : Number(req.body.gpuLayers);
     const result = await localLlamaRuntime.start({
@@ -4812,12 +4822,14 @@ async function ensureLocalRuntimeFor(
   if (current.state === 'running' && current.modelPath === path.resolve(modelPath)) {
     return { success: true };
   }
+  const requestedContext = Number(options.context) || 0;
   const proposal = proposeLocalRuntimeTuning({
     profile: readGgufProfile(modelPath),
     hardware: detectLocalHardware(),
+    ...(requestedContext > 0 ? { context: requestedContext } : {}),
   });
   const merged = mergeProposedTuning(lastLocalRuntimeTuning, proposal.proposed);
-  const context = Number(options.context) || proposal.proposed.context;
+  const context = requestedContext || proposal.proposed.context;
   const gpuLayers =
     options.gpuLayers == null ? proposal.proposed.gpuLayers : Number(options.gpuLayers);
   const result = await localLlamaRuntime.start({

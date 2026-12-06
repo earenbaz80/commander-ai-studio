@@ -240,6 +240,11 @@ function moeExpertLayersOnGpu(input: {
 export function proposeLocalRuntimeTuning(input: {
   profile: GgufProfile | null;
   hardware: LocalHardwareSnapshot;
+  /**
+   * Contexto pedido (panel o API). El reparto de expertos se deriva de él: el
+   * KV de 8K ocupa un cuarto que el de 32K y esa VRAM paga capas en GPU.
+   */
+  context?: number;
 }): LocalRuntimeProposal {
   const { profile, hardware } = input;
   const notes: string[] = [];
@@ -249,7 +254,11 @@ export function proposeLocalRuntimeTuning(input: {
       ? Math.max(0, vramMb * (1 - VRAM_RESERVE_RATIO) - VRAM_RESERVE_MB)
       : undefined;
 
-  let context = contextFor(vramMb, hardware.ramTotalGb);
+  // El contexto pedido manda sobre el del tramo de VRAM: si se arranca a 8K,
+  // el reparto tiene que contar el KV de 8K y no el de 32K, o la GPU queda con
+  // el hueco de una capa de expertos sin usar.
+  const requestedContext = Math.round(Number(input.context) || 0);
+  let context = requestedContext > 0 ? requestedContext : contextFor(vramMb, hardware.ramTotalGb);
   if (profile?.contextLength && context > profile.contextLength) {
     context = profile.contextLength;
     notes.push(`Contexto acotado a ${profile.contextLength} tokens, el máximo que declara el GGUF.`);
@@ -309,9 +318,10 @@ export function proposeLocalRuntimeTuning(input: {
       cpuMoeLayers = Math.max(0, expertLayers - gpuExpertLayers);
       if (cpuMoeLayers > 0) {
         notes.push(
-          `Con ${Math.round(vramMb)} MB de VRAM libre entran ${gpuExpertLayers} de ${expertLayers} capas ` +
-            'con expertos en GPU (densas, KV y contexto CUDA reservados, y ~2,5 GB libres): se proponen ' +
-            `${cpuMoeLayers} en RAM (--n-cpu-moe ${cpuMoeLayers}).`
+          `Con ${Math.round(vramMb)} MB de VRAM libre y ${context} tokens de contexto entran ` +
+            `${gpuExpertLayers} de ${expertLayers} capas con expertos en GPU (densas, KV y contexto ` +
+            `CUDA reservados, y ~2,5 GB libres): se proponen ${cpuMoeLayers} en RAM ` +
+            `(--n-cpu-moe ${cpuMoeLayers}).`
         );
       } else {
         notes.push(`El modelo entra completo en ${Math.round(vramMb)} MB de VRAM: no hace falta --n-cpu-moe.`);

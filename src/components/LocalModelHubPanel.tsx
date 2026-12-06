@@ -120,6 +120,8 @@ export const LocalModelHubPanel: React.FC<LocalModelHubPanelProps> = ({
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const seenCompleted = useRef<Set<string>>(new Set());
+  /** El usuario fijó --n-cpu-moe a mano: el reparto derivado del contexto no lo pisa. */
+  const moeEdited = useRef(false);
 
   const refreshLibrary = useCallback(async () => {
     try {
@@ -157,6 +159,7 @@ export const LocalModelHubPanel: React.FC<LocalModelHubPanelProps> = ({
 
   /** Vuelca una propuesta en los campos editables del runtime. */
   const applyProposed = useCallback((proposed: Partial<LocalRuntimeProposedTuning>) => {
+    moeEdited.current = false;
     setContext(String(proposed.context ?? 8192));
     setGpuLayers(String(proposed.gpuLayers ?? 99));
     setCpuMoeLayers(proposed.cpuMoeLayers == null ? '' : String(proposed.cpuMoeLayers));
@@ -231,6 +234,43 @@ export const LocalModelHubPanel: React.FC<LocalModelHubPanelProps> = ({
       alive = false;
     };
   }, [runtimeModel, applyProposed]);
+
+  /**
+   * El contexto pedido decide cuánta VRAM queda para expertos: al editarlo se
+   * vuelve a pedir la propuesta, que recalcula --n-cpu-moe con ese KV (8K paga
+   * una capa más que 32K). Si el usuario fijó el valor a mano, se respeta.
+   */
+  useEffect(() => {
+    if (!runtimeModel || !proposal) return;
+    const value = Math.round(Number(context));
+    if (!Number.isFinite(value) || value <= 0) return;
+    if (proposal.proposed.context === value) return;
+    let alive = true;
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const res = await fetch(
+            `/api/local-models/runtime/proposal?model=${encodeURIComponent(
+              runtimeModel
+            )}&context=${value}`
+          );
+          const data = await res.json().catch(() => ({}));
+          if (!alive || !data.success) return;
+          setProposal(data as RuntimeProposal);
+          if (!moeEdited.current) {
+            const proposedMoe = (data.proposed || {}).cpuMoeLayers as number | undefined;
+            setCpuMoeLayers(proposedMoe == null ? '' : String(proposedMoe));
+          }
+        } catch {
+          /* la propuesta es opcional: quedan los valores del formulario */
+        }
+      })();
+    }, 250);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [context, runtimeModel, proposal]);
 
   useEffect(() => {
     let alive = true;
@@ -377,7 +417,9 @@ export const LocalModelHubPanel: React.FC<LocalModelHubPanelProps> = ({
           gpuLayers: Number(gpuLayers),
           jinja,
           flashAttention,
-          cpuMoeLayers,
+          // Sólo se fija --n-cpu-moe si el usuario lo editó: si no, el servidor
+          // lo deriva del contexto pedido y el reparto no queda viejo.
+          ...(moeEdited.current ? { cpuMoeLayers } : {}),
           cacheTypeK,
           cacheTypeV,
           tensorSplit,
@@ -817,7 +859,10 @@ export const LocalModelHubPanel: React.FC<LocalModelHubPanelProps> = ({
                 {L('MoE CPU', 'MoE CPU')}
                 <input
                   value={cpuMoeLayers}
-                  onChange={(event) => setCpuMoeLayers(event.target.value)}
+                  onChange={(event) => {
+                    moeEdited.current = true;
+                    setCpuMoeLayers(event.target.value);
+                  }}
                   inputMode="numeric"
                   placeholder="24"
                   title={L(
