@@ -167,6 +167,7 @@ import {
 import { readGgufProfile } from './src/lib/ggufProfile';
 import {
   detectLocalHardware,
+  estimateLoadedRuntimeVramMb,
   mergeProposedTuning,
   proposeLocalRuntimeTuning,
   type LocalRuntimePlan,
@@ -4466,6 +4467,13 @@ const localLlamaRuntime = new LocalLlamaRuntimeManager({
 let lastLocalRuntimeTuning: LocalRuntimeTuning = readLocalRuntimeTuning();
 
 /**
+ * VRAM en uso justo antes de arrancar el runtime actual. La diferencia con la de
+ * ahora es lo que ese proceso libera al reiniciarse, medido en vez de estimado
+ * con la fórmula del reparto (que se queda corta o larga por una capa).
+ */
+let localRuntimeVramBaselineMb: number | null = null;
+
+/**
  * Lo que se anunció al arrancar el GGUF: contexto acotado, expertos en CPU por
  * mmap. El chat lo muestra fuera del panel, también cuando el runtime arrancó
  * solo al mandar el primer mensaje desde el selector.
@@ -4517,6 +4525,28 @@ function detectLlamaBinary(): string | null {
   return binaries.server || binaries.cli || null;
 }
 
+/**
+ * VRAM que el runtime cargado libera cuando el arranque lo reemplace: densas,
+ * KV del contexto, buffers CUDA y sus capas de expertos en GPU. El reparto la
+ * cuenta como disponible; sin esto, pedir otro contexto con el modelo cargado
+ * proponía 0 capas de expertos (la VRAM libre la ocupaba el propio modelo).
+ */
+function reclaimableRuntimeVramMb(): number | undefined {
+  const status = localLlamaRuntime.getStatus();
+  if (status.state !== 'running' || !status.modelPath || !status.context) return undefined;
+  const usedMb = detectLocalHardware().vramUsedMb;
+  if (usedMb !== undefined && localRuntimeVramBaselineMb !== null) {
+    return Math.max(0, usedMb - localRuntimeVramBaselineMb);
+  }
+  // Sin baseline (driver que no reporta `memory.used`) se estima con lo que el
+  // plan dice que ocupa el runtime cargado.
+  const profile = readGgufProfile(status.modelPath);
+  if (!profile) return undefined;
+  return estimateLoadedRuntimeVramMb(profile, {
+    context: status.context,
+    ...(status.cpuMoeLayers ? { cpuMoeLayers: status.cpuMoeLayers } : {}),
+  });
+}
 
 app.get('/api/local-models', (_req, res) => {
   try {
@@ -4693,10 +4723,14 @@ app.get('/api/local-models/runtime/proposal', (req, res) => {
     // contexto guardado del modelo, que es lo que el panel muestra al elegirlo.
     const context =
       Number(req.query.context) || readLocalContextFor(path.basename(modelPath)) || 0;
+    // Si hay un runtime cargado, su VRAM se libera al arrancar el nuevo modelo y
+    // el reparto tiene que contar con ella (no se detiene nada para proponer).
+    const reclaimVramMb = reclaimableRuntimeVramMb();
     const proposal = proposeLocalRuntimeTuning({
       profile,
       hardware,
       ...(context > 0 ? { context } : {}),
+      ...(reclaimVramMb ? { reclaimVramMb } : {}),
     });
     return res.json({
       success: true,
@@ -4732,10 +4766,16 @@ app.post('/api/local-models/runtime/start', async (req, res) => {
     // elegido en el panel sobrevive a un reinicio del runtime.
     const requestedContext =
       Number(req.body?.context) || readLocalContextFor(path.basename(modelPath)) || 0;
+    const hardware = detectLocalHardware();
+    // Un runtime cargado ocupa la VRAM que este arranque va a recuperar: se
+    // cuenta como disponible en vez de detenerlo sólo para medir. Detenerlo
+    // dejaba el reparto en 0 capas cuando el modelo cargado era el mismo.
+    const reclaimVramMb = reclaimableRuntimeVramMb();
     const proposal = proposeLocalRuntimeTuning({
       profile: readGgufProfile(modelPath),
-      hardware: detectLocalHardware(),
+      hardware,
       ...(requestedContext > 0 ? { context: requestedContext } : {}),
+      ...(reclaimVramMb ? { reclaimVramMb } : {}),
     });
     // El reparto MoE y la caché KV salen del modelo y del hardware, igual que en
     // el arranque automático: lo guardado de un arranque anterior no puede fijar
@@ -4752,6 +4792,10 @@ app.post('/api/local-models/runtime/start', async (req, res) => {
     const context = requestedContext || proposal.proposed.context;
     const gpuLayers =
       req.body?.gpuLayers == null ? proposal.proposed.gpuLayers : Number(req.body.gpuLayers);
+    // Baseline para medir después cuánta VRAM libera este runtime al reiniciarse.
+    if (localLlamaRuntime.getStatus().state !== 'running') {
+      localRuntimeVramBaselineMb = hardware.vramUsedMb ?? null;
+    }
     const result = await localLlamaRuntime.start({
       modelPath,
       modelName: path.basename(modelPath),
@@ -4839,15 +4883,21 @@ async function ensureLocalRuntimeFor(
   // El chat manda su ventana si la fijó; si no, se reutiliza la del panel.
   const requestedContext =
     Number(options.context) || readLocalContextFor(path.basename(modelPath)) || 0;
+  const hardware = detectLocalHardware();
+  const reclaimVramMb = reclaimableRuntimeVramMb();
   const proposal = proposeLocalRuntimeTuning({
     profile: readGgufProfile(modelPath),
-    hardware: detectLocalHardware(),
+    hardware,
     ...(requestedContext > 0 ? { context: requestedContext } : {}),
+    ...(reclaimVramMb ? { reclaimVramMb } : {}),
   });
   const merged = mergeProposedTuning(lastLocalRuntimeTuning, proposal.proposed);
   const context = requestedContext || proposal.proposed.context;
   const gpuLayers =
     options.gpuLayers == null ? proposal.proposed.gpuLayers : Number(options.gpuLayers);
+  if (localLlamaRuntime.getStatus().state !== 'running') {
+    localRuntimeVramBaselineMb = hardware.vramUsedMb ?? null;
+  }
   const result = await localLlamaRuntime.start({
     modelPath,
     modelName: path.basename(modelPath),

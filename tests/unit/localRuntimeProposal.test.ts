@@ -8,6 +8,7 @@ import type { GgufProfile } from '../../src/lib/ggufProfile';
 import {
   detectLocalHardware,
   estimateKvCacheMb,
+  estimateLoadedRuntimeVramMb,
   mergeProposedTuning,
   proposeLocalRuntimeTuning,
 } from '../../src/lib/localRuntimeProposal';
@@ -242,6 +243,41 @@ describe('propuesta de ajustes del runtime', () => {
     expect(text).toContain('--n-cpu-moe 40');
   });
 
+  test('devuelve al reparto la VRAM que libera el runtime cargado', () => {
+    // GGUF real servido en la RTX 5060 Ti: 40 GiB de expertos, 3,8 GiB densas,
+    // 48 capas y 15 412 MB libres en reposo.
+    const profile = moeProfile({
+      architecture: 'qwen4exp',
+      expertCount: 512,
+      expertsUsed: 10,
+      tensorBytes: 44 * GiB,
+      expertBytes: 40 * GiB,
+      denseBytes: Math.round(3.8 * GiB),
+      headCountKv: 2,
+      keyLength: 256,
+      valueLength: 256,
+    });
+    // Con el modelo cargado sólo quedan 3 248 MB libres.
+    const hardware = { vramTotalMb: 16_311, vramFreeMb: 3_248, ramTotalGb: 64, gpuCount: 1 };
+
+    const loaded = proposeLocalRuntimeTuning({ profile, hardware, context: 8_192 });
+    expect(loaded.proposed.cpuMoeLayers).toBe(48);
+
+    // El runtime (8K, 8 capas en GPU) libera ~12,4 GB al reiniciarse: densas 3 891
+    // + KV 408 + buffers 650 + 8 × 939 MB.
+    const reclaim = estimateLoadedRuntimeVramMb(profile, { context: 8_192, cpuMoeLayers: 40 });
+    expect(reclaim).toBe(12_458);
+
+    const next = proposeLocalRuntimeTuning({
+      profile,
+      hardware,
+      context: 8_192,
+      reclaimVramMb: reclaim,
+    });
+    expect(next.proposed.cpuMoeLayers).toBe(40);
+    expect(next.notes.join(' ')).toContain('libera ~12458 MB');
+  });
+
   test('acota el contexto pedido a la ventana que declara el GGUF', () => {
     const { proposed, notes } = proposeLocalRuntimeTuning({
       profile: moeProfile({ contextLength: 16_384 }),
@@ -389,6 +425,27 @@ describe('detección de hardware', () => {
     expect(snapshot.vramFreeMb).toBe(38_000);
     expect(snapshot.gpuName).toContain('4090');
     expect(snapshot.ramTotalGb).toBe(64);
+  });
+
+  test('lee la VRAM en uso, que dice cuánta libera el runtime cargado', () => {
+    const snapshot = detectLocalHardware({
+      exec: () => 'NVIDIA GeForce RTX 5060 Ti, 16311, 12805, 3248\n',
+      totalmem: () => 64 * GiB,
+    });
+
+    expect(snapshot.vramTotalMb).toBe(16_311);
+    expect(snapshot.vramUsedMb).toBe(12_805);
+    expect(snapshot.vramFreeMb).toBe(3_248);
+  });
+
+  test('sin memory.used la VRAM en uso queda desconocida y se conserva la libre', () => {
+    const snapshot = detectLocalHardware({
+      exec: () => 'NVIDIA GeForce RTX 5060 Ti, 16311, 15468\n',
+      totalmem: () => 64 * GiB,
+    });
+
+    expect(snapshot.vramUsedMb).toBeUndefined();
+    expect(snapshot.vramFreeMb).toBe(15_468);
   });
 
   test('sin nvidia-smi deja la VRAM desconocida y conserva la RAM', () => {

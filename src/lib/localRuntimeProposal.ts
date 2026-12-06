@@ -16,6 +16,8 @@ export interface LocalHardwareSnapshot {
   ramTotalGb?: number;
   vramTotalMb?: number;
   vramFreeMb?: number;
+  /** VRAM en uso (modelo incluido): sirve para saber cuánta libera un runtime. */
+  vramUsedMb?: number;
   gpuName?: string;
   gpuCount: number;
 }
@@ -77,23 +79,37 @@ const roundGb = (value: number): number => Number(value.toFixed(1));
 const gb = (bytes: number): string => `${(bytes / 1024 ** 3).toFixed(1)} GB`;
 const mb = (bytes: number): number => Math.round(bytes / 1024 ** 2);
 
-function parseNvidiaSmi(output: string): Pick<LocalHardwareSnapshot, 'vramTotalMb' | 'vramFreeMb' | 'gpuName' | 'gpuCount'> {
+function parseNvidiaSmi(
+  output: string
+): Pick<LocalHardwareSnapshot, 'vramTotalMb' | 'vramFreeMb' | 'vramUsedMb' | 'gpuName' | 'gpuCount'> {
   let vramTotalMb = 0;
   let vramFreeMb = 0;
+  let vramUsedMb: number | undefined;
   let gpuCount = 0;
   let gpuName: string | undefined;
   for (const line of output.split(/\r?\n/)) {
     const parts = line.split(',').map((part) => part.trim()).filter(Boolean);
     if (parts.length < 3) continue;
+    // Con `memory.used` en la consulta llegan nombre, total, usado y libre; sin
+    // él (consultas viejas) sólo total y libre, y el usado queda desconocido.
+    const withUsed = parts.length >= 4;
     const free = Number(parts[parts.length - 1]);
-    const total = Number(parts[parts.length - 2]);
+    const used = withUsed ? Number(parts[parts.length - 2]) : undefined;
+    const total = Number(parts[parts.length - (withUsed ? 3 : 2)]);
     if (!Number.isFinite(free) || !Number.isFinite(total) || total <= 0) continue;
     vramTotalMb += total;
     vramFreeMb += free;
+    if (used !== undefined && Number.isFinite(used)) vramUsedMb = (vramUsedMb ?? 0) + used;
     gpuCount += 1;
-    if (!gpuName) gpuName = parts.slice(0, parts.length - 2).join(', ');
+    if (!gpuName) gpuName = parts.slice(0, parts.length - (withUsed ? 3 : 2)).join(', ');
   }
-  return { vramTotalMb, vramFreeMb, ...(gpuName ? { gpuName } : {}), gpuCount };
+  return {
+    vramTotalMb,
+    vramFreeMb,
+    ...(vramUsedMb !== undefined ? { vramUsedMb } : {}),
+    ...(gpuName ? { gpuName } : {}),
+    gpuCount,
+  };
 }
 
 /**
@@ -133,7 +149,7 @@ export function detectLocalHardware(deps: LocalHardwareDeps = {}): LocalHardware
   }
   try {
     const output = exec('nvidia-smi', [
-      '--query-gpu=name,memory.total,memory.free',
+      '--query-gpu=name,memory.total,memory.used,memory.free',
       '--format=csv,noheader,nounits',
     ]);
     const gpus = parseNvidiaSmi(output);
@@ -203,6 +219,32 @@ export function estimateKvCacheMb(profile: GgufProfile | null, context: number):
 }
 
 /**
+ * VRAM que ocupa un runtime ya cargado: capas densas, caché KV del contexto,
+ * contexto CUDA y las capas de expertos que tiene en GPU. El reparto la suma a
+ * la libre cuando ese proceso va a reiniciarse, para no proponer 0 capas contra
+ * un modelo que se va a cerrar.
+ */
+export function estimateLoadedRuntimeVramMb(
+  profile: GgufProfile,
+  loaded: { context: number; cpuMoeLayers?: number }
+): number {
+  const expertLayers = Math.max(
+    0,
+    profile.expertLayerCount - Math.max(0, loaded.cpuMoeLayers ?? 0)
+  );
+  const perLayerMb =
+    profile.expertLayerCount > 0
+      ? (mb(profile.expertBytes) / profile.expertLayerCount) * EXPERT_LAYER_VRAM_OVERHEAD
+      : 0;
+  return Math.round(
+    mb(profile.denseBytes) +
+      estimateKvCacheMb(profile, loaded.context) +
+      RUNTIME_VRAM_MB +
+      expertLayers * perLayerMb
+  );
+}
+
+/**
  * Capas de expertos que caben en la GPU una vez reservadas las densas, la caché
  * KV del contexto, el contexto CUDA y ~2,5 GB libres. Un MoE que no entra en
  * RAM también llena la VRAM así: mandarlo entero a CPU dejaba media GPU sin uso
@@ -245,10 +287,38 @@ export function proposeLocalRuntimeTuning(input: {
    * KV de 8K ocupa un cuarto que el de 32K y esa VRAM paga capas en GPU.
    */
   context?: number;
+  /**
+   * VRAM que ocupa un runtime ya cargado y que quedará libre al reiniciarse. Sin
+   * esto el reparto mide contra la VRAM libre con el modelo dentro y manda todas
+   * las capas de expertos a RAM.
+   */
+  reclaimVramMb?: number;
 }): LocalRuntimeProposal {
   const { profile, hardware } = input;
   const notes: string[] = [];
-  const vramMb = hardware.vramFreeMb ?? hardware.vramTotalMb;
+  const measuredVramMb = hardware.vramFreeMb ?? hardware.vramTotalMb;
+  const capacityVramMb = hardware.vramTotalMb ?? measuredVramMb;
+  const reclaimVramMb = Math.max(0, Math.round(Number(input.reclaimVramMb) || 0));
+  // El hueco del runtime se suma a la VRAM libre, sin pasar del total físico menos
+  // la reserva del sistema: es una estimación, no una medida del proceso.
+  const vramMb =
+    measuredVramMb === undefined
+      ? undefined
+      : reclaimVramMb > 0
+        ? Math.max(
+            measuredVramMb,
+            Math.min(
+              measuredVramMb + reclaimVramMb,
+              (capacityVramMb ?? measuredVramMb + reclaimVramMb) - VRAM_RESERVE_MB
+            )
+          )
+        : measuredVramMb;
+  if (reclaimVramMb > 0 && vramMb !== undefined) {
+    notes.push(
+      `El runtime cargado libera ~${reclaimVramMb} MB de VRAM al reiniciarse: el reparto cuenta ` +
+        `${Math.round(vramMb)} MB disponibles.`
+    );
+  }
   const usableVramMb =
     vramMb && vramMb > 0
       ? Math.max(0, vramMb * (1 - VRAM_RESERVE_RATIO) - VRAM_RESERVE_MB)
@@ -258,7 +328,8 @@ export function proposeLocalRuntimeTuning(input: {
   // el reparto tiene que contar el KV de 8K y no el de 32K, o la GPU queda con
   // el hueco de una capa de expertos sin usar.
   const requestedContext = Math.round(Number(input.context) || 0);
-  let context = requestedContext > 0 ? requestedContext : contextFor(vramMb, hardware.ramTotalGb);
+  let context =
+    requestedContext > 0 ? requestedContext : contextFor(capacityVramMb, hardware.ramTotalGb);
   if (profile?.contextLength && context > profile.contextLength) {
     context = profile.contextLength;
     notes.push(`Contexto acotado a ${profile.contextLength} tokens, el máximo que declara el GGUF.`);
