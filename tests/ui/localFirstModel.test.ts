@@ -87,17 +87,67 @@ describe('arranque local-first', () => {
     expect(pickLocalGgufModel(null)).toBeNull();
   });
 
-  test('si LM Studio/Ollama no responden pero el runtime GGUF está cargado, gana el GGUF', async () => {
+  test('prefiere el id real del catálogo aunque el archivo esté en una subcarpeta', () => {
+    const catalog = live({ local: { available: true } }, [
+      { id: 'local/models/Qwen2.5-7B-Instruct-Q4_K_M.gguf', provider: 'local' as const, name: 'Qwen2.5-7B-Instruct-Q4_K_M.gguf' },
+    ]);
+
+    expect(
+      pickLocalGgufModel({ state: 'running', model: 'Qwen2.5-7B-Instruct-Q4_K_M.gguf' }, catalog)
+    ).toBe('local/models/Qwen2.5-7B-Instruct-Q4_K_M.gguf');
+  });
+
+  test('no inventa un id cuando el catálogo no tiene ese archivo', () => {
+    const catalog = live({ local: { available: true } }, [
+      { id: 'local/otro-modelo.gguf', provider: 'local' as const, name: 'otro-modelo.gguf' },
+    ]);
+
+    expect(
+      pickLocalGgufModel({ state: 'running', model: 'Qwen2.5-7B-Instruct-Q4_K_M.gguf' }, catalog)
+    ).toBeNull();
+  });
+
+  test('si el catálogo falló y sólo respondió el runtime, usa el id canónico', () => {
+    expect(
+      pickLocalGgufModel({ state: 'running', model: 'Qwen2.5-7B-Instruct-Q4_K_M.gguf' }, null)
+    ).toBe('local/Qwen2.5-7B-Instruct-Q4_K_M.gguf');
+  });
+
+  test('si LM Studio/Ollama no responden pero el runtime GGUF está cargado, gana el id del catálogo', async () => {
     const fetchMock = vi.fn(async (url: string) => {
       if (String(url).includes('/api/local-models/runtime')) {
         return { ok: true, json: async () => ({ success: true, state: 'running', model: 'Qwen2.5-7B-Instruct-Q4_K_M.gguf' }) } as Response;
       }
-      return { ok: true, json: async () => live({}, []) } as Response;
+      return {
+        ok: true,
+        json: async () =>
+          live({ local: { available: true } }, [
+            { id: 'local/Qwen2.5-7B-Instruct-Q4_K_M.gguf', provider: 'local' as const, name: 'Qwen2.5-7B-Instruct-Q4_K_M.gguf' },
+          ]),
+      } as Response;
     });
     vi.stubGlobal('fetch', fetchMock);
 
     await expect(probeLocalFirstModel()).resolves.toBe('local/Qwen2.5-7B-Instruct-Q4_K_M.gguf');
     expect(localStorage.getItem(LOCAL_FIRST_KEY)).toBe('1');
+  });
+
+  test('la sonda usa el id del catálogo también cuando el GGUF está en una subcarpeta', async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (String(url).includes('/api/local-models/runtime')) {
+        return { ok: true, json: async () => ({ success: true, state: 'running', model: 'Qwen2.5-7B-Instruct-Q4_K_M.gguf' }) } as Response;
+      }
+      return {
+        ok: true,
+        json: async () =>
+          live({ local: { available: true } }, [
+            { id: 'local/models/Qwen2.5-7B-Instruct-Q4_K_M.gguf', provider: 'local' as const, name: 'Qwen2.5-7B-Instruct-Q4_K_M.gguf' },
+          ]),
+      } as Response;
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(probeLocalFirstModel()).resolves.toBe('local/models/Qwen2.5-7B-Instruct-Q4_K_M.gguf');
   });
 
   test('con la selección en el default y un local levantado, devuelve ese modelo y marca el arranque', async () => {

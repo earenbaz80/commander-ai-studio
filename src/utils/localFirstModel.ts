@@ -52,13 +52,38 @@ export function pickLocalModel(live: LiveCatalog | null | undefined): string | n
 /**
  * Modelo GGUF que el runtime de llama.cpp tiene cargado ahora. Se arranca desde
  * el panel de modelos locales, no desde LM Studio/Ollama, así que se consulta
- * aparte. El id es el mismo que usa el catálogo: `local/<archivo>`.
+ * aparte.
+ *
+ * El id lo manda el catálogo: un id inventado (`local/<archivo>`) puede no
+ * existir en el selector si el archivo vive en otra ruta o el nombre no
+ * coincide. Se busca la entrada real por nombre de archivo; sólo sin catálogo
+ * se usa el id canónico como último recurso.
  */
-export function pickLocalGgufModel(status: LocalRuntimeStatus | null | undefined): string | null {
+export function pickLocalGgufModel(
+  status: LocalRuntimeStatus | null | undefined,
+  live?: LiveCatalog | null
+): string | null {
   if (!status || status.state !== 'running') return null;
   const name = typeof status.model === 'string' ? status.model.trim() : '';
   const base = name.split(/[\\/]/).pop();
-  return base ? `local/${base}` : null;
+  if (!base) return null;
+
+  const catalog = Array.isArray(live?.models) ? live.models : [];
+  const localEntries = catalog.filter(
+    (entry) => entry.provider === 'local' || String(entry.id || '').startsWith('local/')
+  );
+  const sameFile = (id: unknown) =>
+    String(id || '')
+      .split(/[\\/]/)
+      .pop()
+      ?.toLowerCase() === base.toLowerCase();
+  const match = localEntries.find((entry) => sameFile(entry.id));
+  if (match?.id) return match.id;
+
+  // Sin catálogo (la sonda falló) el nombre del archivo es la única pista y el
+  // id canónico es el que usaría `/api/models/live`. Con catálogo conocido y
+  // sin entrada para este archivo, no se preselecciona algo fuera del selector.
+  return live ? null : `local/${base}`;
 }
 
 /** Lee la selección guardada; acepta el string plano y el JSON de `saveToStorage`. */
@@ -120,7 +145,7 @@ export async function probeLocalFirstModel(
     // arranque. Si las dos fallaron, el flag no se toca y se reintenta.
     if (!live && !runtime) return null;
     localStorage.setItem(LOCAL_FIRST_KEY, '1');
-    return pickLocalModel(live) ?? pickLocalGgufModel(runtime);
+    return pickLocalModel(live) ?? pickLocalGgufModel(runtime, live);
   } catch {
     return null;
   }
