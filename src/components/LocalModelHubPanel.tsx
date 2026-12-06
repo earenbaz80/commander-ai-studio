@@ -122,6 +122,8 @@ export const LocalModelHubPanel: React.FC<LocalModelHubPanelProps> = ({
   const seenCompleted = useRef<Set<string>>(new Set());
   /** El usuario fijó --n-cpu-moe a mano: el reparto derivado del contexto no lo pisa. */
   const moeEdited = useRef(false);
+  /** Último contexto pedido por modelo para el que ya se recalculó el reparto. */
+  const requestedContext = useRef<{ model: string; context: number } | null>(null);
 
   const refreshLibrary = useCallback(async () => {
     try {
@@ -244,9 +246,14 @@ export const LocalModelHubPanel: React.FC<LocalModelHubPanelProps> = ({
     if (!runtimeModel || !proposal) return;
     const value = Math.round(Number(context));
     if (!Number.isFinite(value) || value <= 0) return;
-    if (proposal.proposed.context === value) return;
+    // Se compara con el contexto pedido, no con el que devolvió el servidor: si
+    // lo acota (máximo del GGUF o 8K en modo streaming), el devuelto no coincide
+    // nunca y el efecto volvía a pedir la propuesta cada 250 ms sin parar.
+    const last = requestedContext.current;
+    if (last && last.model === runtimeModel && last.context === value) return;
     let alive = true;
     const timer = window.setTimeout(() => {
+      requestedContext.current = { model: runtimeModel, context: value };
       void (async () => {
         try {
           const res = await fetch(

@@ -62,9 +62,9 @@ const proposal = (context: number, cpuMoeLayers: number) => ({
 });
 
 /** Servidor falso: la propuesta se recalcula con el contexto que pide el panel. */
-function setup() {
+function setup(options: { clampContextTo?: number } = {}) {
   const starts: any[] = [];
-  globalThis.fetch = vi.fn(async (input: any, init?: any) => {
+  const fetchMock = vi.fn(async (input: any, init?: any) => {
     const url = String(input);
     if (url.startsWith('/api/local-models/hub/search')) return json({ success: true, models: [] });
     if (url === '/api/local-models') return json({ success: true, library: [record], downloads: [] });
@@ -73,7 +73,13 @@ function setup() {
       return json({ success: true, state: 'stopped', availability: { available: true } });
     }
     if (url.startsWith('/api/local-models/runtime/proposal')) {
-      const context = Number(new URL(url, 'http://local').searchParams.get('context')) || 32_768;
+      const asked = new URL(url, 'http://local').searchParams.get('context');
+      const requested = Number(asked) || 32_768;
+      // Como el servidor real: acota el contexto pedido (máximo del GGUF o 8K
+      // en streaming) y devuelve el efectivo, no el pedido.
+      const context = asked && options.clampContextTo
+        ? Math.min(requested, options.clampContextTo)
+        : requested;
       return json(proposal(context, context === 8_192 ? 40 : 41));
     }
     if (url === '/api/local-models/runtime/start') {
@@ -81,7 +87,8 @@ function setup() {
       return json({ success: true, state: 'running', context: 8_192, gpuLayers: 48, cpuMoeLayers: 40 });
     }
     return json({ success: false });
-  }) as unknown as typeof fetch;
+  });
+  globalThis.fetch = fetchMock as unknown as typeof fetch;
 
   render(
     <LocalModelHubPanel
@@ -91,7 +98,7 @@ function setup() {
       onRemoveDownloadedModel={() => {}}
     />
   );
-  return starts;
+  return { starts, fetchMock };
 }
 
 afterEach(() => {
@@ -102,7 +109,7 @@ afterEach(() => {
 
 describe('LocalModelHubPanel y el contexto pedido', () => {
   test('al pedir 8K recalcula el reparto y arranca sin fijar --n-cpu-moe', async () => {
-    const starts = setup();
+    const { starts } = setup();
     const ctx = await screen.findByLabelText('CTX');
     await waitFor(() => expect(ctx).toHaveValue('32768'));
 
@@ -124,7 +131,7 @@ describe('LocalModelHubPanel y el contexto pedido', () => {
   });
 
   test('si el usuario fija --n-cpu-moe a mano, se respeta al cambiar el contexto', async () => {
-    const starts = setup();
+    const { starts } = setup();
     const ctx = await screen.findByLabelText('CTX');
     await waitFor(() => expect(ctx).toHaveValue('32768'));
 
@@ -140,5 +147,26 @@ describe('LocalModelHubPanel y el contexto pedido', () => {
     await waitFor(() => expect(starts).toHaveLength(1));
     expect(String(starts[0].cpuMoeLayers)).toBe('45');
     expect(starts[0].context).toBe(8_192);
+  });
+
+  test('si el servidor acota el contexto, no vuelve a pedir la propuesta en bucle', async () => {
+    // En streaming el servidor acota a 8K: se piden 16K y devuelve 8K.
+    const { fetchMock } = setup({ clampContextTo: 8_192 });
+    const ctx = await screen.findByLabelText('CTX');
+    await waitFor(() => expect(ctx).toHaveValue('32768'));
+
+    const asked = () =>
+      fetchMock.mock.calls.filter(([input]) => String(input).includes('context=16384')).length;
+
+    fireEvent.change(ctx, { target: { value: '16384' } });
+    await waitFor(() => expect(screen.getByText(/8 de 48 capas/)).toBeTruthy(), {
+      timeout: 3_000,
+    });
+    expect(asked()).toBe(1);
+
+    // Comparar contra el contexto devuelto (8K) en vez del pedido (16K) pedía la
+    // propuesta cada 250 ms para siempre; con el guard por contexto pedido, una.
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    expect(asked()).toBe(1);
   });
 });
