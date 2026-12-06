@@ -72,6 +72,7 @@ import { CommandPalette } from './components/CommandPalette';
 import { NonoDock } from './features/nono/NonoDock';
 import { StatusBar } from './components/StatusBar';
 import { LmStudioLoadingNotice } from './components/LmStudioLoadingNotice';
+import { LocalStreamingNotice } from './components/LocalStreamingNotice';
 import { buildPaletteCommands } from './components/paletteCommands';
 import { listProjectFiles } from './utils/agentToolsApi';
 import { AGENT_FUNCTION_DECLARATIONS } from './agent/fnTools';
@@ -1925,6 +1926,11 @@ export default function App() {
         busy={isGenerating || agent.state.running || autonomousRunning}
         lang={lang as Language}
         onOpenProviderSettings={() => openSettings('proveedores')}
+      />
+      <LocalStreamingNotice
+        selectedModel={selectedModel}
+        busy={isGenerating || agent.state.running || autonomousRunning}
+        lang={lang as Language}
       />
       {/* Status bar Norton */}
       <StatusBar lang={lang as any} model={selectedModel} isGenerating={isGenerating || agent.state.running || autonomousRunning} />
