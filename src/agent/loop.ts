@@ -179,8 +179,6 @@ export class AgentLoop {
    * bucle del CLI: acá se podía cerrar «listo» sin correr nada tras editar.
    */
   private verifyGate = new VerifyGate();
-  /** Corrección del objetivo que deja un rechazo del gate de trabajo. */
-  private goalCorrection: string | null = null;
   /** Gate opt-in de trabajo aplicado: sin contrato no interviene. */
   private workGate = new WorkGate();
   private lifecycleFactory?: AgentLifecycleFactory;
@@ -308,7 +306,6 @@ export class AgentLoop {
     // modelo: sin reiniciarlo, una corrida nueva hereda los fallos de la anterior.
     this.noProgressSteps = 0;
     this.verifyGate = new VerifyGate();
-    this.goalCorrection = null;
     this.workGate.configure(task.workContract, task.cwd);
     this.modelTurns = 0;
     this.lifecycleClosing = null;
@@ -365,8 +362,8 @@ export class AgentLoop {
     this.repeats.clear();
     this.noProgressSteps = 0;
     this.verifyGate = new VerifyGate();
-    this.goalCorrection = null;
-    this.workGate.configure(task.workContract, task.cwd);
+    // La continuación retoma el mismo contrato: lo aplicado antes sigue valiendo.
+    this.workGate.configure(task.workContract, task.cwd, { preserveApplied: true });
     const { rules, mcpParts } = await this.prepare();
     this.modelTurns = 0;
     this.lifecycleClosing = null;
@@ -736,7 +733,7 @@ export class AgentLoop {
     // El rechazo no compite con el objetivo: lo corrige. El turno `system` da
     // el aviso en el historial y la corrección viaja en el propio OBJETIVO del
     // prompt, que es lo que el modelo lee primero y donde pedía cerrar.
-    this.goalCorrection = text;
+    this.workGate.setCorrection(text);
     this.pushTurn('system', text);
     return true;
   }
@@ -747,8 +744,9 @@ export class AgentLoop {
    */
   private promptGoal(): string {
     const base = this.task?.goal ?? '';
-    if (!this.goalCorrection) return base;
-    return `${base}\n\nCORRECCIÓN DEL OBJETIVO (gate de trabajo, prevalece sobre el enunciado anterior): ${this.goalCorrection}`;
+    const correction = this.workGate.correctionText();
+    if (!correction) return base;
+    return `${base}\n\nCORRECCIÓN DEL OBJETIVO (gate de trabajo, prevalece sobre el enunciado anterior): ${correction}`;
   }
 
   /**

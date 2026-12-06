@@ -9,7 +9,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TASKS } from '../evals/baselineTasks.js';
 import { runTask, type EvalTask } from '../evals/harness.js';
-import type { AgentStep } from '../src/agent/types.js';
+import { AgentLoop, type AgentLLMClient } from '../src/agent/loop.js';
+import { AgentOrchestrator } from '../src/agent/orchestrator.js';
+import type { AgentState, AgentStep, AgentTask } from '../src/agent/types.js';
 
 function task(id: string): EvalTask {
   const found = TASKS.find((candidate) => candidate.id === id);
@@ -249,4 +251,151 @@ test('T5 sin contrato revisa y cierra normalmente sin editar', async () => {
   assert.equal(outcome.stopReason, 'completed');
   assert.equal(outcome.passed, true, JSON.stringify(outcome.checks));
   assert.deepEqual(outcome.diffs ?? [], []);
+});
+
+/**
+ * Bucle real con tools simuladas: el LLM es un guion por turno y una escritura
+ * cuenta como aplicada. Sirve para mirar qué `OBJETIVO` recibe cada turno, que
+ * es lo que el replay del arnés no expone.
+ */
+function createContractLoop(
+  respond: (goal: string, turn: number) => { thought: string; calls?: Array<{ name: string; args: unknown }> }
+) {
+  const steps: AgentStep[] = [];
+  const goals: string[] = [];
+  let state: AgentState = { task: null, plan: [], steps: [], thinking: false, running: false };
+  const orchestrator = new AgentOrchestrator({
+    cwd: '.',
+    onStep: (step) => { steps.push(step); },
+    onPlanChange: () => {},
+    onStateChange: (s) => { state = s; },
+    approve: async () => ({ approved: true }),
+  });
+  // Sin servidor, las tools fallarían: se sustituye el límite de la tool para
+  // que las escrituras del guion queden como aplicadas.
+  (orchestrator as any).runTool = async (tool: string, input: any) => ({
+    ok: true,
+    data: { tool, path: input?.path ?? '' },
+  });
+  let turn = 0;
+  const answer = (ctx: { goal: string }) => {
+    goals.push(ctx.goal);
+    return respond(ctx.goal, ++turn);
+  };
+  const client: AgentLLMClient = {
+    callJson: async (ctx) => {
+      const res = answer(ctx);
+      return {
+        thought: res.thought,
+        finish: !res.calls?.length,
+        ...(res.calls?.length
+          ? { toolCalls: res.calls.map((_, i) => ({ id: `c-${turn}-${i}`, tool: 'fs.read', input: {} })) }
+          : {}),
+      };
+    },
+    callTools: async (ctx) => {
+      const res = answer(ctx);
+      return { thought: res.thought, calls: res.calls ?? [] };
+    },
+  };
+  const loop = new AgentLoop(orchestrator, 'gemini-2.0-flash', client);
+  return { loop, goals, steps, getState: () => state };
+}
+
+async function waitFor(predicate: () => boolean, timeoutMs = 10_000): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (predicate()) return true;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return predicate();
+}
+
+test('la corrección del objetivo desaparece cuando el contrato ya está satisfecho', async () => {
+  const { loop, goals, steps } = createContractLoop((_, turn) => {
+    if (turn === 1) return { thought: 'El cambio de maxLength ya está; lo doy por terminado.' };
+    if (turn === 2) {
+      return {
+        thought: 'El gate pide una edición aplicada: escribo la implementación y el test.',
+        calls: [
+          { name: 'fs_write', args: { path: 'slug.mjs', content: T2_NEW_SOURCE, overwrite: true } },
+          { name: 'fs_write', args: { path: 'slug.test.mjs', content: T2_NEW_TEST, overwrite: true } },
+        ],
+      };
+    }
+    if (turn === 3) return { thought: 'Ya está aplicado: la suite cubre la opción nueva.' };
+    if (turn === 4) {
+      return { thought: 'Corro la suite para verificar.', calls: [{ name: 'shell_run', args: { command: 'node --test' } }] };
+    }
+    return { thought: 'Verificado: cierro.' };
+  });
+  const agentTask: AgentTask = {
+    id: 'correccion-objetivo',
+    goal: 'Deja aplicada la opción maxLength en slug.mjs y cúbrela con un test.',
+    cwd: '.',
+    maxSteps: 30,
+    persistThread: false,
+    workContract: { requiredPaths: ['slug.mjs', 'slug.test.mjs'] },
+  };
+
+  await loop.start(agentTask);
+  assert.ok(await waitFor(() => loop.getCloseReason() !== null), 'la corrida no cerró');
+
+  assert.equal(loop.getCloseReason(), 'model', JSON.stringify(steps.map((s) => s.title)));
+  assert.ok(goals.length >= 3, `turnos insuficientes: ${goals.length}`);
+  assert.doesNotMatch(goals[0], /CORRECCIÓN DEL OBJETIVO/);
+  // Tras el rechazo, la corrección viaja en el objetivo del turno siguiente.
+  assert.match(goals[1], /CORRECCIÓN DEL OBJETIVO/);
+  assert.match(goals[1], /slug\.test\.mjs/);
+  // Con las dos rutas aplicadas, la corrección ya no se repite: el estado del
+  // gate es su único dueño y no deja texto contradiciendo al propio contrato.
+  assert.doesNotMatch(goals[2], /CORRECCIÓN DEL OBJETIVO/);
+  assert.equal(steps.filter((step) => step.title === 'Gate de trabajo').length, 1);
+});
+
+test('resume no olvida las ediciones aplicadas antes de la interrupción', async () => {
+  const { loop, steps, getState } = createContractLoop((_, turn) => {
+    if (turn === 1) {
+      return {
+        thought: 'Aplico el cambio en slug.mjs.',
+        calls: [{ name: 'fs_write', args: { path: 'slug.mjs', content: T2_NEW_SOURCE, overwrite: true } }],
+      };
+    }
+    return { thought: 'Ya está aplicado: cierro.' };
+  });
+  const agentTask: AgentTask = {
+    id: 'resume-gate',
+    goal: 'Deja aplicado el cambio en slug.mjs.',
+    cwd: '.',
+    // Alcanza para editar pero no para cerrar: la corrida se corta después de
+    // la escritura, que es la que tiene que sobrevivir al `resume`. El paso
+    // «Inicio» y el razonamiento ya consumen dos, y el presupuesto de tools es
+    // la mitad de lo que queda: con 4 alcanza para una escritura.
+    maxSteps: 4,
+    persistThread: false,
+    workContract: { requiredPaths: ['slug.mjs'] },
+  };
+
+  await loop.start(agentTask);
+  assert.ok(await waitFor(() => !getState().running), 'la primera corrida no se detuvo');
+  assert.equal(
+    loop.getCloseReason(),
+    'cap',
+    `detalle: ${loop.getCloseDetail()} · pasos: ${JSON.stringify(steps.map((s) => `${s.type}/${s.title}`))}`
+  );
+  const beforeResume = steps.length;
+
+  await loop.resume({ ...agentTask, maxSteps: 8 });
+  assert.ok(
+    await waitFor(() => loop.getCloseReason() === 'model' || loop.getCloseReason() === 'gate'),
+    'la continuación no cerró'
+  );
+
+  // Lo aplicado antes del corte sigue valiendo: no vuelve a exigir slug.mjs.
+  assert.equal(loop.getCloseReason(), 'model', JSON.stringify(steps.slice(beforeResume).map((s) => s.title)));
+  assert.equal(
+    steps.slice(beforeResume).filter((step) => step.title === 'Gate de trabajo').length,
+    0,
+    'la continuación no debe reabrir el gate por trabajo ya aplicado'
+  );
 });

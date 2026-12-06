@@ -21,20 +21,34 @@ export class WorkGate {
   private root = '.';
   private applied = new Set<string>();
   private refusals = 0;
+  /** Último rechazo; sólo vale mientras el contrato siga abierto. */
+  private correction: string | null = null;
 
   constructor(contract?: WorkContract | null, root?: string) {
     this.configure(contract, root);
   }
 
-  /** Reinicia el gate para una corrida nueva (o una continuación). */
-  configure(contract?: WorkContract | null, root?: string): void {
+  /**
+   * Prepara el gate para una corrida.
+   *
+   * `preserveApplied` lo usa `resume`: una continuación retoma el mismo
+   * contrato y no puede olvidar lo que ya se aplicó en disco, o vuelve a exigir
+   * trabajo hecho y puede cerrar `gate` con la tarea completa. Las corridas
+   * nuevas no lo pasan: ahí el estado arranca limpio.
+   */
+  configure(
+    contract?: WorkContract | null,
+    root?: string,
+    options: { preserveApplied?: boolean } = {}
+  ): void {
     this.contract =
       contract && Array.isArray(contract.requiredPaths) && contract.requiredPaths.length > 0
         ? { requiredPaths: [...contract.requiredPaths] }
         : null;
     this.root = root ?? '.';
-    this.applied.clear();
+    if (!options.preserveApplied) this.applied.clear();
     this.refusals = 0;
+    this.correction = null;
   }
 
   /** Una tarea sin contrato no tiene gate de trabajo. */
@@ -58,6 +72,20 @@ export class WorkGate {
 
   needsWork(): boolean {
     return this.missing().length > 0;
+  }
+
+  /** Recuerda el rechazo para corregir el OBJETIVO del próximo turno. */
+  setCorrection(text: string): void {
+    this.correction = text;
+  }
+
+  /**
+   * Corrección vigente del objetivo; `null` cuando el contrato ya está
+   * satisfecho. El texto viejo no se repite: seguiría diciendo que la edición
+   * no existe después de aplicarla.
+   */
+  correctionText(): string | null {
+    return this.needsWork() ? this.correction : null;
   }
 
   /** Suma un cierre rechazado y devuelve el total. */
