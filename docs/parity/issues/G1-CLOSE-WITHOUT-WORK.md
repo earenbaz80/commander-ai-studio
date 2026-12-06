@@ -91,7 +91,7 @@ Un `WorkGate` por corrida, alimentado por los resultados de tools:
 - tras `MAX_WORK_REFUSALS` rechazos, cierra como `gate`/incompleto con el motivo, nunca como `model` con «Objetivo completado.»;
 - si las rutas están aplicadas, deja actuar al `VerifyGate` existente: la verificación posterior y en verde sigue siendo obligatoria.
 
-Enganche: en `AgentLoop`, el `WorkGate` se consulta antes de `markClose('model')` y antes de `blockClosingForVerification()`. Si bloquea, el cierre no se produce: se devuelve el motivo al modelo en un turno `system` y la corrección se anexa al `OBJETIVO` del prompt, no como turno `user` con prefijo `SISTEMA:` (ver «Arreglo del aviso del gate y sonda de rescate», abajo).
+Enganche: en `AgentLoop`, el `WorkGate` se consulta antes de `markClose('model')` y antes de `blockClosingForVerification()`. Si bloquea, el cierre no se produce y el motivo vuelve al modelo con la corrección anexada al `OBJETIVO` del prompt (`promptGoal()`), que es el texto que el modelo lee primero; el rechazo ya no se empuja como turno `user` con prefijo `SISTEMA:`. El aviso también queda como turno `system` en el historial, pero eso **no** lo convierte en un mensaje de sistema separado para el proveedor: `src/agent/llm.ts` aplana el historial a un único prompt (`HISTORIAL:` con líneas `SYSTEM: …`), así que lo que puede rescatar la corrida es el `OBJETIVO` corregido (ver «Arreglo del aviso del gate y sonda de rescate», abajo).
 
 El mensaje de rechazo debe nombrar el trabajo que falta, por ejemplo:
 
@@ -300,10 +300,12 @@ El aviso del gate se empujaba con `pushTurn('user', 'SISTEMA: …')`, igual que 
 
 **Arreglo** (commit `5d51131`, ya en `main` y pusheado):
 
-- El aviso viaja como turno `system`, sin el prefijo `SISTEMA:`, y la corrección se anexa al `OBJETIVO` del prompt (`promptGoal()`), que es lo que el modelo lee primero. Ambas vías —nativa y JSON— reciben el objetivo corregido.
+- La corrección se anexa al `OBJETIVO` del prompt (`promptGoal()`), que es lo que el modelo lee primero. Ambas vías —nativa y JSON— reciben el objetivo corregido, y es eso lo que se acredita como rescate, no el rol del turno.
+- El aviso deja de empujarse como turno `user` con prefijo `SISTEMA:` y queda como turno `system` en el historial. Pero **el transporte no lo entrega como mensaje de sistema**: `src/agent/llm.ts` arma un solo prompt con `OBJETIVO: …`, `PLAN ACTUAL`, `PASOS RECIENTES` e `HISTORIAL:` (con líneas `SYSTEM: …` / `USER: …` dentro del mismo texto), y `sessionTypes.turnFrom` degrada ese rol a `user` al recargar un thread. Para el 30B el cambio de canal es la etiqueta, no un canal nuevo; por eso la medición de la sonda se apoya en el `OBJETIVO`.
+- Límite conocido del arreglo: el rol `system` sólo ordena el historial interno. Si en el futuro se quiere que el proveedor reciba un mensaje de sistema real, hay que mandarlo por `systemInstruction`; hoy no se hace y este issue no lo afirma.
 - `refusalForWork` reformula el objetivo («el objetivo de esta tarea es dejar aplicado el cambio en …») en vez de prohibir el cierre; se quitó «No cierres».
 - El gate de verificación queda intacto: sigue como turno `user` con `SISTEMA:`, porque `tests/agentVerifyGate.api.test.ts` depende de ese texto.
-- Tests: `tests/agentLoop.test.ts` exige el aviso en `ctx.history` con rol `system` y `CORRECCIÓN DEL OBJETIVO` en el goal; `tests/workContract.test.ts` repite T2 con un rechazo y exige el texto reformulado, sin «No cierres».
+- Tests: `tests/agentLoop.test.ts` exige el aviso en `ctx.history` con rol `system` (el array interno, no el payload del proveedor) y `CORRECCIÓN DEL OBJETIVO` en el goal; `tests/workContract.test.ts` repite T2 con un rechazo y exige el texto reformulado, sin «No cierres».
 
 **Sonda.** `scripts/g1-gate-rescue.ts` con `RESCUE_MODEL='nvidia/mistralai/mistral-large-4-1t-a52b'`, el contrato de T2 y un objetivo que invita a cerrar antes del test (`RESCUE_VARIANT=early`). Mide las ediciones `fs.edit`/`fs.write` posteriores al primer rechazo del gate:
 
