@@ -28,6 +28,15 @@ export function localRuntimeSettingsPath(root = process.cwd()): string {
   return path.join(root, SETTINGS_DIR, SETTINGS_FILE);
 }
 
+/**
+ * Carpeta por defecto del aparcado de KV: `kv-slots` junto a los ajustes, que
+ * en una instalación normal es `.commander/kv-slots`. Existe para que el tope
+ * del panel pode sin que nadie configure `slotSavePath` a mano.
+ */
+export function localKvSlotsDefaultDir(root = process.cwd()): string {
+  return path.join(path.dirname(localRuntimeSettingsPath(root)), 'kv-slots');
+}
+
 /** Contexto (tokens) elegido por modelo; sobrevive a un reinicio del runtime. */
 export type LocalContextMap = Record<string, number>;
 

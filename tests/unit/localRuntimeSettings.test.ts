@@ -8,6 +8,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
   LOCAL_RUNTIME_SETTINGS_ENV,
+  localKvSlotsDefaultDir,
   localRuntimeSettingsPath,
   readLocalContextFor,
   readLocalContexts,
@@ -31,6 +32,11 @@ afterEach(() => {
 });
 
 describe('ajustes persistidos del runtime', () => {
+  test('la carpeta por defecto del aparcado vive junto a los ajustes', () => {
+    const root = tempDir();
+    expect(localKvSlotsDefaultDir(root)).toBe(path.join(root, '.commander', 'kv-slots'));
+  });
+
   test('guarda y relee el último set, incluido jinja apagado', () => {
     const root = tempDir();
     const written = writeLocalRuntimeTuning(

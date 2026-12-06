@@ -988,8 +988,8 @@ export const LocalModelHubPanel: React.FC<LocalModelHubPanelProps> = ({
                   onChange={(event) => setKvCapGb(event.target.value)}
                   inputMode="decimal"
                   title={L(
-                    'Máximo de disco para los slots KV aparcados (por defecto 8 GB). Se aplica sin reiniciar el motor.',
-                    'Maximum disk for parked KV slots (8 GB by default). Applies without restarting the engine.'
+                    'Disco para los slots KV aparcados (8 GB por defecto). Se aplica sin reiniciar el motor; sin otra carpeta se guardan en .commander/kv-slots.',
+                    'Disk for parked KV slots (8 GB by default). Applies without restarting the engine; without another folder they go to .commander/kv-slots.'
                   )}
                   className="min-w-0 w-full border border-[var(--nc-border-light)] bg-[var(--nc-bg-main)] px-1 py-1 text-[10px] text-white outline-none"
                 />

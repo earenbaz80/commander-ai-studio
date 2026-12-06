@@ -131,6 +131,11 @@ creación de la carpeta al arrancar, y `saveSlot`/`restoreSlot` sobre
 aplana (`../x` → `x`) y se rechaza cualquier cosa que no sea letras, números,
 `. _ -`.
 
+Sin `slotSavePath` configurado se usa `.commander/kv-slots`, junto a los ajustes
+(o `kv-slots` junto al archivo si `COMMANDER_LOCAL_RUNTIME_SETTINGS` apunta a
+otro sitio), así que el aparcado y su poda funcionan desde el primer arranque
+sin editar el JSON a mano.
+
 Medición con 8K, prompt de ~1 113 tokens y el mismo bench de código:
 
 | Caso | Prompt tokens | Computados | Reutilizado | Prefill |
@@ -207,6 +212,8 @@ estado del runtime muestra el valor vigente. Subir el umbral a 1 024 reduciría 
 la mitad las escrituras a cambio de restaurar prefijos algo más viejos.
 El tope se aplica en el acto: al guardarlo se poda con el valor nuevo y al
 arrancar el server se poda con el tope guardado, sin esperar a otro aparcado.
+Esa poda usa la carpeta por defecto (`.commander/kv-slots`) cuando no hay
+`slotSavePath`, así que el tope no queda inerte en una instalación nueva.
 
 ## 4. Fase 2 — motor con caché de expertos (paridad real)
 

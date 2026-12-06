@@ -182,6 +182,7 @@ import {
 import { scoreRuntimeAsset, selectCudartAsset } from './src/lib/localRuntimeRelease';
 import { fetchChatWithOverflowRetry } from './src/lib/localPromptOverflow';
 import {
+  localKvSlotsDefaultDir,
   readLocalContextFor,
   readLocalRuntimeTuning,
   sanitizeLocalRuntimeTuning,
@@ -4567,7 +4568,9 @@ async function settleKvParks(): Promise<void> {
 /** Carpeta de slots vigente: la del runtime cargado o la de los settings. */
 function localKvSlotsDir(): string | null {
   const configured =
-    localLlamaRuntime.getStatus().slotSavePath ?? lastLocalRuntimeTuning.slotSavePath;
+    localLlamaRuntime.getStatus().slotSavePath ??
+    lastLocalRuntimeTuning.slotSavePath ??
+    localKvSlotsDefaultDir();
   return configured ? path.resolve(configured) : null;
 }
 
@@ -4930,6 +4933,9 @@ app.post('/api/local-models/runtime/start', async (req, res) => {
       context,
       gpuLayers,
       ...effectiveTuning,
+      // Sin carpeta explícita el aparcado usa la de por defecto: el tope del
+      // panel tiene que poder podar sin editar los ajustes a mano.
+      slotSavePath: effectiveTuning.slotSavePath ?? localKvSlotsDefaultDir(),
     });
     if (result.success) {
       // Se guarda el contexto efectivo (puede venir acotado por el GGUF) para el
@@ -5072,6 +5078,9 @@ async function ensureLocalRuntimeFor(
     context,
     gpuLayers,
     ...merged,
+    // Igual que el arranque desde el panel: sin carpeta explícita, la de por
+    // defecto, para que el chat también aparque y el tope pode.
+    slotSavePath: merged.slotSavePath ?? localKvSlotsDefaultDir(),
   });
   if (result.success) {
     rememberLocalRuntimePlan(modelPath, context, gpuLayers, merged.cpuMoeLayers, proposal);

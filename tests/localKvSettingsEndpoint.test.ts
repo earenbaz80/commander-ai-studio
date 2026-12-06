@@ -3,8 +3,9 @@
  * cambiarlo por HTTP, sin esperar a que el runtime aparque otro slot.
  *
  * Este archivo levanta su propio server (arnés `spawnServer`, puerto efímero)
- * porque necesita un `COMMANDER_LOCAL_RUNTIME_SETTINGS` y una carpeta de slots
- * temporales: el server compartido escribe en los settings reales del repo.
+ * porque necesita un `COMMANDER_LOCAL_RUNTIME_SETTINGS` temporal: el server
+ * compartido escribe en los settings reales del repo. Los slots van a la
+ * carpeta por defecto, junto a esos ajustes, sin declarar `slotSavePath`.
  */
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -28,7 +29,8 @@ function makeSlot(name: string, mtimeMs: number): void {
 
 before(async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-kv-cap-'));
-  slots = path.join(dir, 'slots');
+  // Sin `slotSavePath`: la poda tiene que usar `kv-slots` junto a los ajustes.
+  slots = path.join(dir, 'kv-slots');
   settings = path.join(dir, 'local-runtime.json');
   fs.mkdirSync(slots);
   // 4 slots de 1 MiB; kv-0 es el más viejo y kv-3 el más reciente.
@@ -37,11 +39,7 @@ before(async () => {
     makeSlot(`kv-${index}.bin`, now - (4 - index) * 60_000);
   }
   // Tope de 3 MiB: al arrancar debe caer el más viejo.
-  fs.writeFileSync(
-    settings,
-    JSON.stringify({ slotSavePath: slots, kvSlotsMaxBytes: 3 * MIB }),
-    'utf8'
-  );
+  fs.writeFileSync(settings, JSON.stringify({ kvSlotsMaxBytes: 3 * MIB }), 'utf8');
   srv = await spawnServer({ env: { COMMANDER_LOCAL_RUNTIME_SETTINGS: settings } });
 });
 
@@ -50,7 +48,7 @@ after(async () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('al arrancar poda los slots con el tope guardado', () => {
+test('al arrancar poda la carpeta por defecto con el tope guardado', () => {
   assert.deepEqual(fs.readdirSync(slots).sort(), ['kv-1.bin', 'kv-2.bin', 'kv-3.bin']);
 });
 
