@@ -22,6 +22,8 @@ Requiere Node.js 22.13+ (el backend usa `node:sqlite`).
 3. `npm run dev` → http://localhost:3283 (el script fija `PORT=3283`; un `PORT` exportado no lo cambia)
 4. Checks: `npm run lint`, `npm test` ([suite Vitest](#suite-de-tests-vitest)), `npm run test:node` ([suite node y server compartido](#suite-de-tests-node))
 
+**Modelos locales primero.** En el primer arranque, si LM Studio u Ollama están levantados —o el runtime de llama.cpp tiene un GGUF cargado—, la app preselecciona el modelo local en vez de Gemini (LM Studio primero, después Ollama, Strata con un modelo cargado y por último el GGUF del runtime). Si ninguno responde, queda Gemini. La sonda corre una sola vez por navegador, no usa modelos guardados en caché de servidores apagados y no pisa un modelo que elijas después; el modelo local elegido se puede cambiar desde el selector como cualquier otro.
+
 ### CLI instalable
 
 `npm run build:cli` empaqueta `bin/commander.ts` en `cli-dist/commander.mjs`

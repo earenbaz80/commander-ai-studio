@@ -4,9 +4,10 @@
  * Manages: messages, mode, selectedModel, selectedProvider, parameters, promptTitle
  */
 /* eslint-disable react-refresh/only-export-components */
-import { createContext, useContext, useReducer, useEffect, useCallback, ReactNode } from 'react';
+import { createContext, useContext, useReducer, useEffect, useCallback, useRef, ReactNode } from 'react';
 import type { StudioMode, ProviderType, ParameterConfig, ChatMessage, DownloadedLocalModel, HistorySession } from '../types/studio';
 import { DEFAULT_MODEL, runDefaultModelMigration } from '../utils/defaultModel';
+import { probeLocalFirstModel } from '../utils/localFirstModel';
 import { detectProvider } from '../lib/aiProviders';
 import { DEFAULT_PARAMETERS } from '../hooks/useTabs';
 
@@ -285,6 +286,23 @@ export function ChatStoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     saveToStorage('ai_studio_selected_model', state.selectedModel);
   }, [state.selectedModel]);
+
+  // Arranque local-first: si hay LM Studio u Ollama levantado y la selección
+  // sigue siendo el default, se preselecciona su modelo. El ref evita pisar un
+  // modelo que el usuario elija mientras la sonda está en vuelo.
+  const selectedModelRef = useRef(state.selectedModel);
+  useEffect(() => {
+    selectedModelRef.current = state.selectedModel;
+  }, [state.selectedModel]);
+  useEffect(() => {
+    let cancelled = false;
+    void probeLocalFirstModel().then((model) => {
+      if (!model || cancelled) return;
+      if (selectedModelRef.current !== DEFAULT_MODEL) return;
+      dispatch({ type: 'SET_SELECTED_MODEL', payload: model });
+    });
+    return () => { cancelled = true; };
+  }, []);
 
   // Persist prompt title
   useEffect(() => {
