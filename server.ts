@@ -174,7 +174,12 @@ import {
 } from './src/lib/localRuntimeProposal';
 import { scoreRuntimeAsset, selectCudartAsset } from './src/lib/localRuntimeRelease';
 import { fetchChatWithOverflowRetry } from './src/lib/localPromptOverflow';
-import { readLocalRuntimeTuning, writeLocalRuntimeTuning } from './src/lib/localRuntimeSettings';
+import {
+  readLocalContextFor,
+  readLocalRuntimeTuning,
+  writeLocalContextFor,
+  writeLocalRuntimeTuning,
+} from './src/lib/localRuntimeSettings';
 
 dotenv.config();
 
@@ -4512,6 +4517,7 @@ function detectLlamaBinary(): string | null {
   return binaries.server || binaries.cli || null;
 }
 
+
 app.get('/api/local-models', (_req, res) => {
   try {
     const library = listLocalModelRecords(localModelsDir);
@@ -4683,8 +4689,10 @@ app.get('/api/local-models/runtime/proposal', (req, res) => {
     const profile = readGgufProfile(modelPath);
     const hardware = detectLocalHardware();
     // `context` es el que el panel tiene en el campo CTX: el reparto de expertos
-    // se deriva con ese KV, no con el del tramo de VRAM.
-    const context = Number(req.query.context) || 0;
+    // se deriva con ese KV, no con el del tramo de VRAM. Sin él se reutiliza el
+    // contexto guardado del modelo, que es lo que el panel muestra al elegirlo.
+    const context =
+      Number(req.query.context) || readLocalContextFor(path.basename(modelPath)) || 0;
     const proposal = proposeLocalRuntimeTuning({
       profile,
       hardware,
@@ -4720,7 +4728,10 @@ app.post('/api/local-models/runtime/start', async (req, res) => {
     // hueco para una capa de expertos más que el de 32K. La propuesta se calcula
     // siempre porque además describe el arranque que el chat anuncia (contexto
     // acotado y expertos por mmap en modo streaming).
-    const requestedContext = Number(req.body?.context) || 0;
+    // Si la petición no trae contexto se reutiliza el guardado del modelo: el 8K
+    // elegido en el panel sobrevive a un reinicio del runtime.
+    const requestedContext =
+      Number(req.body?.context) || readLocalContextFor(path.basename(modelPath)) || 0;
     const proposal = proposeLocalRuntimeTuning({
       profile: readGgufProfile(modelPath),
       hardware: detectLocalHardware(),
@@ -4749,6 +4760,9 @@ app.post('/api/local-models/runtime/start', async (req, res) => {
       ...effectiveTuning,
     });
     if (result.success) {
+      // Se guarda el contexto efectivo (puede venir acotado por el GGUF) para el
+      // siguiente arranque del mismo modelo.
+      if (requestedContext > 0) writeLocalContextFor(path.basename(modelPath), context);
       lastLocalRuntimeTuning = writeLocalRuntimeTuning(effectiveTuning);
       rememberLocalRuntimePlan(
         modelPath,
@@ -4822,7 +4836,9 @@ async function ensureLocalRuntimeFor(
   if (current.state === 'running' && current.modelPath === path.resolve(modelPath)) {
     return { success: true };
   }
-  const requestedContext = Number(options.context) || 0;
+  // El chat manda su ventana si la fijó; si no, se reutiliza la del panel.
+  const requestedContext =
+    Number(options.context) || readLocalContextFor(path.basename(modelPath)) || 0;
   const proposal = proposeLocalRuntimeTuning({
     profile: readGgufProfile(modelPath),
     hardware: detectLocalHardware(),

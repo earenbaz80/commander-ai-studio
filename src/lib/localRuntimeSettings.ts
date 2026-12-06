@@ -26,6 +26,69 @@ export function localRuntimeSettingsPath(root = process.cwd()): string {
   return path.join(root, SETTINGS_DIR, SETTINGS_FILE);
 }
 
+/** Contexto (tokens) elegido por modelo; sobrevive a un reinicio del runtime. */
+export type LocalContextMap = Record<string, number>;
+
+const MIN_CONTEXT = 512;
+const MAX_CONTEXT = 1_048_576;
+
+/** Contenido crudo del archivo: los contextos por modelo viven junto a los ajustes. */
+function readRawSettings(root = process.cwd()): Record<string, unknown> {
+  try {
+    const raw = fs.readFileSync(localRuntimeSettingsPath(root), 'utf8');
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Deja sólo los modelos con un contexto válido; el resto se descarta en silencio. */
+export function sanitizeLocalContextMap(raw: unknown): LocalContextMap {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const map: LocalContextMap = {};
+  for (const [name, value] of Object.entries(raw as Record<string, unknown>)) {
+    const context = Math.round(Number(value));
+    if (!name || !Number.isFinite(context) || context < MIN_CONTEXT || context > MAX_CONTEXT) continue;
+    map[name] = context;
+  }
+  return map;
+}
+
+export function readLocalContexts(root = process.cwd()): LocalContextMap {
+  return sanitizeLocalContextMap(readRawSettings(root).contexts);
+}
+
+/** Contexto guardado para un modelo (acepta una ruta o el nombre de archivo). */
+export function readLocalContextFor(model: string, root = process.cwd()): number | undefined {
+  const name = path.basename(String(model || '').replace(/\\/g, '/'));
+  return name ? readLocalContexts(root)[name] : undefined;
+}
+
+/**
+ * Guarda el contexto de un modelo sin tocar los ajustes del motor ni los de
+ * otros modelos. Un fallo de escritura no rompe el arranque: el valor sigue en
+ * uso hasta que se cierre el proceso.
+ */
+export function writeLocalContextFor(model: string, context: number, root = process.cwd()): void {
+  const name = path.basename(String(model || '').replace(/\\/g, '/'));
+  const value = Math.round(Number(context));
+  if (!name || !Number.isFinite(value) || value < MIN_CONTEXT || value > MAX_CONTEXT) return;
+  const file = localRuntimeSettingsPath(root);
+  try {
+    const current = readRawSettings(root);
+    const contexts = { ...sanitizeLocalContextMap(current.contexts), [name]: value };
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const tmp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, `${JSON.stringify({ ...current, contexts }, null, 2)}\n`, 'utf8');
+    fs.renameSync(tmp, file);
+  } catch {
+    /* sin permisos de escritura: el contexto vive hasta que se cierre el proceso */
+  }
+}
+
 const TENSOR_SPLIT_RE = /^\d+(?:\.\d+)?(?:,\d+(?:\.\d+)?){0,15}$/;
 
 /**
@@ -90,9 +153,12 @@ export function writeLocalRuntimeTuning(
   );
   try {
     const file = localRuntimeSettingsPath(root);
+    // Los contextos por modelo no son ajustes del motor: se conservan tal cual.
+    const contexts = sanitizeLocalContextMap(readRawSettings(root).contexts);
+    const payload = Object.keys(contexts).length ? { ...persisted, contexts } : persisted;
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, `${JSON.stringify(persisted, null, 2)}\n`, 'utf8');
+    fs.writeFileSync(tmp, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
     fs.renameSync(tmp, file);
   } catch {
     /* sin permisos de escritura: el ajuste vive hasta que se cierre el proceso */

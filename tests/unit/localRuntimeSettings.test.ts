@@ -9,8 +9,11 @@ import { afterEach, describe, expect, test } from 'vitest';
 import {
   LOCAL_RUNTIME_SETTINGS_ENV,
   localRuntimeSettingsPath,
+  readLocalContextFor,
+  readLocalContexts,
   readLocalRuntimeTuning,
   sanitizeLocalRuntimeTuning,
+  writeLocalContextFor,
   writeLocalRuntimeTuning,
 } from '../../src/lib/localRuntimeSettings';
 
@@ -94,6 +97,46 @@ describe('ajustes persistidos del runtime', () => {
     expect(sanitizeLocalRuntimeTuning({ cacheReuse: 0 })).toEqual({ cacheReuse: 0 });
     expect(sanitizeLocalRuntimeTuning({ cacheReuse: -1 })).toEqual({});
     expect(sanitizeLocalRuntimeTuning({ cacheReuse: 'mucho' as any })).toEqual({});
+  });
+
+  test('guarda el contexto por modelo junto a los ajustes y lo relee', () => {
+    const root = tempDir();
+    writeLocalRuntimeTuning({ cpuMoeLayers: 40, cacheTypeK: 'q8_0', cacheTypeV: 'q8_0' }, root);
+    writeLocalContextFor('Qwen3.gguf', 8_192, root);
+    writeLocalContextFor('otro.gguf', 16_384, root);
+
+    // La clave es el nombre de archivo: el panel manda el mismo modelo al arrancar.
+    expect(readLocalContextFor('Qwen3.gguf', root)).toBe(8_192);
+    expect(readLocalContextFor('C:\\modelos\\Qwen3.gguf', root)).toBe(8_192);
+    expect(readLocalContexts(root)).toEqual({ 'Qwen3.gguf': 8_192, 'otro.gguf': 16_384 });
+    expect(readLocalContextFor('desconocido.gguf', root)).toBeUndefined();
+    // El contexto no pisa los ajustes del motor.
+    expect(readLocalRuntimeTuning(root)).toMatchObject({ cpuMoeLayers: 40, cacheTypeK: 'q8_0' });
+  });
+
+  test('guardar los ajustes del motor no pierde los contextos por modelo', () => {
+    const root = tempDir();
+    writeLocalContextFor('Qwen3.gguf', 8_192, root);
+    writeLocalRuntimeTuning({ jinja: false, cpuMoeLayers: 41 }, root);
+
+    expect(readLocalContextFor('Qwen3.gguf', root)).toBe(8_192);
+    expect(readLocalRuntimeTuning(root)).toMatchObject({ jinja: false, cpuMoeLayers: 41 });
+  });
+
+  test('descarta contextos fuera de rango', () => {
+    const root = tempDir();
+    writeLocalContextFor('Qwen3.gguf', 100, root);
+    writeLocalContextFor('Qwen3.gguf', 2_000_000, root);
+    expect(readLocalContextFor('Qwen3.gguf', root)).toBeUndefined();
+
+    const file = localRuntimeSettingsPath(root);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(
+      file,
+      JSON.stringify({ contexts: { ok: 8_192, texto: 'no', corto: 8 } }),
+      'utf8'
+    );
+    expect(readLocalContexts(root)).toEqual({ ok: 8_192 });
   });
 
   test('COMMANDER_LOCAL_RUNTIME_SETTINGS aísla la ruta del archivo', () => {
