@@ -39,6 +39,21 @@ export interface LocalRuntimeProposedTuning {
 export interface LocalRuntimeProposal {
   proposed: LocalRuntimeProposedTuning;
   notes: string[];
+  /** Los expertos no caben en RAM y se sirven por mmap desde el GGUF. */
+  streaming: boolean;
+}
+
+/**
+ * Foto del arranque que se enseña fuera del panel: el chat avisa de que el
+ * contexto quedó acotado y de que los expertos se leen del disco.
+ */
+export interface LocalRuntimePlan {
+  model: string;
+  context: number;
+  gpuLayers: number;
+  cpuMoeLayers?: number;
+  streaming: boolean;
+  notes: string[];
 }
 
 /** Reserva de VRAM para buffers de cómputo y del sistema. */
@@ -48,6 +63,14 @@ const VRAM_RESERVE_MB = 768;
 const RAM_RESERVE_GB = 8;
 /** Contexto del modo streaming: cada prefill lee expertos del disco y el KV compite por VRAM. */
 const STREAMING_CONTEXT = 8_192;
+/** VRAM que debe quedar libre con el modelo cargado, para el sistema y otros programas. */
+const MOE_FREE_VRAM_MB = 2_560;
+/** Contexto CUDA y buffers de cómputo, que no crecen con el contexto (medidos: ~650 MB). */
+const RUNTIME_VRAM_MB = 650;
+/** Buffers por capa de expertos que se suman a los bytes del GGUF al subirlos a la GPU. */
+const EXPERT_LAYER_VRAM_OVERHEAD = 1.1;
+/** Bytes por elemento de la caché KV en q8_0 (34 B por bloque de 32). */
+const KV_BYTES_PER_ELEMENT = 1.0625;
 const CONTEXT_TIERS = [8_192, 16_384, 32_768, 65_536, 131_072] as const;
 
 const roundGb = (value: number): number => Number(value.toFixed(1));
@@ -74,6 +97,13 @@ function parseNvidiaSmi(output: string): Pick<LocalHardwareSnapshot, 'vramTotalM
 }
 
 /**
+ * Seam para ejercitar el modo streaming sin una máquina más chica: simula la RAM
+ * total (GB). Sólo se aplica si no se inyecta `totalmem`, así que en producción
+ * —donde la variable no existe— manda la memoria real de la máquina.
+ */
+export const LOCAL_RAM_OVERRIDE_ENV = 'COMMANDER_LOCAL_RAM_GB';
+
+/**
  * Memoria de la máquina. La VRAM se pregunta a `nvidia-smi`; si no existe (o
  * falla) queda sin datos y la propuesta no inventa el reparto de expertos.
  */
@@ -89,12 +119,17 @@ export function detectLocalHardware(deps: LocalHardwareDeps = {}): LocalHardware
         })
       ));
   const totalmem = deps.totalmem ?? (() => os.totalmem());
+  const overrideGb = deps.totalmem ? undefined : Number(process.env[LOCAL_RAM_OVERRIDE_ENV] || '');
 
   const hardware: LocalHardwareSnapshot = { gpuCount: 0 };
-  try {
-    hardware.ramTotalGb = roundGb(totalmem() / 1024 ** 3);
-  } catch {
-    /* sin datos de RAM: se sigue con la propuesta por defecto */
+  if (overrideGb !== undefined && Number.isFinite(overrideGb) && overrideGb > 0) {
+    hardware.ramTotalGb = roundGb(overrideGb);
+  } else {
+    try {
+      hardware.ramTotalGb = roundGb(totalmem() / 1024 ** 3);
+    } catch {
+      /* sin datos de RAM: se sigue con la propuesta por defecto */
+    }
   }
   try {
     const output = exec('nvidia-smi', [
@@ -151,6 +186,48 @@ function contextFor(vramMb: number | undefined, ramTotalGb: number | undefined):
 }
 
 /**
+ * Caché KV del contexto con la caché en q8_0: cabezas KV × (clave + valor) por
+ * capa y token. Sin metadatos de atención devuelve 0 y el reparto reserva sólo
+ * los buffers fijos.
+ */
+export function estimateKvCacheMb(profile: GgufProfile | null, context: number): number {
+  const layers = profile?.blockCount ?? 0;
+  const heads = profile?.headCountKv ?? 0;
+  const headDim =
+    profile?.keyLength ??
+    (profile?.embeddingLength && profile?.headCount ? profile.embeddingLength / profile.headCount : 0);
+  const valueDim = profile?.valueLength ?? headDim;
+  if (!layers || !heads || (!headDim && !valueDim) || !(context > 0)) return 0;
+  const bytes = layers * heads * (headDim + valueDim) * context * KV_BYTES_PER_ELEMENT;
+  return Math.round(bytes / 1024 ** 2);
+}
+
+/**
+ * Capas de expertos que caben en la GPU una vez reservadas las densas, la caché
+ * KV del contexto, el contexto CUDA y ~2,5 GB libres. Un MoE que no entra en
+ * RAM también llena la VRAM así: mandarlo entero a CPU dejaba media GPU sin uso
+ * y la mitad de los tokens por segundo que con 8 capas de expertos dentro.
+ */
+function moeExpertLayersOnGpu(input: {
+  profile: GgufProfile;
+  expertLayers: number;
+  vramMb: number | undefined;
+  context: number;
+}): number {
+  const { profile, expertLayers, vramMb, context } = input;
+  if (!vramMb || vramMb <= 0 || expertLayers <= 0) return 0;
+  const perLayerMb = (mb(profile.expertBytes) / expertLayers) * EXPERT_LAYER_VRAM_OVERHEAD;
+  if (!(perLayerMb > 0)) return expertLayers;
+  const budgetMb =
+    vramMb -
+    MOE_FREE_VRAM_MB -
+    RUNTIME_VRAM_MB -
+    estimateKvCacheMb(profile, context) -
+    mb(profile.denseBytes);
+  return Math.max(0, Math.min(expertLayers, Math.floor(budgetMb / perLayerMb)));
+}
+
+/**
  * Deriva los ajustes del modelo y del hardware:
  *
  * - MoE: cada capa con expertos ocupa `expertBytes / expertLayerCount`. La VRAM
@@ -202,41 +279,42 @@ export function proposeLocalRuntimeTuning(input: {
     streamingExperts =
       ramTotalGb !== undefined && expertGb > Math.max(0, ramTotalGb - RAM_RESERVE_GB);
     if (streamingExperts) {
-      // Todos los expertos a CPU: con mmap no se copian a RAM, se leen de la
-      // caché de página o del disco. La VRAM queda para densas y KV.
+      // Los expertos no caben en RAM: con mmap no se copian, se leen de la caché
+      // de página o del disco. Pero mandarlos todos a CPU tiraba la VRAM que sí
+      // hay: la que sobra tras densas, KV y ~2,5 GB libres se llena con las
+      // capas de expertos que quepan y sólo el resto queda por mmap.
       gpuLayers = profile.blockCount ?? 99;
-      cpuMoeLayers = expertLayers;
       context = Math.min(context, STREAMING_CONTEXT);
+      const gpuExpertLayers = moeExpertLayersOnGpu({ profile, expertLayers, vramMb, context });
+      cpuMoeLayers = expertLayers - gpuExpertLayers;
+      const denseMb = mb(profile.denseBytes);
       notes.push(
         `Los expertos (${gb(profile.expertBytes)}) no caben en ${ramTotalGb} GB de RAM ` +
           `(quedan ~${roundGb(Math.max(0, Number(ramTotalGb) - RAM_RESERVE_GB))} GB tras reservar ${RAM_RESERVE_GB}): ` +
-          'se sirven por mmap desde el GGUF y los que no están en la caché de página se leen del disco. ' +
-          `Modo streaming: los ${expertLayers} expertos de capa van a CPU (--n-cpu-moe ${expertLayers}), ` +
-          `la VRAM queda para densas y KV, y el contexto se acota a ${context} tokens. ` +
-          'Funciona, pero la velocidad depende del disco y puede caer a pocos tokens por segundo.'
+          'se sirven por mmap desde el GGUF y los que no están en la caché de página se leen del disco.'
       );
-    } else if (usableVramMb !== undefined) {
+      notes.push(
+        gpuExpertLayers > 0
+          ? `Modo streaming: la VRAM paga las capas densas (${denseMb} MB) y el KV de ${context} tokens, y deja ~2,5 GB libres; ` +
+            `con ese hueco entran ${gpuExpertLayers} de ${expertLayers} capas de expertos en GPU y ` +
+            `${cpuMoeLayers} quedan por mmap (--n-cpu-moe ${cpuMoeLayers}) y el contexto se acota a ${context} tokens. ` +
+            'Los expertos en GPU evitan leer del disco esa parte, pero la velocidad sigue dependiendo del resto.'
+          : `Modo streaming: la VRAM no alcanza para densas más una capa de expertos dejando ~2,5 GB libres, ` +
+            `así que los ${expertLayers} expertos de capa van a CPU (--n-cpu-moe ${expertLayers}) y el contexto ` +
+            `se acota a ${context} tokens. La velocidad depende del disco y puede caer a pocos tokens por segundo.`
+      );
+    } else if (vramMb !== undefined && vramMb > 0) {
       gpuLayers = profile.blockCount ?? 99;
-      const denseMb = mb(profile.denseBytes);
-      const perLayerMb = mb(profile.expertBytes) / expertLayers;
-      const gpuExpertLayers =
-        perLayerMb > 0
-          ? Math.max(
-              0,
-              Math.min(expertLayers, Math.floor(Math.max(0, usableVramMb - denseMb) / perLayerMb))
-            )
-          : expertLayers;
+      const gpuExpertLayers = moeExpertLayersOnGpu({ profile, expertLayers, vramMb, context });
       cpuMoeLayers = Math.max(0, expertLayers - gpuExpertLayers);
       if (cpuMoeLayers > 0) {
         notes.push(
-          `Con ${Math.round(vramMb!)} MB de VRAM (${Math.round(usableVramMb)} MB útiles) entran ` +
-            `${gpuExpertLayers} de ${expertLayers} capas con expertos en GPU: se proponen ` +
+          `Con ${Math.round(vramMb)} MB de VRAM libre entran ${gpuExpertLayers} de ${expertLayers} capas ` +
+            'con expertos en GPU (densas, KV y contexto CUDA reservados, y ~2,5 GB libres): se proponen ' +
             `${cpuMoeLayers} en RAM (--n-cpu-moe ${cpuMoeLayers}).`
         );
       } else {
-        notes.push(
-          `El modelo entra completo en ${Math.round(usableVramMb)} MB de VRAM: no hace falta --n-cpu-moe.`
-        );
+        notes.push(`El modelo entra completo en ${Math.round(vramMb)} MB de VRAM: no hace falta --n-cpu-moe.`);
       }
     } else {
       notes.push(
@@ -269,7 +347,7 @@ export function proposeLocalRuntimeTuning(input: {
     proposed.cacheTypeV = 'q8_0';
     notes.push(
       streamingExperts
-        ? 'Caché KV en q8_0: en modo streaming la VRAM sólo tiene densas y KV.'
+        ? 'Caché KV en q8_0: deja el hueco que ocupan las capas de expertos en la GPU.'
         : 'Caché KV en q8_0: con expertos en RAM es lo que sostiene el contexto propuesto.'
     );
   }
@@ -288,5 +366,5 @@ export function proposeLocalRuntimeTuning(input: {
     );
   }
 
-  return { proposed, notes };
+  return { proposed, notes, streaming: streamingExperts };
 }

@@ -169,6 +169,8 @@ import {
   detectLocalHardware,
   mergeProposedTuning,
   proposeLocalRuntimeTuning,
+  type LocalRuntimePlan,
+  type LocalRuntimeProposal,
 } from './src/lib/localRuntimeProposal';
 import { scoreRuntimeAsset, selectCudartAsset } from './src/lib/localRuntimeRelease';
 import { fetchChatWithOverflowRetry } from './src/lib/localPromptOverflow';
@@ -4458,6 +4460,30 @@ const localLlamaRuntime = new LocalLlamaRuntimeManager({
  */
 let lastLocalRuntimeTuning: LocalRuntimeTuning = readLocalRuntimeTuning();
 
+/**
+ * Lo que se anunció al arrancar el GGUF: contexto acotado, expertos en CPU por
+ * mmap. El chat lo muestra fuera del panel, también cuando el runtime arrancó
+ * solo al mandar el primer mensaje desde el selector.
+ */
+let lastLocalRuntimePlan: LocalRuntimePlan | null = null;
+
+function rememberLocalRuntimePlan(
+  modelPath: string,
+  context: number,
+  gpuLayers: number,
+  cpuMoeLayers: number | undefined,
+  proposal: LocalRuntimeProposal
+): void {
+  lastLocalRuntimePlan = {
+    model: path.basename(modelPath),
+    context,
+    gpuLayers,
+    ...(cpuMoeLayers ? { cpuMoeLayers } : {}),
+    streaming: proposal.streaming,
+    notes: proposal.notes,
+  };
+}
+
 function localRuntimeTuningFrom(body: any): LocalRuntimeTuning {
   const moe = body?.cpuMoeLayers;
   const text = (value: unknown) => (typeof value === 'string' ? value : undefined);
@@ -4634,10 +4660,12 @@ app.delete('/api/local-models/file/:filename', (req, res) => {
 });
 
 app.get('/api/local-models/runtime', (_req, res) => {
+  const status = localLlamaRuntime.getStatus();
   res.json({
     success: true,
-    ...localLlamaRuntime.getStatus(),
+    ...status,
     availability: localLlamaRuntime.getAvailability(),
+    plan: status.state === 'running' ? lastLocalRuntimePlan : null,
   });
 });
 
@@ -4676,27 +4704,49 @@ app.post('/api/local-models/runtime/start', async (req, res) => {
       return res.status(404).json({ success: false, error: 'Modelo GGUF no encontrado' });
     }
     const tuning = localRuntimeTuningFrom(req.body);
-    // Lo que la petición no manda se completa con los ajustes guardados: un
-    // arranque desde el panel no debe perder jinja, flash-attn ni el MoE.
-    const effectiveTuning = { ...lastLocalRuntimeTuning, ...tuning };
+    // Lo que la petición no manda se completa, en este orden, con la propuesta
+    // del GGUF (reparto MoE, caché KV) y con los ajustes guardados: un arranque
+    // sin reparto explícito tiene que llevar `--n-cpu-moe`, o llama.cpp intenta
+    // meter 80 GB de expertos en 16 GB de VRAM y cae a ~1 tok/s.
     // Sin contexto ni capas en la petición se deriva del GGUF y del hardware:
-    // forzar 8K y todas las capas a la GPU recortaba la ventana del modelo.
-    const needsProposal = !Number(req.body?.context) || req.body?.gpuLayers == null;
-    const proposed = needsProposal
-      ? proposeLocalRuntimeTuning({
-          profile: readGgufProfile(modelPath),
-          hardware: detectLocalHardware(),
-        }).proposed
-      : null;
+    // forzar 8K y todas las capas a la GPU recortaba la ventana del modelo. La
+    // propuesta se calcula siempre porque además describe el arranque que el
+    // chat anuncia (contexto acotado y expertos por mmap en modo streaming).
+    const proposal = proposeLocalRuntimeTuning({
+      profile: readGgufProfile(modelPath),
+      hardware: detectLocalHardware(),
+    });
+    // El reparto MoE y la caché KV salen del modelo y del hardware, igual que en
+    // el arranque automático: lo guardado de un arranque anterior no puede fijar
+    // --n-cpu-moe de otro GGUF (ni el plan viejo de este, ya recalculado). Lo que
+    // la petición manda explícito sigue ganando.
+    const effectiveTuning: LocalRuntimeTuning = {
+      ...lastLocalRuntimeTuning,
+      ...(proposal.proposed.cpuMoeLayers ? { cpuMoeLayers: proposal.proposed.cpuMoeLayers } : {}),
+      ...(proposal.proposed.cacheTypeK ? { cacheTypeK: proposal.proposed.cacheTypeK } : {}),
+      ...(proposal.proposed.cacheTypeV ? { cacheTypeV: proposal.proposed.cacheTypeV } : {}),
+      ...(proposal.proposed.tensorSplit ? { tensorSplit: proposal.proposed.tensorSplit } : {}),
+      ...tuning,
+    };
+    const context = Number(req.body?.context) || proposal.proposed.context;
+    const gpuLayers =
+      req.body?.gpuLayers == null ? proposal.proposed.gpuLayers : Number(req.body.gpuLayers);
     const result = await localLlamaRuntime.start({
       modelPath,
       modelName: path.basename(modelPath),
-      context: Number(req.body?.context) || proposed?.context,
-      gpuLayers: req.body?.gpuLayers == null ? proposed?.gpuLayers : Number(req.body.gpuLayers),
+      context,
+      gpuLayers,
       ...effectiveTuning,
     });
     if (result.success) {
       lastLocalRuntimeTuning = writeLocalRuntimeTuning(effectiveTuning);
+      rememberLocalRuntimePlan(
+        modelPath,
+        context,
+        gpuLayers,
+        effectiveTuning.cpuMoeLayers ?? proposal.proposed.cpuMoeLayers,
+        proposal
+      );
     }
     return res.status(result.success ? 200 : 503).json(result);
   } catch (error: any) {
@@ -4706,6 +4756,7 @@ app.post('/api/local-models/runtime/start', async (req, res) => {
 
 app.post('/api/local-models/runtime/stop', async (_req, res) => {
   const result = await localLlamaRuntime.stop();
+  lastLocalRuntimePlan = null;
   return res.status(result.success ? 200 : 500).json(result);
 });
 
@@ -4761,17 +4812,24 @@ async function ensureLocalRuntimeFor(
   if (current.state === 'running' && current.modelPath === path.resolve(modelPath)) {
     return { success: true };
   }
-  const proposed = proposeLocalRuntimeTuning({
+  const proposal = proposeLocalRuntimeTuning({
     profile: readGgufProfile(modelPath),
     hardware: detectLocalHardware(),
-  }).proposed;
+  });
+  const merged = mergeProposedTuning(lastLocalRuntimeTuning, proposal.proposed);
+  const context = Number(options.context) || proposal.proposed.context;
+  const gpuLayers =
+    options.gpuLayers == null ? proposal.proposed.gpuLayers : Number(options.gpuLayers);
   const result = await localLlamaRuntime.start({
     modelPath,
     modelName: path.basename(modelPath),
-    context: Number(options.context) || proposed.context,
-    gpuLayers: options.gpuLayers == null ? proposed.gpuLayers : Number(options.gpuLayers),
-    ...mergeProposedTuning(lastLocalRuntimeTuning, proposed),
+    context,
+    gpuLayers,
+    ...merged,
   });
+  if (result.success) {
+    rememberLocalRuntimePlan(modelPath, context, gpuLayers, merged.cpuMoeLayers, proposal);
+  }
   return { success: result.success, ...(result.error ? { error: result.error } : {}) };
 }
 

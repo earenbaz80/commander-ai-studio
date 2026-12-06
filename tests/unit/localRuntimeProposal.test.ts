@@ -3,10 +3,11 @@
  * capas GPU derivados del GGUF y del hardware. Los números son deliberadamente
  * exactos para que un cambio de heurística se vea en el test.
  */
-import { describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { GgufProfile } from '../../src/lib/ggufProfile';
 import {
   detectLocalHardware,
+  estimateKvCacheMb,
   mergeProposedTuning,
   proposeLocalRuntimeTuning,
 } from '../../src/lib/localRuntimeProposal';
@@ -46,7 +47,7 @@ function denseProfile(overrides: Partial<GgufProfile> = {}): GgufProfile {
 }
 
 describe('propuesta de ajustes del runtime', () => {
-  test('deriva --n-cpu-moe de los expertos por capa y la VRAM útil', () => {
+  test('deriva --n-cpu-moe de los expertos por capa y la VRAM libre', () => {
     const { proposed, notes } = proposeLocalRuntimeTuning({
       profile: moeProfile(),
       hardware: {
@@ -57,20 +58,21 @@ describe('propuesta de ajustes del runtime', () => {
       },
     });
 
-    // 10 240 MB * 0,85 - 768 MB = 7 936 MB útiles; densas 2 048 MB;
-    // 384 MB de expertos por capa -> 15 capas en GPU y 33 en RAM.
-    expect(proposed.cpuMoeLayers).toBe(33);
+    // 10 240 MB libres - 2 560 de margen - 650 de buffers CUDA - 2 048 de densas:
+    // 4 982 MB para expertos; 384 MB por capa con 10 % de buffers -> 11 capas en
+    // GPU y 37 en RAM. El margen de 2,5 GB es lo que deja respirar a la GPU.
+    expect(proposed.cpuMoeLayers).toBe(37);
     expect(proposed.gpuLayers).toBe(48);
     expect(proposed.context).toBe(32_768);
     expect(proposed.cacheTypeK).toBe('q8_0');
     expect(proposed.cacheTypeV).toBe('q8_0');
     expect(proposed.jinja).toBe(true);
     expect(proposed.flashAttention).toBe(true);
-    expect(notes.join(' ')).toContain('--n-cpu-moe 33');
+    expect(notes.join(' ')).toContain('--n-cpu-moe 37');
   });
 
-  test('un MoE más grande que la RAM arranca en modo streaming por mmap', () => {
-    const { proposed, notes } = proposeLocalRuntimeTuning({
+  test('un MoE más grande que la RAM arranca en streaming y llena la VRAM de expertos', () => {
+    const { proposed, notes, streaming } = proposeLocalRuntimeTuning({
       profile: moeProfile({
         architecture: 'qwen4exp',
         expertCount: 512,
@@ -87,21 +89,58 @@ describe('propuesta de ajustes del runtime', () => {
       },
     });
 
-    // 86 GB de expertos no caben en 64 - 8 GB: todos a CPU y el resto del
-    // reparto no finge que la RAM los tiene.
-    expect(proposed.cpuMoeLayers).toBe(48);
+    // 86 GB de expertos no caben en 64 - 8 GB de RAM. La VRAM sí paga las
+    // densas y, con ~2,5 GB libres, 4 de las 48 capas de expertos: el resto va
+    // por mmap. Antes iban las 48 a CPU y se perdía la mitad de la GPU.
+    expect(streaming).toBe(true);
+    expect(proposed.cpuMoeLayers).toBe(44);
     expect(proposed.gpuLayers).toBe(48);
     expect(proposed.context).toBe(8_192);
     expect(proposed.cacheTypeK).toBe('q8_0');
     expect(proposed.cacheTypeV).toBe('q8_0');
     const text = notes.join(' ');
     expect(text).toContain('mmap');
-    expect(text).toContain('modo streaming');
-    expect(text).toContain('--n-cpu-moe 48');
+    expect(text).toContain('Modo streaming');
+    expect(text).toContain('4 de 48 capas de expertos en GPU');
+    expect(text).toContain('--n-cpu-moe 44');
+  });
+
+  test('en streaming sin VRAM suficiente para densas deja todos los expertos en CPU', () => {
+    const { proposed, notes, streaming } = proposeLocalRuntimeTuning({
+      profile: moeProfile({
+        architecture: 'qwen4exp',
+        expertCount: 512,
+        expertsUsed: 10,
+        tensorBytes: 90 * GiB,
+        expertBytes: 86 * GiB,
+        denseBytes: 4 * GiB,
+      }),
+      hardware: { vramTotalMb: 4_096, vramFreeMb: 4_096, ramTotalGb: 64, gpuCount: 1 },
+    });
+
+    expect(streaming).toBe(true);
+    expect(proposed.cpuMoeLayers).toBe(48);
+    expect(notes.join(' ')).toContain('--n-cpu-moe 48');
+  });
+
+  test('en streaming sin VRAM detectada no inventa capas de expertos en GPU', () => {
+    const { proposed, streaming } = proposeLocalRuntimeTuning({
+      profile: moeProfile({
+        architecture: 'qwen4exp',
+        expertCount: 512,
+        tensorBytes: 90 * GiB,
+        expertBytes: 86 * GiB,
+        denseBytes: 4 * GiB,
+      }),
+      hardware: { ramTotalGb: 64, gpuCount: 0 },
+    });
+
+    expect(streaming).toBe(true);
+    expect(proposed.cpuMoeLayers).toBe(48);
   });
 
   test('un MoE que sí cabe en RAM no se trata como streaming', () => {
-    const { proposed, notes } = proposeLocalRuntimeTuning({
+    const { proposed, notes, streaming } = proposeLocalRuntimeTuning({
       profile: moeProfile(),
       hardware: {
         vramTotalMb: 16_311,
@@ -111,6 +150,7 @@ describe('propuesta de ajustes del runtime', () => {
       },
     });
 
+    expect(streaming).toBe(false);
     expect(proposed.cpuMoeLayers).toBeLessThan(48);
     // 16 GB de VRAM caen en el tier de 32K; el modo streaming acota más.
     expect(proposed.context).toBe(32_768);
@@ -167,6 +207,28 @@ describe('propuesta de ajustes del runtime', () => {
 
     expect(proposed.context).toBe(32_768);
     expect(notes.join(' ')).toContain('32768 tokens');
+  });
+
+  test('estima la caché KV del contexto con las cabezas del GGUF', () => {
+    // 48 capas × 2 cabezas KV × (256 + 256) bytes × 8 192 tokens en q8_0.
+    const profile = moeProfile({
+      embeddingLength: 2_560,
+      headCount: 24,
+      headCountKv: 2,
+      keyLength: 256,
+    });
+
+    expect(estimateKvCacheMb(profile, 8_192)).toBe(408);
+    expect(estimateKvCacheMb(profile, 32_768)).toBe(1_632);
+    // Sin key_length se usa embedding_length / head_count.
+    expect(
+      estimateKvCacheMb(
+        moeProfile({ embeddingLength: 2_560, headCount: 24, headCountKv: 2 }),
+        8_192
+      )
+    ).toBe(170);
+    // Sin metadatos de atención no se inventa una caché.
+    expect(estimateKvCacheMb(moeProfile(), 32_768)).toBe(0);
   });
 
   test('sin VRAM detectada no inventa el reparto de expertos', () => {
@@ -236,6 +298,37 @@ describe('ajustes del arranque automático', () => {
     expect(merged.cacheTypeK).toBeUndefined();
     expect(merged.cacheTypeV).toBeUndefined();
     expect(merged.cpuMoeLayers).toBe(33);
+  });
+});
+
+describe('seam de RAM para ejercitar el modo streaming', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  test('simula una máquina de 32 GB y propone streaming a 8K con expertos en GPU', () => {
+    vi.stubEnv('COMMANDER_LOCAL_RAM_GB', '32');
+    const hardware = detectLocalHardware({
+      exec: () => 'NVIDIA GeForce RTX 5060 Ti, 16311, 15468\n',
+    });
+
+    expect(hardware.ramTotalGb).toBe(32);
+    const { streaming, proposed, notes } = proposeLocalRuntimeTuning({
+      profile: moeProfile({ expertBytes: 40 * GiB, denseBytes: 4 * GiB, tensorBytes: 44 * GiB }),
+      hardware,
+    });
+
+    // 40 GB de expertos no caben en 32 - 8 GB de RAM: mmap, contexto 8K y 8 de
+    // 48 capas en GPU (15 468 - 2 560 - 650 - 4 096 = 8 162 MB / 939 MB capa).
+    expect(streaming).toBe(true);
+    expect(proposed.context).toBe(8_192);
+    expect(proposed.cpuMoeLayers).toBe(40);
+    expect(notes.join(' ')).toContain('8 de 48 capas de expertos en GPU');
+  });
+
+  test('la memoria inyectada gana sobre la simulación', () => {
+    vi.stubEnv('COMMANDER_LOCAL_RAM_GB', '32');
+    expect(
+      detectLocalHardware({ exec: () => '', totalmem: () => 64 * GiB }).ramTotalGb
+    ).toBe(64);
   });
 });
 

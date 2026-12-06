@@ -207,11 +207,19 @@ export const LocalModelHubPanel: React.FC<LocalModelHubPanelProps> = ({
         const data = await res.json().catch(() => ({}));
         if (!alive || !data.success) return;
         setProposal(data as RuntimeProposal);
-        // Los ajustes guardados ganan: si el usuario apagó jinja o fijó un
-        // reparto MoE, el reinicio no debe volver a los valores por defecto.
+        // El reparto MoE, la caché KV y el contexto salen del modelo y de la
+        // memoria: un valor guardado no puede fijar el arranque de otro GGUF.
+        // Los gustos sí se conservan (jinja, flash-attn), o apagarlos volvería
+        // a los valores por defecto en cada reinicio.
+        const proposed = (data.proposed || {}) as Partial<LocalRuntimeProposedTuning>;
+        const saved = (data.saved || {}) as LocalRuntimeTuning;
         applyProposed({
-          ...((data.proposed || {}) as Partial<LocalRuntimeProposedTuning>),
-          ...((data.saved || {}) as LocalRuntimeTuning),
+          ...proposed,
+          ...(saved.jinja === undefined ? {} : { jinja: saved.jinja }),
+          ...(saved.flashAttention === undefined ? {} : { flashAttention: saved.flashAttention }),
+          ...(saved.jinja === false || saved.flashAttention === false
+            ? { cacheTypeK: undefined, cacheTypeV: undefined }
+            : {}),
         });
       } catch {
         /* la propuesta es opcional: quedan los valores por defecto */

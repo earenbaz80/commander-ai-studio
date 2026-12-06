@@ -17,6 +17,12 @@ export interface GgufProfile {
   expertCount?: number;
   expertsUsed?: number;
   contextLength?: number;
+  /** Dimensión del embedding y cabezas de atención: estiman la caché KV del contexto. */
+  embeddingLength?: number;
+  headCount?: number;
+  headCountKv?: number;
+  keyLength?: number;
+  valueLength?: number;
   /** Bytes de todos los tensores, sumados con la tabla de tipos de ggml. */
   tensorBytes: number;
   /** Bytes de los tensores de expertos (`*_exps`). */
@@ -275,7 +281,10 @@ function parseGguf(cursor: GgufCursor): GgufProfile {
     }
     const wanted =
       key === 'general.architecture' ||
-      /\.(block_count|expert_count|expert_used_count|context_length)$/.test(key);
+      /\.(block_count|expert_count|expert_used_count|context_length)$/.test(key) ||
+      /\.(embedding_length|attention\.head_count|attention\.head_count_kv|attention\.key_length|attention\.value_length)$/.test(
+        key
+      );
     if (wanted && type === 8) {
       meta.set(key, cursor.string());
       continue;
@@ -290,6 +299,13 @@ function parseGguf(cursor: GgufCursor): GgufProfile {
   let tensorBytes = 0;
   let expertBytes = 0;
   const expertLayers = new Set<number>();
+  interface TensorRecord {
+    name: string;
+    offset: number;
+    estimate: number;
+    knownType: boolean;
+  }
+  const records: TensorRecord[] = [];
   for (let index = 0; index < tensorCount; index += 1) {
     const name = cursor.string();
     const dimensions = cursor.u32();
@@ -297,12 +313,31 @@ function parseGguf(cursor: GgufCursor): GgufProfile {
     let elements = 1;
     for (let dim = 0; dim < dimensions; dim += 1) elements *= cursor.u64();
     const type = cursor.u32();
-    cursor.u64(); // offset dentro de la sección de datos: no se necesita
-    const bytes = ggmlTensorBytes(type, elements);
+    const offset = cursor.u64();
+    records.push({
+      name,
+      offset,
+      estimate: ggmlTensorBytes(type, elements),
+      knownType: GGML_TYPE_SIZES[type] !== undefined,
+    });
+  }
+
+  // Un tipo de cuantización que no está en la tabla (los repack numeran tipos
+  // nuevos) se estimaba como fp16: en un MoE eso duplicaba los expertos y la
+  // propuesta dejaba la VRAM sin usar. El layout del GGUF da el tamaño real de
+  // esos tensores: la distancia al siguiente offset del archivo.
+  const offsets = [...new Set(records.map((record) => record.offset))].sort((a, b) => a - b);
+  const nextOffset = new Map<number, number>();
+  for (let index = 0; index < offsets.length - 1; index += 1) {
+    nextOffset.set(offsets[index], offsets[index + 1]);
+  }
+  for (const record of records) {
+    const next = record.knownType ? undefined : nextOffset.get(record.offset);
+    const bytes = next !== undefined && next > record.offset ? next - record.offset : record.estimate;
     tensorBytes += bytes;
-    if (isExpertTensor(name)) {
+    if (isExpertTensor(record.name)) {
       expertBytes += bytes;
-      const layer = /^blk\.(\d+)\./.exec(name);
+      const layer = /^blk\.(\d+)\./.exec(record.name);
       if (layer) expertLayers.add(Number(layer[1]));
     }
   }
@@ -325,6 +360,19 @@ function parseGguf(cursor: GgufCursor): GgufProfile {
   const expertCount = metaNumber('expert_count');
   const expertsUsed = metaNumber('expert_used_count');
   const contextLength = metaNumber('context_length');
+  // Las cabezas se buscan por clave exacta: `*.attention.head_count` es la de
+  // atención y otros índices del modelo también acaban en `.head_count`.
+  const metaExact = (suffix: string): number | undefined => {
+    const value = architecture ? meta.get(`${architecture}.${suffix}`) : undefined;
+    return typeof value === 'number' && Number.isFinite(value) && value > 0
+      ? Math.round(value)
+      : undefined;
+  };
+  const embeddingLength = metaExact('embedding_length');
+  const headCount = metaExact('attention.head_count');
+  const headCountKv = metaExact('attention.head_count_kv');
+  const keyLength = metaExact('attention.key_length');
+  const valueLength = metaExact('attention.value_length');
   const moe = expertBytes > 0 && (expertCount === undefined || expertCount > 1);
   const expertLayerCount = expertLayers.size || (moe ? blockCount || 0 : 0);
   const denseBytes = Math.max(0, tensorBytes - expertBytes);
@@ -335,6 +383,11 @@ function parseGguf(cursor: GgufCursor): GgufProfile {
     ...(expertCount ? { expertCount } : {}),
     ...(expertsUsed ? { expertsUsed } : {}),
     ...(contextLength ? { contextLength } : {}),
+    ...(embeddingLength ? { embeddingLength } : {}),
+    ...(headCount ? { headCount } : {}),
+    ...(headCountKv ? { headCountKv } : {}),
+    ...(keyLength ? { keyLength } : {}),
+    ...(valueLength ? { valueLength } : {}),
     tensorBytes,
     expertBytes,
     denseBytes,
