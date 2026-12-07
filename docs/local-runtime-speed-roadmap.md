@@ -91,7 +91,9 @@ falla con el error de llama-server y se descarta el flag.
 - [ ] Medir aceptación y tok/s por tipo de tarea (código, JSON, prosa).
 - [x] Aparcar/restaurar el KV entre turnos (`--slot-save-path`) para que un
       turno del agente no vuelva a prefilar 1,3–1,6K tokens.
-- [ ] Panel: mostrar tokens/paso y aceptación (lo que hace visible la mejora).
+- [x] Panel: mostrar tokens/paso y aceptación (lo que hace visible la mejora).
+      La línea aparece sólo si el motor se inició con `--metrics`; el proceso ya
+      cargado hay que reiniciarlo para que el flag aplique.
 
 **Criterio de salida:** ≥25 tok/s sostenidos en código con aceptación ≥60 %, y
 prefill reutilizado ≥90 % en turnos consecutivos.
@@ -402,3 +404,4 @@ estático por capa (hoy 7–8 de 48) y `-ot` sólo mueve tensores fijos.
 | 2026-12-07 | Métricas de KV y estado `kv` | 4K, 35 tok | `cachedTokens` 0 → 34/35; save 2,1 MB en 15–18 ms; restore 6 ms |
 | 2026-12-07 | Poda por valor, `.tmp` viejos y borrado | slots de prueba | borrar uno/todos/modelo; sin `.bin` parcial con el save atómico |
 | 2026-12-07 | `draft-simple` con Qwen3.5-0.8B Q8_0 | 198/128, 8K | 71,2 % con 6,90 tok/s y 81,3 % con 7,62 vs 9,85 base: descartado, verificar posiciones cuesta más de lo que ahorra |
+| 2026-12-07 | Panel: tok/paso y aceptación del draft | `/metrics` tras un turno: 64 predichos, `n_decode_total` 31, 57 draft y 35 aceptados | 2,06 tok/paso y 61,4 % en la línea del panel; sin `--metrics` la lectura degrada a nulo y la línea no se muestra |
