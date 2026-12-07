@@ -1,3 +1,7 @@
 # El golden NDJSON se compara byte a byte y el CLI emite LF. En Windows,
 # core.autocrlf=true convertiría el archivo a CRLF durante el checkout.
 *.ndjson text eol=lf
+
+# El fixture del banco de draft necesita LF exacto: CRLF cambia los tokens
+# y con ellos el hash del prompt y la aceptación entre sesiones.
+scripts/fixtures/draft-bench-prompt.txt text eol=lf
