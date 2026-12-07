@@ -275,6 +275,11 @@ describe('runtime nativo de llama.cpp', () => {
       spawn: (() => new FakeChild()) as any,
       fetch: (async (url: string, init?: RequestInit) => {
         calls.push({ url: String(url), body: init?.body as string });
+        // llama-server escribe el archivo que pide el body del save.
+        if (String(url).includes('action=save')) {
+          const { filename } = JSON.parse(String(init?.body || '{}'));
+          fs.writeFileSync(path.join(slots, filename), 'KV');
+        }
         return new Response('{}', { status: 200 });
       }) as typeof fetch,
       sleep: async () => undefined,
@@ -293,13 +298,18 @@ describe('runtime nativo de llama.cpp', () => {
     const saved = await manager.saveSlot('conv-1.bin');
     expect(saved.success).toBe(true);
     expect(saved.path).toBe(path.join(slots, 'conv-1.bin'));
+    // El contenido llegó por el temporal y terminó bajo el nombre definitivo.
+    expect(fs.readFileSync(path.join(slots, 'conv-1.bin'), 'utf8')).toBe('KV');
+    expect(fs.readdirSync(slots)).toEqual(['conv-1.bin']);
     expect((await manager.restoreSlot('conv-1.bin')).success).toBe(true);
     expect(SLOT_ACTION_TIMEOUT_MS).toBe(120_000);
     expect(timeout).toHaveBeenCalledWith(SLOT_ACTION_TIMEOUT_MS);
 
     const slotCalls = calls.filter((call) => call.url.includes('/slots/0'));
     expect(slotCalls.map((call) => call.url.split('?')[1])).toEqual(['action=save', 'action=restore']);
-    expect(JSON.parse(slotCalls[0].body || '{}')).toEqual({ filename: 'conv-1.bin' });
+    // El save pide un temporal; el restore lee el nombre de la conversación.
+    expect(JSON.parse(slotCalls[0].body || '{}').filename).toMatch(/^conv-1\.bin\.\d+-\d+\.tmp$/);
+    expect(JSON.parse(slotCalls[1].body || '{}')).toEqual({ filename: 'conv-1.bin' });
 
     // El nombre se aplana: una ruta no escapa de la carpeta, y un nombre raro se rechaza.
     expect(slotFileName('../x.bin')).toBe('x.bin');
@@ -327,7 +337,13 @@ describe('runtime nativo de llama.cpp', () => {
     const manager = new LocalLlamaRuntimeManager({
       findBinaries: () => ({ server: 'C:/llama/llama-server.exe' }),
       spawn: (() => new FakeChild()) as any,
-      fetch: (async () => new Response('{}', { status: 200 })) as typeof fetch,
+      fetch: (async (url: string, init?: RequestInit) => {
+        if (String(url).includes('action=save')) {
+          const { filename } = JSON.parse(String(init?.body || '{}'));
+          fs.writeFileSync(path.join(slots, filename), 'KV');
+        }
+        return new Response('{}', { status: 200 });
+      }) as typeof fetch,
       sleep: async () => undefined,
       timeoutMs: 1_000,
     });
@@ -370,9 +386,11 @@ describe('runtime nativo de llama.cpp', () => {
     const manager = new LocalLlamaRuntimeManager({
       findBinaries: () => ({ server: 'C:/llama/llama-server.exe' }),
       spawn: (() => child) as any,
-      fetch: (async (url: string) => {
+      fetch: (async (url: string, init?: RequestInit) => {
         if (String(url).includes('/slots/0')) {
           await saveGate;
+          const { filename } = JSON.parse(String(init?.body || '{}'));
+          fs.writeFileSync(path.join(slots, filename), 'KV');
           return new Response(JSON.stringify({ n_saved: 321 }), { status: 200 });
         }
         return new Response('{}', { status: 200 });
@@ -409,6 +427,39 @@ describe('runtime nativo de llama.cpp', () => {
     expect(result.state).toBe('stopped');
     expect(kills).toBe(1);
     release();
+  });
+
+  test('un save abortado no deja un .bin parcial con el nombre del turno', async () => {
+    const dir = tempDir();
+    const model = path.join(dir, 'modelo.gguf');
+    fs.writeFileSync(model, 'GGUF');
+    const slots = path.join(dir, 'slots');
+    const requested: string[] = [];
+    const manager = new LocalLlamaRuntimeManager({
+      findBinaries: () => ({ server: 'C:/llama/llama-server.exe' }),
+      spawn: (() => new FakeChild()) as any,
+      fetch: (async (url: string, init?: RequestInit) => {
+        if (!String(url).includes('/slots/0')) return new Response('{}', { status: 200 });
+        const { filename } = JSON.parse(String(init?.body || '{}'));
+        requested.push(filename);
+        // llama-server alcanzó a escribir medio archivo y el cliente abortó.
+        fs.writeFileSync(path.join(slots, filename), 'parcial');
+        throw new Error('The operation was aborted due to timeout');
+      }) as typeof fetch,
+      sleep: async () => undefined,
+      timeoutMs: 1_000,
+    });
+    await manager.start({ modelPath: model, slotSavePath: slots });
+
+    const result = await manager.saveSlot('conv-fallida.bin');
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('timeout');
+    // Escribió bajo un temporal y ese temporal se limpia: el nombre de la
+    // conversación nunca existe a medias y el restore no ve basura.
+    expect(requested).toHaveLength(1);
+    expect(requested[0]).toMatch(/^conv-fallida\.bin\.\d+-\d+\.tmp$/);
+    expect(fs.existsSync(path.join(slots, 'conv-fallida.bin'))).toBe(false);
+    expect(fs.readdirSync(slots)).toEqual([]);
   });
 
   test('acepta todos los tipos de caché KV de la build instalada', () => {

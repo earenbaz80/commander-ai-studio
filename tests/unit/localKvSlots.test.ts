@@ -105,6 +105,26 @@ describe('slot KV por conversación', () => {
     expect(fs.existsSync(path.join(dir, 'kv-new.bin'))).toBe(true);
   });
 
+  test('poda los .tmp viejos de saves abortados y respeta los recientes', () => {
+    const dir = tempDir();
+    const now = 1_700_000_000_000;
+    const hour = 60 * 60 * 1000;
+    fs.writeFileSync(path.join(dir, 'kv-a.bin'), Buffer.alloc(1000));
+    for (const [name, age] of [
+      ['kv-b.bin.123-1.tmp', 2 * hour],
+      ['kv-c.bin.123-2.tmp', hour / 2],
+    ] as const) {
+      const file = path.join(dir, name);
+      fs.writeFileSync(file, Buffer.alloc(1000));
+      const when = (now - age) / 1000;
+      fs.utimesSync(file, when, when);
+    }
+
+    const removed = pruneSlotFiles(dir, { now });
+    expect(removed).toEqual(['kv-b.bin.123-1.tmp']);
+    expect(fs.readdirSync(dir).sort()).toEqual(['kv-a.bin', 'kv-c.bin.123-2.tmp']);
+  });
+
   test('poda conserva los más recientes y borra los viejos', () => {
     const dir = tempDir();
     const now = 1_700_000_000_000;

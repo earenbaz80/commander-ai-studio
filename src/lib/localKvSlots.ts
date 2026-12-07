@@ -81,6 +81,11 @@ export function shouldParkKvSlot(input: ShouldParkInput): boolean {
  * y acota el resto; `keep: 10` solo no limitaba el total.
  */
 export const KV_SLOTS_MAX_TOTAL_BYTES = 8 * 1024 ** 3;
+/**
+ * Edad a partir de la cual un `.tmp` de save es basura. Con 120 s de timeout
+ * un save nunca dura tanto, así que una hora no toca uno en curso.
+ */
+export const KV_SLOTS_STALE_TEMP_MS = 60 * 60 * 1000;
 /** Límites del tope configurable: 1 MiB (deja sólo el slot más reciente) a 1 TiB. */
 export const KV_SLOTS_MIN_TOTAL_BYTES = 1024 ** 2;
 export const KV_SLOTS_MAX_TOTAL_LIMIT = 1024 ** 4;
@@ -101,6 +106,9 @@ export interface PruneSlotOptions {
  * borrando del más viejo al más nuevo. La poda por tamaño no borra el más
  * reciente, para no tirar el slot que se acaba de aparcar; la poda por edad sí
  * puede descartarlo.
+ *
+ * También borra los `.tmp` viejos que deja un save abortado: nunca son un slot
+ * (el save los renombra al terminar), pero acumulan disco si el proceso se cae.
  */
 export function pruneSlotFiles(dir: string, options: PruneSlotOptions = {}): string[] {
   const keep = options.keep ?? 10;
@@ -136,6 +144,19 @@ export function pruneSlotFiles(dir: string, options: PruneSlotOptions = {}): str
       /* archivo bloqueado: se reintenta en la próxima poda */
     }
   };
+
+  // Temporales de saves abortados: el save tiene 120 s de timeout, así que
+  // pasado un rato nadie los está escribiendo y sólo ocupan disco.
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.endsWith('.tmp')) continue;
+    const full = path.join(dir, entry.name);
+    try {
+      if (now - fs.statSync(full).mtimeMs <= KV_SLOTS_STALE_TEMP_MS) continue;
+    } catch {
+      continue;
+    }
+    remove({ name: entry.name, full });
+  }
 
   const survivors: typeof files = [];
   files.forEach((file, index) => {

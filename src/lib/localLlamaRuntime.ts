@@ -467,6 +467,8 @@ export class LocalLlamaRuntimeManager {
   private gate: Promise<void> = Promise.resolve();
   /** Saves/restores de slot en vuelo: `doStop` los espera antes de matar. */
   private readonly slotActions = new Set<Promise<unknown>>();
+  /** Secuencia de temporales de save: dos guardados no comparten archivo. */
+  private slotSaveSeq = 0;
   private status: LocalRuntimeStatus = { state: 'stopped' };
 
   constructor(deps: Partial<RuntimeDeps> = {}) {
@@ -778,6 +780,33 @@ export class LocalLlamaRuntimeManager {
     }
   }
 
+  /**
+   * Nombre del temporal donde escribe el save. No termina en `.bin` para que
+   * la poda y el restore nunca lo confundan con el slot de una conversación.
+   */
+  private temporarySlotName(name: string): string {
+    this.slotSaveSeq += 1;
+    return `${name}.${process.pid}-${this.slotSaveSeq}.tmp`;
+  }
+
+  /** Renombra el temporal al nombre definitivo; false si no se pudo. */
+  private commitSlotSave(temporaryPath: string, targetPath: string): boolean {
+    try {
+      fs.renameSync(temporaryPath, targetPath);
+      return true;
+    } catch {
+      // Windows no reemplaza un destino bloqueado: se quita y se reintenta una vez.
+      removeFile(targetPath);
+      try {
+        fs.renameSync(temporaryPath, targetPath);
+        return true;
+      } catch {
+        removeFile(temporaryPath);
+        return false;
+      }
+    }
+  }
+
   /** Petición `POST /slots/0` ya validada; el llamador la registra en vuelo. */
   private async requestSlotAction(
     action: 'save' | 'restore',
@@ -785,18 +814,25 @@ export class LocalLlamaRuntimeManager {
     port: number,
     slotSavePath: string
   ): Promise<LocalRuntimeSlotResult> {
+    const saving = action === 'save';
+    const targetPath = path.join(slotSavePath, name);
+    // El save escribe en un temporal y se renombra al terminar: un timeout o un
+    // cierre brusco jamás deja un `.bin` parcial con el nombre de la conversación.
+    const requestName = saving ? this.temporarySlotName(name) : name;
+    const temporaryPath = path.join(slotSavePath, requestName);
     try {
       const response = await this.deps.fetch(
         `http://127.0.0.1:${port}/slots/0?action=${action}`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ filename: name }),
+          body: JSON.stringify({ filename: requestName }),
           signal: AbortSignal.timeout(SLOT_ACTION_TIMEOUT_MS),
         }
       );
       const detail = await response.text().catch(() => '');
       if (!response.ok) {
+        if (saving) removeFile(temporaryPath);
         return {
           success: false,
           error: `llama-server HTTP ${response.status}${detail ? `: ${detail.slice(0, 200)}` : ''}`,
@@ -814,12 +850,16 @@ export class LocalLlamaRuntimeManager {
           : typeof body?.n_restored === 'number'
             ? body.n_restored
             : undefined;
+      if (saving && !this.commitSlotSave(temporaryPath, targetPath)) {
+        return { success: false, error: `No se pudo renombrar el slot ${name}` };
+      }
       return {
         success: true,
-        path: path.join(slotSavePath, name),
+        path: targetPath,
         ...(tokens === undefined ? {} : { tokens }),
       };
     } catch (error: any) {
+      if (saving) removeFile(temporaryPath);
       return { success: false, error: error?.message || `No se pudo ${action} el slot` };
     }
   }
@@ -831,6 +871,15 @@ export interface LocalRuntimeSlotResult {
   /** Tokens que tenía el slot al guardar/restaurar (`n_saved`/`n_restored`). */
   tokens?: number;
   error?: string;
+}
+
+/** Borra un archivo de slot sin romper si llama-server todavía lo tiene abierto. */
+function removeFile(file: string): void {
+  try {
+    fs.rmSync(file, { force: true });
+  } catch {
+    /* queda el temporal: nunca ocupa el nombre de la conversación */
+  }
 }
 
 /**
