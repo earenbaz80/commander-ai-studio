@@ -217,6 +217,61 @@ arrancar el server se poda con el tope guardado, sin esperar a otro aparcado.
 Esa poda usa la carpeta por defecto (`.commander/kv-slots`) cuando no hay
 `slotSavePath`, así que el tope no queda inerte en una instalación nueva.
 
+### 3.5. Identidad, metadatos, métricas y borrado del KV (2026-12-07)
+
+Medido con Qwen2.5-7B-Instruct-Q4_K_M (4K, prompt de 35 tokens, temp 0) por
+`POST /api/local-models/stream` en un servidor de prueba en 3299. No es el bench
+de IQ3_XXS: sirve para el ciclo del KV, no para comparar tok/s.
+
+| Caso | cachedTokens | Restore | Latencia |
+|---|---:|---|---:|
+| T1, primer turno | 0/35 | — | 278 ms |
+| T2, mismo runtime | 34/35 | no (ya está en RAM) | 40 ms |
+| T3 tras reiniciar, misma conversación | 34/35 | 37 tok, 6 ms | 58 ms |
+| Otra conversación, mismo prompt | 34/35 (mismo prefijo) | no (no tenía archivo) | 41 ms |
+| Volver a la primera conversación | 34/35 | 37 tok, 6 ms | 47 ms |
+
+El save de ese slot: 37 tokens, 2 123 044 B (~2,1 MB) y 15–18 ms. El tamaño
+sale de los tokens del slot y del modelo, no del contexto configurado: este 7B
+ronda 57 KB por token, mientras que el IQ3_XXS de 48 capas medía ~0,6 MB por
+token (1 200 tokens ≈ 0,8 GB a 8K).
+
+Identidad y metadatos:
+
+- La clave es `modelo + system + primer mensaje + conversationId`; la pestaña
+  manda su id estable y sin id se conserva la clave anterior. Dos chats que
+  abren con el mismo mensaje dejan de compartir slot: en el smoke dieron
+  `kv-11e1…` y `kv-6dde…` con el mismo prompt.
+- Cada `.bin` lleva un `.json` con `model`, `tokens`, `pid` y `savedAt`. El
+  restore descarta slots de otro modelo y usa esos tokens si llama-server no
+  los informa; la poda los usa como valor.
+
+Métricas y estado:
+
+- `metrics.cachedTokens` y `metrics.computedTokens` salen de
+  `usage.prompt_tokens_details.cached_tokens` y `timings` de llama-server (esta
+  build los manda; `n_prompt_tokens_cache` del slot no servía como evidencia).
+- `metrics.kvRestoredTokens` y `metrics.kvRestoreMs` describen el restore del
+  turno, si lo hubo.
+- `GET /api/local-models/runtime` agrega `kv`: carpeta, `slots {count, bytes}`,
+  `active` y `lastRestore`/`lastPark` (tokens, bytes, ms, ok). El panel lo
+  muestra en una línea dentro del estado del runtime.
+
+Poda por valor y borrado:
+
+- `pruneSlotFiles` ordena por tokens del slot (prefill ahorrado) y, a igualdad,
+  por fecha; el recién aparcado nunca se tira y la poda por tamaño descarta
+  primero el de menor valor. Sin metadatos queda el orden por mtime de antes.
+- Los `.tmp` de saves abortados se borran pasado 1 h (`KV_SLOTS_STALE_TEMP_MS`)
+  y los `.json` sin `.bin` se limpian en la misma pasada.
+- `DELETE /api/local-models/runtime/kv/:file` borra un slot con sus metadatos;
+  `DELETE /api/local-models/runtime/kv[?model=]` vacía todo o los de un modelo.
+  Borrar un GGUF borra sus slots. El panel tiene “BORRAR KV” con confirmación y
+  el aviso de que el KV aparcado guarda texto de la conversación en disco.
+- Durabilidad: el save escribe a un `.tmp` y renombra al terminar (verificado
+  en la app), `stop`/`start` esperan los saves en vuelo y un aborto no deja un
+  `.bin` parcial con el nombre de la conversación.
+
 ## 4. Fase 2 — motor con caché de expertos (paridad real)
 
 Esto es lo que hace Strata y **no se consigue con flags**: `--n-cpu-moe` es
@@ -255,3 +310,6 @@ estático por capa (hoy 7–8 de 48) y `-ot` sólo mueve tensores fijos.
 | 2026-12-06 | KV enganchado al chat | 1 149 tok, 8K | turno tras reinicio: 6,15 s vs 18,97 s sin slot |
 | 2026-12-06 | Umbral de aparcado (512 tok) | 1 149–1 882 tok, 8K | T2 sin reescritura; restore tras reinicio 5,27 s vs 18,24 s |
 | 2026-12-06 | Tope de disco del aparcado | slots de 0,5–1,1 GB medidos | objetivo ~8 GiB (`KV_SLOTS_MAX_TOTAL_BYTES`); el reciente se conserva |
+| 2026-12-07 | Identidad por conversación + metadatos | mismo prompt, dos pestañas | slots distintos (`kv-11e1…`, `kv-6dde…`); switch restaura (37 tok, 6 ms) |
+| 2026-12-07 | Métricas de KV y estado `kv` | 4K, 35 tok | `cachedTokens` 0 → 34/35; save 2,1 MB en 15–18 ms; restore 6 ms |
+| 2026-12-07 | Poda por valor, `.tmp` viejos y borrado | slots de prueba | borrar uno/todos/modelo; sin `.bin` parcial con el save atómico |

@@ -20,6 +20,7 @@ import {
   KV_SLOTS_MAX_TOTAL_BYTES,
   KV_SLOTS_MAX_TOTAL_LIMIT,
   KV_SLOTS_MIN_TOTAL_BYTES,
+  type KvRuntimeStats,
 } from './localKvSlots';
 
 export interface LlamaBinaries {
@@ -57,6 +58,10 @@ export interface LocalRuntimeTuning {
 
   /** `--spec-type`: decodificación especulativa (ngram o draft). */
   specType?: string;
+  /** `--spec-draft-model`: GGUF del draft para `draft-simple`. */
+  specDraftModel?: string;
+  /** `--spec-draft-ngl`: capas del draft en GPU. */
+  specDraftGpuLayers?: number;
   /** `--spec-ngram-mod-n-match`: longitud del n-grama buscado en ngram-mod. */
   specNgramMatch?: number;
   /** `--spec-ngram-mod-n-min`: drafts mínimos por paso en ngram-mod. */
@@ -85,6 +90,8 @@ export interface NormalizedLocalRuntimeTuning {
   tensorSplit?: string;
   cacheReuse: number;
   specType?: string;
+  specDraftModel?: string;
+  specDraftGpuLayers?: number;
   specNgramMatch?: number;
   specNgramMin?: number;
   specNgramMax?: number;
@@ -116,6 +123,9 @@ export interface LocalRuntimeStatus {
   tensorSplit?: string;
   cacheReuse?: number;
   specType?: string;
+  /** GGUF del draft cargado para especulación. */
+  specDraftModel?: string;
+  specDraftGpuLayers?: number;
   specNgramMatch?: number;
   specNgramMin?: number;
   specNgramMax?: number;
@@ -124,6 +134,8 @@ export interface LocalRuntimeStatus {
   threads?: number;
   slotSavePath?: string;
   kvSlotsMaxBytes?: number;
+  /** Estado del aparcado que arma el servidor; el manager no lo calcula. */
+  kv?: KvRuntimeStats;
 }
 
 export interface LocalRuntimeResult extends LocalRuntimeStatus {
@@ -249,6 +261,20 @@ export function normalizeLocalRuntimeTuning(
     }
     return number;
   };
+  const specDraftModelRaw =
+    typeof input.specDraftModel === 'string' ? input.specDraftModel.trim() : '';
+  if (
+    specDraftModelRaw &&
+    (specDraftModelRaw.length > 500 ||
+      /[\u0000-\u001f]/.test(specDraftModelRaw) ||
+      !/\.gguf$/i.test(specDraftModelRaw))
+  ) {
+    throw new Error('Modelo draft inválido (ruta a un .gguf)');
+  }
+  const specDraftGpuLayers = readInt(input.specDraftGpuLayers, 'spec-draft-ngl', 999);
+  if (specDraftGpuLayers !== undefined && !specDraftModelRaw) {
+    throw new Error('spec-draft-ngl requiere --spec-draft-model');
+  }
   const batchSize = readInt(input.batchSize, 'batch-size', BATCH_MAX);
   const ubatchSize = readInt(input.ubatchSize, 'ubatch-size', BATCH_MAX);
   if (batchSize !== undefined && ubatchSize !== undefined && ubatchSize > batchSize) {
@@ -300,6 +326,8 @@ export function normalizeLocalRuntimeTuning(
     ...(cacheTypeV ? { cacheTypeV } : {}),
     ...(tensorSplitRaw ? { tensorSplit: tensorSplitRaw } : {}),
     ...(specTypes.length ? { specType: specTypes.join(',') } : {}),
+    ...(specDraftModelRaw ? { specDraftModel: specDraftModelRaw } : {}),
+    ...(specDraftGpuLayers ? { specDraftGpuLayers } : {}),
     ...(specNgramMatch ? { specNgramMatch } : {}),
     ...(specNgramMin ? { specNgramMin } : {}),
     ...(specNgramMax ? { specNgramMax } : {}),
@@ -351,6 +379,10 @@ export function buildLlamaServerArgs(input: LlamaServerArgsInput): string[] {
     ...(input.ubatchSize ? ['--ubatch-size', String(input.ubatchSize)] : []),
     ...(input.threads ? ['--threads', String(input.threads)] : []),
     ...(input.specType ? ['--spec-type', input.specType] : []),
+    ...(input.specDraftModel ? ['--spec-draft-model', input.specDraftModel] : []),
+    ...(input.specDraftModel && input.specDraftGpuLayers
+      ? ['--spec-draft-ngl', String(input.specDraftGpuLayers)]
+      : []),
     ...(input.specNgramMatch ? ['--spec-ngram-mod-n-match', String(input.specNgramMatch)] : []),
     ...(input.specNgramMin ? ['--spec-ngram-mod-n-min', String(input.specNgramMin)] : []),
     ...(input.specNgramMax ? ['--spec-ngram-mod-n-max', String(input.specNgramMax)] : []),
@@ -435,6 +467,8 @@ function sameTuning(
     (current.tensorSplit ?? undefined) === tuning.tensorSplit &&
     (current.cacheReuse ?? undefined) === tuning.cacheReuse &&
     (current.specType ?? undefined) === tuning.specType &&
+    (current.specDraftModel ?? undefined) === tuning.specDraftModel &&
+    (current.specDraftGpuLayers ?? undefined) === tuning.specDraftGpuLayers &&
     (current.specNgramMatch ?? undefined) === tuning.specNgramMatch &&
     (current.specNgramMin ?? undefined) === tuning.specNgramMin &&
     (current.specNgramMax ?? undefined) === tuning.specNgramMax &&
@@ -547,6 +581,11 @@ export class LocalLlamaRuntimeManager {
       const dir = path.resolve(tuning.slotSavePath);
       fs.mkdirSync(dir, { recursive: true });
       tuning.slotSavePath = dir;
+    }
+    if (tuning.specDraftModel) {
+      const draft = path.resolve(tuning.specDraftModel);
+      if (!fs.existsSync(draft)) throw new Error(`Modelo draft no encontrado: ${draft}`);
+      tuning.specDraftModel = draft;
     }
 
     const current = this.status;

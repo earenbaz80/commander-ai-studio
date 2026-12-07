@@ -832,6 +832,9 @@ export default function App() {
             maxTokens: parameters.maxTokens,
             ...(lmStudioContextLength ? { contextLength: lmStudioContextLength } : {}),
             ...(isLocal && parameters.contextLength ? { contextLength: parameters.contextLength } : {}),
+            // Id estable de la pestaña: sin él dos chats que abren igual comparten
+            // slot KV y el restore pisa el prefijo del otro.
+            ...(isLocal ? { conversationId: activeTabId } : {}),
           }
         : isCustom
         ? {

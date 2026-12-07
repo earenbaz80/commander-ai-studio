@@ -5,10 +5,15 @@ import { afterEach, describe, expect, test } from 'vitest';
 import {
   KV_PARK_MIN_NEW_TOKENS,
   shouldParkKvSlot,
+  clearSlotDir,
   conversationSlotFile,
   conversationSlotFor,
   conversationSlotKey,
   pruneSlotFiles,
+  readSlotMeta,
+  removeSlotFilesForModel,
+  summarizeSlots,
+  writeSlotMeta,
 } from '../../src/lib/localKvSlots';
 
 const tempDirs: string[] = [];
@@ -123,6 +128,65 @@ describe('slot KV por conversación', () => {
     const removed = pruneSlotFiles(dir, { now });
     expect(removed).toEqual(['kv-b.bin.123-1.tmp']);
     expect(fs.readdirSync(dir).sort()).toEqual(['kv-a.bin', 'kv-c.bin.123-2.tmp']);
+  });
+
+  test('el id de conversación desambigua chats con el mismo arranque', () => {
+    const base = { model: 'modelo.gguf', system: 'reglas', firstUser: 'hola' };
+    expect(conversationSlotKey({ ...base, conversationId: 'tab-1' })).not.toBe(
+      conversationSlotKey({ ...base, conversationId: 'tab-2' })
+    );
+    // Sin id se mantiene la clave de siempre.
+    expect(conversationSlotKey(base)).toBe(conversationSlotKey({ ...base }));
+    expect(
+      conversationSlotFor({
+        model: 'modelo.gguf',
+        messages: [{ role: 'user', content: 'hola' }],
+        conversationId: 'tab-1',
+      })
+    ).not.toBe(
+      conversationSlotFor({ model: 'modelo.gguf', messages: [{ role: 'user', content: 'hola' }] })
+    );
+  });
+
+  test('los metadatos ordenan la poda por valor y se borran con el modelo', () => {
+    const dir = tempDir();
+    const now = 1_700_000_000_000;
+    const write = (name: string, tokens: number, age: number) => {
+      const file = path.join(dir, name);
+      fs.writeFileSync(file, Buffer.alloc(100));
+      writeSlotMeta(dir, name, { model: 'modelo.gguf', tokens, savedAt: now - age, pid: 7 });
+      const when = (now - age) / 1000;
+      fs.utimesSync(file, when, when);
+    };
+    write('kv-small.bin', 100, 1_000);
+    write('kv-big.bin', 5_000, 5_000);
+    write('kv-mid.bin', 200, 3_000);
+
+    expect(readSlotMeta(dir, 'kv-big.bin')).toMatchObject({ model: 'modelo.gguf', tokens: 5_000 });
+    // keep 2: entra el recién aparcado y el de más tokens; sale el intermedio.
+    expect(pruneSlotFiles(dir, { keep: 2, now })).toEqual(['kv-mid.bin']);
+    expect(fs.readdirSync(dir).sort()).toEqual([
+      'kv-big.bin',
+      'kv-big.bin.json',
+      'kv-small.bin',
+      'kv-small.bin.json',
+    ]);
+
+    expect(removeSlotFilesForModel(dir, 'otro.gguf')).toEqual([]);
+    expect(removeSlotFilesForModel(dir, 'modelo.gguf').sort()).toEqual(['kv-big.bin', 'kv-small.bin']);
+    expect(fs.existsSync(path.join(dir, 'kv-big.bin'))).toBe(false);
+    expect(fs.existsSync(path.join(dir, 'kv-big.bin.json'))).toBe(false);
+  });
+
+  test('vaciar el aparcado borra .bin, metadatos y temporales', () => {
+    const dir = tempDir();
+    fs.writeFileSync(path.join(dir, 'kv-a.bin'), 'x');
+    fs.writeFileSync(path.join(dir, 'kv-a.bin.json'), '{}');
+    fs.writeFileSync(path.join(dir, 'kv-a.bin.1-1.tmp'), 'x');
+    fs.writeFileSync(path.join(dir, 'notas.txt'), 'x');
+    expect(clearSlotDir(dir).sort()).toEqual(['kv-a.bin', 'kv-a.bin.1-1.tmp', 'kv-a.bin.json']);
+    expect(fs.readdirSync(dir)).toEqual(['notas.txt']);
+    expect(summarizeSlots(dir)).toEqual({ count: 0, bytes: 0 });
   });
 
   test('poda conserva los más recientes y borra los viejos', () => {

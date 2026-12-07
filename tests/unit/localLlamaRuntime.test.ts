@@ -462,6 +462,22 @@ describe('runtime nativo de llama.cpp', () => {
     expect(fs.readdirSync(slots)).toEqual([]);
   });
 
+  test('pasa el draft de especulación y valida su modelo', () => {
+    const tuning = normalizeLocalRuntimeTuning({ specDraftModel: 'draft.gguf', specDraftGpuLayers: 99 });
+    expect(tuning.specDraftModel).toBe('draft.gguf');
+    const args = buildLlamaServerArgs({
+      modelPath: 'modelo.gguf',
+      context: 8_192,
+      gpuLayers: 99,
+      port: 4_591,
+      ...tuning,
+    });
+    const at = args.indexOf('--spec-draft-model');
+    expect(args.slice(at, at + 4)).toEqual(['--spec-draft-model', 'draft.gguf', '--spec-draft-ngl', '99']);
+    expect(() => normalizeLocalRuntimeTuning({ specDraftModel: 'draft.txt' })).toThrow('draft');
+    expect(() => normalizeLocalRuntimeTuning({ specDraftGpuLayers: 12 })).toThrow('spec-draft-ngl');
+  });
+
   test('acepta todos los tipos de caché KV de la build instalada', () => {
     for (const type of [
       'f32',
@@ -508,6 +524,13 @@ describe('runtime nativo de llama.cpp', () => {
     const badSplit = await manager.start({ modelPath: model, tensorSplit: '1;1' });
     expect(badSplit.success).toBe(false);
     expect(badSplit.error).toContain('tensor-split');
+
+    const missingDraft = await manager.start({
+      modelPath: model,
+      specDraftModel: path.join(dir, 'draft.gguf'),
+    });
+    expect(missingDraft.success).toBe(false);
+    expect(missingDraft.error).toContain('draft');
 
     expect(spawns).toBe(0);
   });

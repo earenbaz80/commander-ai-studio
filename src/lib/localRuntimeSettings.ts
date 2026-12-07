@@ -143,6 +143,19 @@ export function sanitizeLocalRuntimeTuning(raw: unknown): LocalRuntimeTuning {
     if (unique.length) tuning.specType = unique.join(',');
   }
 
+  const specDraftModel =
+    typeof record.specDraftModel === 'string' ? record.specDraftModel.trim() : '';
+  if (
+    specDraftModel &&
+    specDraftModel.length <= 500 &&
+    !/[\u0000-\u001f]/.test(specDraftModel) &&
+    /\.gguf$/i.test(specDraftModel)
+  ) {
+    tuning.specDraftModel = specDraftModel;
+  }
+  const specDraftGpuLayers = intIn(record.specDraftGpuLayers, 1, 999);
+  if (specDraftGpuLayers && tuning.specDraftModel) tuning.specDraftGpuLayers = specDraftGpuLayers;
+
   const moe = Number(record.cpuMoeLayers);
   if (Number.isFinite(moe) && moe > 0 && moe <= 999) tuning.cpuMoeLayers = Math.round(moe);
 

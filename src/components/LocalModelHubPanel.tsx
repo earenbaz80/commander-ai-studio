@@ -122,6 +122,7 @@ export const LocalModelHubPanel: React.FC<LocalModelHubPanelProps> = ({
   const [flashAttention, setFlashAttention] = useState(true);
   const [kvCapGb, setKvCapGb] = useState('8');
   const [kvCapBusy, setKvCapBusy] = useState(false);
+  const [kvClearBusy, setKvClearBusy] = useState(false);
   const [cpuMoeLayers, setCpuMoeLayers] = useState('');
   const [cacheTypeK, setCacheTypeK] = useState('');
   const [cacheTypeV, setCacheTypeV] = useState('');
@@ -502,6 +503,34 @@ export const LocalModelHubPanel: React.FC<LocalModelHubPanelProps> = ({
       setError(e?.message || 'No se pudo guardar el tope KV');
     } finally {
       setKvCapBusy(false);
+    }
+  };
+
+  /** Borra todos los slots aparcados: el KV vivo sigue en RAM hasta el próximo turno. */
+  const clearKv = async () => {
+    if (
+      !window.confirm(
+        L(
+          '¿Borrar todos los KV aparcados? Se regeneran en los próximos turnos.',
+          'Delete all parked KV? They regenerate on upcoming turns.'
+        )
+      )
+    ) {
+      return;
+    }
+    setKvClearBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const res = await fetch('/api/local-models/runtime/kv', { method: 'DELETE' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) throw new Error(data.error || 'No se pudo borrar el KV');
+      setNotice(`${L('KV borrado', 'KV cleared')}: ${data.removed ?? 0}`);
+      await refreshRuntime();
+    } catch (e: any) {
+      setError(e?.message || 'No se pudo borrar el KV');
+    } finally {
+      setKvClearBusy(false);
     }
   };
 
@@ -1007,6 +1036,26 @@ export const LocalModelHubPanel: React.FC<LocalModelHubPanelProps> = ({
                 )}
               </button>
             </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void clearKv()}
+                disabled={kvClearBusy}
+                className="border border-[var(--nc-text-accent)] px-2 py-1 text-[9px] font-bold text-[var(--nc-text-accent)] disabled:opacity-40"
+              >
+                {kvClearBusy ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  L('BORRAR KV', 'CLEAR KV')
+                )}
+              </button>
+              <span className="text-[9px] text-[var(--nc-text-dim)]">
+                {L(
+                  'El KV aparcado guarda el texto de la conversación en disco hasta la poda.',
+                  'Parked KV stores conversation text on disk until pruned.'
+                )}
+              </span>
+            </div>
           </div>
         )}
         {runtime?.state === 'running' && (
@@ -1021,6 +1070,18 @@ export const LocalModelHubPanel: React.FC<LocalModelHubPanelProps> = ({
             {runtime.tensorSplit ? ` · split ${runtime.tensorSplit}` : ''}
             {runtime.kvSlotsMaxBytes ? ` · KV cap ${formatBytes(runtime.kvSlotsMaxBytes)}` : ''} ·{' '}
             {runtime.baseUrl}
+          </div>
+        )}
+        {runtime?.state === 'running' && runtime.kv && (
+          <div className="break-all text-[9px] text-[var(--nc-text-dim)]">
+            KV: {runtime.kv.slots.count} {L('slots', 'slots')} · {formatBytes(runtime.kv.slots.bytes)}
+            {runtime.kv.active ? ` · ${L('activo', 'active')} ${runtime.kv.active.tokens} tok` : ''}
+            {runtime.kv.lastRestore
+              ? ` · ${L('restore', 'restore')} ${runtime.kv.lastRestore.tokens} tok / ${runtime.kv.lastRestore.ms} ms`
+              : ''}
+            {runtime.kv.lastPark
+              ? ` · ${L('save', 'save')} ${formatBytes(runtime.kv.lastPark.bytes ?? 0)} / ${runtime.kv.lastPark.ms} ms`
+              : ''}
           </div>
         )}
         {runtime?.error && <div className="text-[9px] text-red-300">{runtime.error}</div>}

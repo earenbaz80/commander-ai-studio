@@ -14,11 +14,21 @@ export interface ConversationIdentity {
   model: string;
   system?: string;
   firstUser?: string;
+  /**
+   * Id estable de la conversación en la UI. Sin él, dos chats que empiezan con
+   * el mismo mensaje comparten slot y el restore pisa el KV del otro.
+   */
+  conversationId?: string;
 }
 
 /** Clave corta y estable (16 hex) para nombrar el archivo del slot. */
 export function conversationSlotKey(input: ConversationIdentity): string {
-  const payload = [input.model || '', input.system || '', input.firstUser || ''].join('\u0000');
+  const payload = [
+    input.model || '',
+    input.system || '',
+    input.firstUser || '',
+    input.conversationId || '',
+  ].join('\u0000');
   return crypto.createHash('sha1').update(payload).digest('hex').slice(0, 16);
 }
 
@@ -31,6 +41,7 @@ export interface ConversationRequest {
   messages?: Array<{ role?: unknown; content?: unknown }>;
   systemInstruction?: unknown;
   prompt?: unknown;
+  conversationId?: unknown;
 }
 
 /** Archivo de slot para el cuerpo de una petición de chat local. */
@@ -45,6 +56,7 @@ export function conversationSlotFor(input: ConversationRequest): string {
       model: input.model,
       system: String(system),
       firstUser: String(firstUser),
+      ...(input.conversationId ? { conversationId: String(input.conversationId) } : {}),
     })
   );
 }
@@ -109,6 +121,11 @@ export interface PruneSlotOptions {
  *
  * También borra los `.tmp` viejos que deja un save abortado: nunca son un slot
  * (el save los renombra al terminar), pero acumulan disco si el proceso se cae.
+ *
+ * El orden de conservación es por valor: los tokens del slot (lo que ahorra de
+ * prefill) y, a igualdad, el más reciente. Sin metadatos todos valen 0 y queda
+ * el orden por fecha de siempre. El recién aparcado nunca se tira por valor, y
+ * la poda por tamaño descarta primero los de menor valor.
  */
 export function pruneSlotFiles(dir: string, options: PruneSlotOptions = {}): string[] {
   const keep = options.keep ?? 10;
@@ -127,12 +144,13 @@ export function pruneSlotFiles(dir: string, options: PruneSlotOptions = {}): str
       const full = path.join(dir, entry.name);
       try {
         const stat = fs.statSync(full);
-        return { name: entry.name, full, mtime: stat.mtimeMs, size: stat.size };
+        const meta = readSlotMeta(dir, entry.name);
+        return { name: entry.name, full, mtime: stat.mtimeMs, size: stat.size, tokens: meta?.tokens ?? 0 };
       } catch {
         return null;
       }
     })
-    .filter((file): file is { name: string; full: string; mtime: number; size: number } => file !== null)
+    .filter((file): file is SlotFile => file !== null)
     .sort((a, b) => b.mtime - a.mtime);
 
   const removed: string[] = [];
@@ -142,6 +160,14 @@ export function pruneSlotFiles(dir: string, options: PruneSlotOptions = {}): str
       removed.push(file.name);
     } catch {
       /* archivo bloqueado: se reintenta en la próxima poda */
+    }
+    removeQuiet(slotMetaPath(dir, file.name));
+  };
+  const removeQuiet = (full: string) => {
+    try {
+      fs.rmSync(full, { force: true });
+    } catch {
+      /* bloqueado o inexistente */
     }
   };
 
@@ -158,17 +184,189 @@ export function pruneSlotFiles(dir: string, options: PruneSlotOptions = {}): str
     remove({ name: entry.name, full });
   }
 
-  const survivors: typeof files = [];
-  files.forEach((file, index) => {
+  // Metadatos sin su `.bin` (borrado a mano): no son un slot, se limpian.
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.endsWith('.json')) continue;
+    const owner = entry.name.slice(0, -'.json'.length);
+    if (!entries.some((other) => other.isFile() && other.name === owner)) {
+      removeQuiet(path.join(dir, entry.name));
+    }
+  }
+
+  const newest = files[0];
+  const isNewest = (file: SlotFile) => file.name === newest?.name;
+  const ranked = [...files].sort((a, b) => b.tokens - a.tokens || b.mtime - a.mtime);
+  const survivors: SlotFile[] = [];
+  ranked.forEach((file, index) => {
     const tooOld = now - file.mtime > maxAgeMs;
-    if (index < keep && !tooOld) survivors.push(file);
+    if (!tooOld && (index < keep || isNewest(file))) survivors.push(file);
     else remove(file);
   });
 
+  // El recién aparcado entra aunque no esté entre los de más valor: se va el
+  // conservado de menor valor para no superar `keep`.
+  while (survivors.length > keep) {
+    const candidates = survivors
+      .map((file, position) => ({ file, position }))
+      .filter(({ file }) => !isNewest(file))
+      .sort((a, b) => a.file.tokens - b.file.tokens || a.file.mtime - b.file.mtime);
+    if (candidates.length === 0) break;
+    const [dropped] = survivors.splice(candidates[0].position, 1);
+    remove(dropped);
+  }
+
   let total = survivors.reduce((sum, file) => sum + file.size, 0);
-  for (let index = survivors.length - 1; index >= 1 && total > maxTotalBytes; index -= 1) {
-    remove(survivors[index]);
-    total -= survivors[index].size;
+  const byValue = [...survivors].sort((a, b) => a.tokens - b.tokens || a.mtime - b.mtime);
+  for (const file of byValue) {
+    if (total <= maxTotalBytes) break;
+    if (isNewest(file)) continue;
+    remove(file);
+    total -= file.size;
   }
   return removed;
+}
+
+interface SlotFile {
+  name: string;
+  full: string;
+  mtime: number;
+  size: number;
+  /** Tokens del slot según sus metadatos; 0 si no hay o están corruptos. */
+  tokens: number;
+}
+
+/**
+ * Metadatos que acompañan al `.bin` (mismo nombre + `.json`). No son
+ * imprescindibles para restaurar, pero permiten validar el modelo, ordenar la
+ * poda por valor y borrar los slots de un modelo concreto.
+ */
+export interface SlotMeta {
+  model?: string;
+  tokens?: number;
+  pid?: number;
+  savedAt?: number;
+}
+
+export function slotMetaPath(dir: string, name: string): string {
+  return path.join(dir, `${name}.json`);
+}
+
+export function readSlotMeta(dir: string, name: string): SlotMeta | null {
+  try {
+    const raw = JSON.parse(fs.readFileSync(slotMetaPath(dir, name), 'utf8'));
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const tokens = Number(raw.tokens);
+    const pid = Number(raw.pid);
+    const savedAt = Number(raw.savedAt);
+    return {
+      ...(typeof raw.model === 'string' && raw.model ? { model: path.basename(raw.model) } : {}),
+      ...(Number.isFinite(tokens) && tokens >= 0 ? { tokens: Math.round(tokens) } : {}),
+      ...(Number.isFinite(pid) ? { pid: Math.round(pid) } : {}),
+      ...(Number.isFinite(savedAt) ? { savedAt: Math.round(savedAt) } : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function writeSlotMeta(dir: string, name: string, meta: SlotMeta): void {
+  try {
+    fs.writeFileSync(slotMetaPath(dir, name), JSON.stringify(meta));
+  } catch {
+    /* sin metadatos el slot sigue siendo válido */
+  }
+}
+
+/** Borra el `.bin` y sus metadatos. */
+export function removeSlotArtifacts(dir: string, name: string): void {
+  for (const full of [path.join(dir, name), slotMetaPath(dir, name)]) {
+    try {
+      fs.rmSync(full, { force: true });
+    } catch {
+      /* bloqueado: se reintenta en la próxima poda */
+    }
+  }
+}
+
+/** Slots de un modelo concreto (se borran con el GGUF). */
+export function removeSlotFilesForModel(dir: string, model: string): string[] {
+  const target = path.basename(String(model || ''));
+  if (!target) return [];
+  let entries: string[];
+  try {
+    entries = fs.readdirSync(dir);
+  } catch {
+    return [];
+  }
+  const removed: string[] = [];
+  for (const file of entries) {
+    if (!file.endsWith('.bin')) continue;
+    if (readSlotMeta(dir, file)?.model !== target) continue;
+    removeSlotArtifacts(dir, file);
+    removed.push(file);
+  }
+  return removed;
+}
+
+/** Vacía el aparcado completo (`.bin`, `.tmp` y metadatos). */
+export function clearSlotDir(dir: string): string[] {
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const removed: string[] = [];
+  for (const entry of entries) {
+    if (!entry.isFile() || !/\.(bin|tmp|json)$/.test(entry.name)) continue;
+    try {
+      fs.rmSync(path.join(dir, entry.name), { force: true });
+      removed.push(entry.name);
+    } catch {
+      /* bloqueado */
+    }
+  }
+  return removed;
+}
+
+export interface KvSlotsSummary {
+  count: number;
+  bytes: number;
+}
+
+export function summarizeSlots(dir: string): KvSlotsSummary {
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return { count: 0, bytes: 0 };
+  }
+  let count = 0;
+  let bytes = 0;
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.endsWith('.bin')) continue;
+    try {
+      bytes += fs.statSync(path.join(dir, entry.name)).size;
+      count += 1;
+    } catch {
+      /* desapareció entre el listado y el stat */
+    }
+  }
+  return { count, bytes };
+}
+
+/** Estado del aparcado que expone `/api/local-models/runtime`. */
+export interface KvRuntimeStats {
+  slotSavePath: string | null;
+  slots: KvSlotsSummary;
+  active: { file: string; tokens: number } | null;
+  lastRestore: { file: string; tokens: number; ms: number; at: number } | null;
+  lastPark: {
+    file: string;
+    tokens: number;
+    bytes?: number;
+    ms: number;
+    ok: boolean;
+    at: number;
+  } | null;
 }

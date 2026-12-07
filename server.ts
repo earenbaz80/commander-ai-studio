@@ -162,13 +162,21 @@ import {
   LocalLlamaRuntimeManager,
   findLlamaBinaries,
   localModelPath,
+  slotFileName,
   type LocalRuntimeTuning,
 } from './src/lib/localLlamaRuntime';
 import {
   KV_SLOTS_MAX_TOTAL_BYTES,
+  clearSlotDir,
   conversationSlotFor,
   pruneSlotFiles,
+  readSlotMeta,
+  removeSlotArtifacts,
+  removeSlotFilesForModel,
   shouldParkKvSlot,
+  summarizeSlots,
+  writeSlotMeta,
+  type KvRuntimeStats,
 } from './src/lib/localKvSlots';
 import { readGgufProfile } from './src/lib/ggufProfile';
 import {
@@ -4520,6 +4528,7 @@ function localRuntimeTuningFrom(body: any): LocalRuntimeTuning {
   const int = (value: unknown) =>
     value === undefined || value === null || String(value).trim() === '' ? undefined : Number(value);
   const specType = text(body?.specType)?.trim();
+  const specDraftModel = text(body?.specDraftModel)?.trim();
   const slotSavePath = text(body?.slotSavePath)?.trim();
   const kvSlotsMaxBytes =
     body?.kvSlotsMaxBytes === undefined ||
@@ -4538,6 +4547,10 @@ function localRuntimeTuningFrom(body: any): LocalRuntimeTuning {
     ...(tensorSplit ? { tensorSplit } : {}),
     ...(cacheReuse === undefined ? {} : { cacheReuse }),
     ...(specType ? { specType } : {}),
+    ...(specDraftModel ? { specDraftModel } : {}),
+    ...(int(body?.specDraftGpuLayers) === undefined
+      ? {}
+      : { specDraftGpuLayers: int(body.specDraftGpuLayers) }),
     ...(int(body?.specNgramMatch) === undefined ? {} : { specNgramMatch: int(body.specNgramMatch) }),
     ...(int(body?.specNgramMin) === undefined ? {} : { specNgramMin: int(body?.specNgramMin) }),
     ...(int(body?.specNgramMax) === undefined ? {} : { specNgramMax: int(body?.specNgramMax) }),
@@ -4557,8 +4570,42 @@ function localRuntimeTuningFrom(body: any): LocalRuntimeTuning {
  * prefijo.
  */
 const parkedKvSlots = new Map<string, { pid: number; tokens: number }>();
+/** Slot que tiene el KV vivo de cada proceso: sólo ese se puede omitir al restaurar. */
+const activeKvSlots = new Map<number, { file: string; tokens: number }>();
+let lastKvRestore: { file: string; tokens: number; ms: number; at: number } | null = null;
+let lastKvPark: {
+  file: string;
+  tokens: number;
+  bytes?: number;
+  ms: number;
+  ok: boolean;
+  at: number;
+} | null = null;
 /** Aparcados en vuelo: stop/start esperan a que terminen antes de tocar el motor. */
 const pendingKvParks = new Set<Promise<void>>();
+
+/** `usage.prompt_tokens_details.cached_tokens` y `timings` de llama-server. */
+function kvUsageMetrics(usage: any): Record<string, number> {
+  if (!usage || typeof usage !== 'object') return {};
+  const cached = Number(usage?.prompt_tokens_details?.cached_tokens ?? usage?.timings?.cache_n);
+  const computed = Number(usage?.timings?.prompt_n);
+  return {
+    ...(Number.isFinite(cached) && cached >= 0 ? { cachedTokens: cached } : {}),
+    ...(Number.isFinite(computed) && computed >= 0 ? { computedTokens: computed } : {}),
+  };
+}
+
+function kvRuntimeStats(): KvRuntimeStats {
+  const status = localLlamaRuntime.getStatus();
+  const dir = localKvSlotsDir();
+  return {
+    slotSavePath: dir,
+    slots: dir ? summarizeSlots(dir) : { count: 0, bytes: 0 },
+    active: status.pid ? activeKvSlots.get(status.pid) ?? null : null,
+    lastRestore: lastKvRestore,
+    lastPark: lastKvPark,
+  };
+}
 
 async function settleKvParks(): Promise<void> {
   if (pendingKvParks.size === 0) return;
@@ -4594,26 +4641,40 @@ function localConversationSlot(body: any, modelPath: string): string | null {
     messages: body?.messages,
     systemInstruction: body?.systemInstruction,
     prompt: body?.prompt,
+    conversationId: body?.conversationId,
   });
 }
 
-async function restoreConversationSlot(file: string | null): Promise<void> {
-  if (!file) return;
+async function restoreConversationSlot(
+  file: string | null
+): Promise<{ file: string; tokens: number; ms: number } | null> {
+  if (!file) return null;
   // Un aparcado en vuelo todavía está escribiendo el archivo: esperar evita
   // restaurar un slot truncado (llama-server responde 400).
   await settleKvParks();
   const status = localLlamaRuntime.getStatus();
   const { pid, slotSavePath } = status;
-  if (status.state !== 'running' || !slotSavePath || !pid) return;
-  if (parkedKvSlots.get(file)?.pid === pid) return;
-  if (!fs.existsSync(path.join(slotSavePath, file))) return;
+  if (status.state !== 'running' || !slotSavePath || !pid) return null;
+  // Ya está en RAM: `cache_prompt` reutiliza el prefijo sin volver a leer disco.
+  if (activeKvSlots.get(pid)?.file === file) return null;
+  const filePath = path.join(slotSavePath, file);
+  if (!fs.existsSync(filePath)) return null;
+  // Un slot de otro modelo no puede ser prefijo de este prompt.
+  const meta = readSlotMeta(slotSavePath, file);
+  if (meta?.model && status.model && meta.model !== status.model) return null;
+  const startedAt = Date.now();
   const result = await localLlamaRuntime.restoreSlot(file);
-  if (result.success) {
-    parkedKvSlots.set(file, { pid, tokens: result.tokens ?? 0 });
-    console.log(`[local-kv] KV restaurado: ${file}`);
-  } else {
+  const ms = Date.now() - startedAt;
+  if (!result.success) {
     console.warn(`[local-kv] no se pudo restaurar ${file}: ${result.error}`);
+    return null;
   }
+  const tokens = result.tokens ?? meta?.tokens ?? 0;
+  parkedKvSlots.set(file, { pid, tokens });
+  activeKvSlots.set(pid, { file, tokens });
+  lastKvRestore = { file, tokens, ms, at: Date.now() };
+  console.log(`[local-kv] KV restaurado: ${file} (${tokens} tokens, ${ms} ms)`);
+  return { file, tokens, ms };
 }
 
 /**
@@ -4640,17 +4701,46 @@ function parkConversationSlot(file: string | null, tokens: number, release?: () 
   }
   const last = parkedKvSlots.get(file);
   if (!shouldParkKvSlot({ currentTokens: tokens, lastTokens: last?.tokens, lastPid: last?.pid, pid })) {
+    // El KV vivo de este proceso es el de esta conversación aunque no se
+    // reescriba: no hace falta restaurarlo en el turno siguiente.
+    activeKvSlots.set(pid, { file, tokens });
     releaseLock();
     return;
   }
+  const startedAt = Date.now();
+  const model = status.model || '';
   let task: Promise<void>;
   task = (release ? localLlamaRuntime.saveSlotHeld(file) : localLlamaRuntime.saveSlot(file))
     .then((result) => {
+      const ms = Date.now() - startedAt;
       if (!result.success) {
+        lastKvPark = { file, tokens, ms, ok: false, at: Date.now() };
         console.warn(`[local-kv] no se pudo aparcar ${file}: ${result.error}`);
         return;
       }
-      parkedKvSlots.set(file, { pid, tokens: result.tokens ?? tokens });
+      const parkedTokens = result.tokens ?? tokens;
+      parkedKvSlots.set(file, { pid, tokens: parkedTokens });
+      activeKvSlots.set(pid, { file, tokens: parkedTokens });
+      writeSlotMeta(slotSavePath, file, {
+        ...(model ? { model } : {}),
+        tokens: parkedTokens,
+        pid,
+        savedAt: Date.now(),
+      });
+      let bytes: number | undefined;
+      try {
+        bytes = fs.statSync(path.join(slotSavePath, file)).size;
+      } catch {
+        /* el archivo se podó entre el rename y el stat */
+      }
+      lastKvPark = {
+        file,
+        tokens: parkedTokens,
+        ...(bytes === undefined ? {} : { bytes }),
+        ms,
+        ok: true,
+        at: Date.now(),
+      };
       pruneLocalKvSlots();
     })
     .catch((error) => {
@@ -4828,6 +4918,14 @@ app.delete('/api/local-models/file/:filename', (req, res) => {
     let removed = false;
     for (const name of names) removed = removeLocalModel(localModelsDir, name) || removed;
     if (!removed) return res.status(404).json({ success: false, error: 'Modelo no encontrado' });
+    // Los slots del modelo borrado no pueden volver a usarse: se van con él.
+    const slotsDir = localKvSlotsDir();
+    if (slotsDir) {
+      const dropped = [...new Set([requested, ...names])].flatMap((name) =>
+        removeSlotFilesForModel(slotsDir, name)
+      );
+      if (dropped.length > 0) console.log(`[local-kv] podados ${dropped.length} slots del modelo borrado`);
+    }
     const activePath = localLlamaRuntime.getStatus().modelPath;
     if (activePath && names.some((name) => activePath === localModelPath(localModelsDir, name))) {
       void localLlamaRuntime.stop();
@@ -4843,6 +4941,7 @@ app.get('/api/local-models/runtime', (_req, res) => {
   res.json({
     success: true,
     ...status,
+    kv: kvRuntimeStats(),
     // Tope del aparcado vigente: se ve aunque el runtime esté detenido.
     kvSlotsMaxBytes: lastLocalRuntimeTuning.kvSlotsMaxBytes ?? KV_SLOTS_MAX_TOTAL_BYTES,
     availability: localLlamaRuntime.getAvailability(),
@@ -5007,6 +5106,32 @@ app.post('/api/local-models/runtime/settings', (req, res) => {
   });
 });
 
+/** Borra un slot concreto (y sus metadatos); el KV vivo sigue en RAM. */
+app.delete('/api/local-models/runtime/kv/:file', (req, res) => {
+  const dir = localKvSlotsDir();
+  if (!dir) return res.status(400).json({ success: false, error: 'Sin carpeta de slots' });
+  const name = slotFileName(req.params.file);
+  if (!name) return res.status(400).json({ success: false, error: 'Nombre de slot inválido' });
+  if (!fs.existsSync(path.join(dir, name))) {
+    return res.status(404).json({ success: false, error: 'Slot no encontrado' });
+  }
+  removeSlotArtifacts(dir, name);
+  for (const [pid, entry] of activeKvSlots) {
+    if (entry.file === name) activeKvSlots.delete(pid);
+  }
+  return res.json({ success: true, removed: name });
+});
+
+/** Vacía el aparcado completo, o sólo los slots de `?model=`. */
+app.delete('/api/local-models/runtime/kv', (req, res) => {
+  const dir = localKvSlotsDir();
+  if (!dir) return res.json({ success: true, removed: 0, files: [] });
+  const model = typeof req.query.model === 'string' ? req.query.model.trim() : '';
+  const files = model ? removeSlotFilesForModel(dir, model) : clearSlotDir(dir);
+  if (!model) activeKvSlots.clear();
+  return res.json({ success: true, removed: files.length, files });
+});
+
 /** Aparca el KV del slot 0 en `--slot-save-path` para reutilizarlo luego. */
 app.post('/api/local-models/runtime/slot/save', async (req, res) => {
   const result = await localLlamaRuntime.saveSlot(String(req.body?.filename || ''));
@@ -5146,7 +5271,7 @@ app.post('/api/local-models/generate', async (req, res) => {
         return res.status(503).json({ success: false, error: 'El runtime de llama.cpp no tiene endpoint' });
       }
       const kvSlot = localConversationSlot(req.body, modelPath);
-      await restoreConversationSlot(kvSlot);
+      const kvRestore = await restoreConversationSlot(kvSlot);
       const history = Array.isArray(messages) && messages.length > 0
         ? messages.map((message: any) => ({ role: String(message?.role || 'user'), content: String(message?.content || '') }))
         : [
@@ -5206,6 +5331,8 @@ app.post('/api/local-models/generate', async (req, res) => {
           responseTokens: data?.usage?.completion_tokens || 0,
           totalTokens: data?.usage?.total_tokens || 0,
           latencyMs: 0,
+          ...kvUsageMetrics(data?.usage),
+          ...(kvRestore ? { kvRestoredTokens: kvRestore.tokens, kvRestoreMs: kvRestore.ms } : {}),
         },
       });
     }
@@ -5326,7 +5453,7 @@ app.post('/api/local-models/stream', async (req, res) => {
     }
 
     const kvSlot = localConversationSlot(body, modelPath);
-    await restoreConversationSlot(kvSlot);
+    const kvRestore = await restoreConversationSlot(kvSlot);
     // La generación ocupa el slot 0: save/restore esperan a que libere.
     releaseGeneration = await localLlamaRuntime.beginGeneration();
     const history = Array.isArray(body.messages) && body.messages.length > 0
@@ -5407,6 +5534,8 @@ app.post('/api/local-models/stream', async (req, res) => {
           responseTokens: usage.completion_tokens,
           totalTokens: usage.total_tokens,
           latencyMs: Date.now() - started,
+          ...kvUsageMetrics(usage),
+          ...(kvRestore ? { kvRestoredTokens: kvRestore.tokens, kvRestoreMs: kvRestore.ms } : {}),
         },
       });
       if (!res.writableEnded) res.end();
