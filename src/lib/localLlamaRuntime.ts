@@ -465,6 +465,8 @@ export class LocalLlamaRuntimeManager {
   private busy = false;
   /** Puerta entre generaciones y operaciones de slot (ver `acquireSlotLock`). */
   private gate: Promise<void> = Promise.resolve();
+  /** Saves/restores de slot en vuelo: `doStop` los espera antes de matar. */
+  private readonly slotActions = new Set<Promise<unknown>>();
   private status: LocalRuntimeStatus = { state: 'stopped' };
 
   constructor(deps: Partial<RuntimeDeps> = {}) {
@@ -652,7 +654,11 @@ export class LocalLlamaRuntimeManager {
       this.status = { state: 'stopped' };
       return { success: true, ...this.status };
     }
+    // Matar llama-server a mitad de un save del KV deja el `.bin` truncado y el
+    // cliente que lo pidió colgado hasta su timeout. Se marca `stopping` para
+    // que ningún save nuevo arranque y se espera a los que ya están en vuelo.
     this.status = { ...this.status, state: 'stopping' };
+    await this.settleSlotActions();
     // El listener se registra antes del kill: en Windows el proceso puede
     // emitir `exit` de forma síncrona y `once()` llegaría tarde.
     const exited = new Promise<boolean>((resolve) => {
@@ -676,6 +682,13 @@ export class LocalLlamaRuntimeManager {
     if (this.child === child) this.child = null;
     this.status = { state: 'stopped' };
     return { success: true, ...this.status };
+  }
+
+  /** Espera a que terminen los saves/restores de slot que ya están en vuelo. */
+  private async settleSlotActions(): Promise<void> {
+    while (this.slotActions.size > 0) {
+      await Promise.allSettled([...this.slotActions]);
+    }
   }
 
   async saveSlot(filename: string): Promise<LocalRuntimeSlotResult> {
@@ -754,9 +767,27 @@ export class LocalLlamaRuntimeManager {
     if (!name) {
       return { success: false, error: 'Nombre de slot inválido (letras, números, . _ -)' };
     }
+    // Se registra antes de tocar la red: `doStop` espera estos saves/restores
+    // en vez de matar llama-server a mitad del archivo.
+    const task = this.requestSlotAction(action, name, status.port, status.slotSavePath);
+    this.slotActions.add(task);
+    try {
+      return await task;
+    } finally {
+      this.slotActions.delete(task);
+    }
+  }
+
+  /** Petición `POST /slots/0` ya validada; el llamador la registra en vuelo. */
+  private async requestSlotAction(
+    action: 'save' | 'restore',
+    name: string,
+    port: number,
+    slotSavePath: string
+  ): Promise<LocalRuntimeSlotResult> {
     try {
       const response = await this.deps.fetch(
-        `http://127.0.0.1:${status.port}/slots/0?action=${action}`,
+        `http://127.0.0.1:${port}/slots/0?action=${action}`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -785,7 +816,7 @@ export class LocalLlamaRuntimeManager {
             : undefined;
       return {
         success: true,
-        path: path.join(status.slotSavePath, name),
+        path: path.join(slotSavePath, name),
         ...(tokens === undefined ? {} : { tokens }),
       };
     } catch (error: any) {

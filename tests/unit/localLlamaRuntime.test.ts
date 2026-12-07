@@ -351,6 +351,66 @@ describe('runtime nativo de llama.cpp', () => {
     releaseNext();
   });
 
+  test('stop espera el save del aparcado en vuelo antes de matar el motor', async () => {
+    const dir = tempDir();
+    const model = path.join(dir, 'modelo.gguf');
+    fs.writeFileSync(model, 'GGUF');
+    const slots = path.join(dir, 'slots');
+    let finishSave!: () => void;
+    const saveGate = new Promise<void>((resolve) => {
+      finishSave = resolve;
+    });
+    const child = new FakeChild();
+    let kills = 0;
+    const kill = child.kill.bind(child);
+    child.kill = () => {
+      kills += 1;
+      return kill();
+    };
+    const manager = new LocalLlamaRuntimeManager({
+      findBinaries: () => ({ server: 'C:/llama/llama-server.exe' }),
+      spawn: (() => child) as any,
+      fetch: (async (url: string) => {
+        if (String(url).includes('/slots/0')) {
+          await saveGate;
+          return new Response(JSON.stringify({ n_saved: 321 }), { status: 200 });
+        }
+        return new Response('{}', { status: 200 });
+      }) as typeof fetch,
+      sleep: async () => undefined,
+      timeoutMs: 1_000,
+    });
+    await manager.start({ modelPath: model, slotSavePath: slots });
+
+    // El park corre con la puerta de la generación tomada, como en el turno real.
+    const release = await manager.beginGeneration();
+    const park = manager.saveSlotHeld('conv-stop.bin');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    let stopped = false;
+    const stopping = manager.stop().then((result) => {
+      stopped = true;
+      return result;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    // El save sigue en vuelo: el proceso no se mató ni stop terminó.
+    expect(kills).toBe(0);
+    expect(stopped).toBe(false);
+    expect(manager.getStatus().state).toBe('stopping');
+
+    finishSave();
+    expect(await park).toEqual({
+      success: true,
+      path: path.join(slots, 'conv-stop.bin'),
+      tokens: 321,
+    });
+    const result = await stopping;
+    expect(result.success).toBe(true);
+    expect(result.state).toBe('stopped');
+    expect(kills).toBe(1);
+    release();
+  });
+
   test('acepta todos los tipos de caché KV de la build instalada', () => {
     for (const type of [
       'f32',
