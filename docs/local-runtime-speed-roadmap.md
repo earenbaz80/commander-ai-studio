@@ -88,8 +88,9 @@ falla con el error de llama-server y se descarta el flag.
 - [x] Comprobar si el GGUF trae cabezas MTP: arrancar con
       `--spec-type draft-mtp` y leer el log. Si no, `draft-simple` con un draft
       GGUF del mismo vocabulario (`--spec-draft-model`).
-- [x] Medir aceptación y tok/s por tipo de tarea (código, JSON, prosa): JSON
-      80,6 % y 10,00 tok/s contra 9,59 del baseline; código y prosa ~44 % (§3.7).
+- [x] Medir aceptación y tok/s por tipo de tarea (código, JSON, prosa): JSON con
+      la estructura a la vista 80,6 % y 10,00 tok/s contra 9,59 del baseline;
+      JSON desde cero 63,7 % y 6,59 contra 9,83; código y prosa ~44 % (§3.7).
 - [x] Aparcar/restaurar el KV entre turnos (`--slot-save-path`) para que un
       turno del agente no vuelva a prefilar 1,3–1,6K tokens.
 - [x] Panel: mostrar tokens/paso y aceptación (lo que hace visible la mejora).
@@ -365,44 +366,54 @@ pueden reproducir: quedan como registro de esa sesión, no como referencia.
 
 ### 3.7. Aceptación del draft por tipo de tarea (2026-12-07)
 
-Mismo comando base y mismo draft en GPU (n-max 3), 8K, en 3299, con tres
+Mismo comando base y mismo draft en GPU (n-max 3), 8K, en 3299, con cuatro
 fixtures versionados que el arnés recorta a 198 tokens y 128 de salida
-(`ignore_eos`, temp 0,2, 4 corridas por caso): el de código de §3.6, uno que
-pide un manifiesto JSON y otro que pide prosa explicativa. La aceptación sale de
-`draft_n` / `draft_n_accepted` del payload de `/completion` y los tokens por
+(`ignore_eos`, temp 0,2, 4 corridas por caso): el de código de §3.6, uno que pide
+un manifiesto JSON con la estructura a la vista, otro que pide un objeto JSON
+desde cero (sin ejemplo ni plantilla en el prompt) y otro que pide prosa
+explicativa. La aceptación sale de `draft_n` / `draft_n_accepted` del payload de
+`/completion` y los tokens por
 paso del delta de `n_decode_total` en `/metrics` (el motor se levanta con
 `--metrics`, igual que el panel): no hay logs ni cuentas a mano en el medio.
 
 | Tarea | Fixture (sha256) | Base (mediana) | Con draft (mediana) | Aceptación | Tokens por paso |
 |---|---|---:|---:|---:|---:|
 | Código | `78982b34…` | 9,62 tok/s | 6,20 tok/s | 44,2 % (223/504) | 1,77 |
-| JSON | `57d216a8…` | 9,59 tok/s | **10,00 tok/s** | **80,6 % (332/412)** | 2,84 |
+| JSON con estructura | `57d216a8…` | 9,59 tok/s | **10,00 tok/s** | **80,6 % (332/412)** | 2,84 |
+| JSON desde cero | `8c7b3588…` | 9,83 tok/s | 6,59 tok/s | 63,7 % (286/449) | 2,27 |
 | Prosa | `988a90d1…` | 9,71 tok/s | 5,78 tok/s | 43,3 % (215/496) | 1,72 |
 
-Corridas con draft: código 5,59 / 6,46 / 5,93 / 7,34; JSON 9,80 / 9,86 / 10,13 /
-10,52 (la única serie estable); prosa 5,69 / 5,86 / 5,39 / 5,92. El baseline no
-se mueve con la tarea (9,59–9,71), y el caso de código reprodujo los 223/504 de
-§3.6 con el mismo hash: la tasa depende del prompt, no de la sesión.
+Corridas con draft: código 5,59 / 6,46 / 5,93 / 7,34; JSON con estructura 9,80 /
+9,86 / 10,13 / 10,52; JSON desde cero 7,01 / 6,30 / 6,76 / 6,42; prosa 5,69 /
+5,86 / 5,39 / 5,92. El baseline no se mueve con la tarea (9,59–9,83), y el caso
+de código reprodujo los 223/504 de §3.6 con el mismo hash: la tasa depende del
+prompt, no de la sesión.
 
 Conclusiones:
 
 - El contenido cambia la aceptación, no el coste del paso: con draft el paso
-  cuesta 284–298 ms en las tres tareas y 104 ms sin draft, así que los tok/s
-  salen de `tok/paso × ~3,4`. Lo que decide es cuán predecible es la salida.
-- JSON es el único caso donde el draft paga: aceptación 80,6 %, casi el doble
-  que código y prosa, y 10,00 tok/s contra 9,59 del baseline (+4 %). Es la
-  primera configuración de Fase 1 que no pierde con el draft.
-- Código y prosa se quedan en ~44 %, por debajo del 60 % del criterio de
-  salida, y el draft cuesta un 36–40 % de tok/s.
-- El criterio sigue sin cumplirse: hay ≥60 % de aceptación en JSON, pero el
-  techo es paridad con el baseline, no los ≥25 tok/s. La palanca sigue siendo
-  el coste del paso de verificación (Fase 2), no la calidad del draft.
+  cuesta 284–340 ms según la tarea y 102–104 ms sin draft, así que los tok/s
+  salen de `tok/paso × ~3`. Lo que decide es cuán predecible es la salida.
+- JSON sólo paga cuando la estructura ya está a la vista: 80,6 % de aceptación y
+  10,00 tok/s contra 9,59 del baseline (+4 %), casi el doble que código y prosa.
+  Pedido desde cero, sin ejemplo en el prompt, la misma tarea baja a 63,7 % y
+  6,59 tok/s contra 9,83 (−33 %): el draft acepta más que en código o prosa,
+  pero no alcanza a pagar el paso de verificación.
+- Código, prosa y JSON desde cero se quedan entre 43 % y 64 % de aceptación, y
+  el draft cuesta un 21–40 % de tok/s. El único caso que no pierde es el JSON con
+  la estructura sembrada.
+- El criterio sigue sin cumplirse: dos casos superan el 60 % de aceptación en
+  JSON, pero el techo es paridad con el baseline —y sólo con la estructura
+  sembrada—, no los ≥25 tok/s. La palanca sigue siendo el coste del paso de
+  verificación (Fase 2), no la calidad del draft.
 
-**Caveat.** El recorte a 198 tokens corta los tres fixtures a mitad de frase,
-como en §3.6, así que mide el tipo de salida que induce el arranque del prompt
-(el JSON de ejemplo sigue abierto, la prosa es un pedido en curso) y no la
-consigna completa. Un JSON generado desde cero, sin estructura sembrada, daría
-una aceptación menor; el orden entre tareas es lo que se sostiene.
+**Caveat.** El recorte a 198 tokens corta los fixtures a mitad de frase, como en
+§3.6, así que mide el tipo de salida que induce el arranque del prompt y no la
+consigna completa. En JSON eso pesa: con la estructura de ejemplo adentro el
+modelo sólo la continúa (80,6 %), mientras que el fixture desde cero, sin
+ejemplo ni plantilla, se queda en 63,7 % y pierde contra su baseline. Lo que se
+sostiene es el orden, no el número absoluto: sembrar la estructura ayuda al
+draft, y sin estructura JSON se acerca a código y prosa.
 
 ## 4. Fase 2 — motor con caché de expertos (paridad real)
 
@@ -448,3 +459,4 @@ estático por capa (hoy 7–8 de 48) y `-ot` sólo mueve tensores fijos.
 | 2026-12-07 | `draft-simple` con Qwen3.5-0.8B Q8_0 | 198/128, 8K | 71,2 % con 6,90 tok/s y 81,3 % con 7,62 vs 9,85 base: descartado, verificar posiciones cuesta más de lo que ahorra |
 | 2026-12-07 | Panel: tok/paso y aceptación del draft | `/metrics` tras un turno: 64 predichos, `n_decode_total` 31, 57 draft y 35 aceptados | 2,06 tok/paso y 61,4 % en la línea del panel; sin `--metrics` la lectura degrada a nulo y la línea no se muestra |
 | 2026-12-07 | Aceptación del draft por tipo de tarea | 198/128, tres fixtures | JSON 80,6 % / 10,00 tok/s vs 9,59 base; código 44,2 % / 6,20 y prosa 43,3 % / 5,78: sólo JSON no pierde |
+| 2026-12-07 | JSON desde cero, sin estructura sembrada | 198/128, fixture nuevo | 63,7 % / 6,59 tok/s vs 9,83 base: el 80,6 % era completar una estructura visible, no generar una |

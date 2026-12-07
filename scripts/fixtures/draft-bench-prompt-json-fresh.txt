@@ -1,0 +1,14 @@
+Necesito que escribas desde cero un objeto JSON válido para registrar un trabajo
+de evaluación de modelos. No hay ningún ejemplo ni plantilla en este mensaje:
+elegí vos los nombres de las claves, el anidamiento y el orden, y mantenelos
+consistentes. El objeto tiene que describir un job llamado e5-codigo que corre
+el modelo local-runtime contra dos suites, una de código y otra de JSON, con
+cuatro repeticiones cada una y temperatura 0,2. Tiene que incluir también el
+hardware usado, un portátil con una GPU de 24 GB y 64 GB de RAM, el presupuesto
+de tiempo de treinta minutos por suite y el criterio de aceptación de
+veinticinco tokens por segundo. Agregá la fecha de la corrida, el operador
+responsable y una lista vacía de incidencias para que se complete después.
+Devolvé sólo el JSON, sin comentarios ni bloques de markdown, con indentación de
+dos espacios, y verificá que las llaves y las comas cierren antes de responder.
+Si alguna clave te queda ambigua, renombrala para que se entienda sola en lugar
+de explicarla afuera del objeto.
