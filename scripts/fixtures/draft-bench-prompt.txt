@@ -1,0 +1,21 @@
+Necesito que revises este módulo de arranque del runtime local y me
+diga si el reparto de capas es correcto. El problema es que el servidor tarda
+demasiado en cargar el modelo y quiero saber si vale la pena mover expertos a la
+VRAM. Código relevante:
+
+function buildArgs(cfg) {
+  const args = ['-m', cfg.model, '-c', String(cfg.ctx), '-ngl', String(cfg.ngl)];
+  if (cfg.nCpuMoe) args.push('--n-cpu-moe', String(cfg.nCpuMoe));
+  if (cfg.flashAttn) args.push('--flash-attn', 'on');
+  args.push('--cache-type-k', cfg.kType, '--cache-type-v', cfg.vType);
+  args.push('--parallel', '1', '-b', '2048', '-ub', '512', '--jinja');
+  args.push('--host', '127.0.0.1', '--port', String(cfg.port), '--no-webui');
+  return args;
+}
+
+El objetivo es medir tokens por segundo en decodificación con una carga de
+trabajo de agente, no el prefill. Quiero números reproducibles y una tabla
+comparativa con el baseline del día anterior, incluyendo la aceptación del
+draft y el coste por posición verificada. Si la aceptación supera el ochenta por
+ciento pero el paso de verificación cuesta el triple que un token suelto, la
+técnica no sirve y hay que descartarla sin más pruebas.
