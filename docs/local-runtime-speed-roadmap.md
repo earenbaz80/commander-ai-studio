@@ -313,6 +313,31 @@ configuración. La especulación sólo paga si el paso de verificación se acerc
 al de un token, y eso depende de la caché de expertos (Fase 2), no del modelo
 draft. El GGUF queda en `G:/Nostroma Models/models/draft/` sin usar.
 
+**Control con el draft en CPU.** Para descartar que la caída viniera de la
+contención de GPU se repitió el A/B en otra sesión, con el draft en CPU y su
+control en GPU sobre el mismo prompt:
+
+| Caso (misma sesión, mismo prompt) | Corridas (tok/s) | Mediana | Aceptación | Tokens por paso |
+|---|---:|---:|---:|---:|
+| Baseline, sin draft | 10,74 / 10,07 / 10,77 / 10,67 | **10,71 tok/s** | — | 1,00 |
+| `draft-simple`, n-max 3, draft en GPU | 6,16 / 6,29 / 5,88 / 7,19 | 6,22 tok/s | 44,2 % (223/504) | 2,11–2,67 |
+| `draft-simple`, n-max 3, draft en CPU (`-ngl 0`) | 4,62 / 5,09 / 4,93 / 6,03 | 5,01 tok/s | 43,7 % (220/503) | 2,14–2,64 |
+
+Sacar el draft de la GPU no recupera nada: 5,01 tok/s contra 6,22 con el draft
+en GPU (un 19 % menos) y un 53 % por debajo del baseline. La contención de GPU
+queda descartada; la que aparece es de CPU, porque el draft corre en el mismo
+procesador que las 48 capas MoE del target y le roba ciclos al paso de
+verificación, además de costar ~73 ms por ronda contra ~18 ms en GPU. La
+aceptación apenas cambia entre dispositivos (44,2 % contra 43,7 %), así que el
+dispositivo no altera la calidad del draft, sólo su coste.
+
+**Comparabilidad de la aceptación.** La de este control no es comparable con
+el 71,2 % de la tabla anterior: al limpiarse el directorio temporal tras una
+desconexión hubo que reescribir el arnés con otro texto de prompt, así que
+cambió la carga de agente. La comparación válida es la interna de esa sesión
+—mismo prompt para baseline, GPU y CPU—; el ~44 % no mide un empeoramiento
+del draft.
+
 ## 4. Fase 2 — motor con caché de expertos (paridad real)
 
 Esto es lo que hace Strata y **no se consigue con flags**: `--n-cpu-moe` es
