@@ -331,12 +331,34 @@ verificación, además de costar ~73 ms por ronda contra ~18 ms en GPU. La
 aceptación apenas cambia entre dispositivos (44,2 % contra 43,7 %), así que el
 dispositivo no altera la calidad del draft, sólo su coste.
 
-**Comparabilidad de la aceptación.** La de este control no es comparable con
-el 71,2 % de la tabla anterior: al limpiarse el directorio temporal tras una
-desconexión hubo que reescribir el arnés con otro texto de prompt, así que
-cambió la carga de agente. La comparación válida es la interna de esa sesión
-—mismo prompt para baseline, GPU y CPU—; el ~44 % no mide un empeoramiento
-del draft.
+**Medición con el fixture versionado (2026-12-07).** El arnés vivía en el
+directorio temporal y se perdió con una desconexión: al reescribirlo cambió el
+texto del prompt y la aceptación pasó de 71,2 % a ~44 % sin que cambiara el
+runtime. Ahora el banco y el prompt viven en el repo
+(`scripts/bench-draft-simple.ts` y `scripts/fixtures/draft-bench-prompt.txt`,
+con LF fijo en `.gitattributes`), así que el prompt es el mismo en cualquier
+sesión y la aceptación se puede comparar.
+
+| Caso (fixture, misma sesión) | Corridas (tok/s) | Mediana | Aceptación |
+|---|---:|---:|---:|
+| Baseline, sin draft | 9,99 / 9,83 / 9,46 / 9,31 | **9,64 tok/s** | — |
+| `draft-simple`, n-max 3, draft en GPU | 3,62 / 6,28 / 5,19 / 7,06 | 5,74 tok/s | 44,2 % (223/504) |
+| `draft-simple`, n-max 3, draft en CPU (`-ngl 0`) | 3,90 / 4,07 / 3,89 / 4,99 | 3,99 tok/s | 43,7 % (220/503) |
+
+La aceptación se reprodujo exactamente, y no sólo el porcentaje: 223/504 y
+220/503 son los mismos conteos que el control anterior, con el mismo hash de
+los 198 tokens del prompt (`78982b34…`) en los tres casos. Eso confirma que la
+tasa depende del prompt y no del estado de la máquina, y que el ~44 % no era un
+artefacto del arnés reescrito. Los tok/s sí bajaron en los tres casos (baseline
+9,64 contra 10,71; GPU 5,74 contra 6,22; CPU 3,99 contra 5,01), consistente con
+una máquina más cargada, y con draft son volátiles (3,62–7,06 en GPU): el orden
+se mantiene —la CPU queda un 30 % por debajo de la GPU— pero la métrica estable
+para comparar sesiones es la aceptación.
+
+**Número de referencia.** Con este fixture, la aceptación de `draft-simple` con
+Qwen3.5-0.8B sobre este prompt es 44,2 % en GPU y 43,7 % en CPU. El 71,2 % y el
+81,3 % de la primera tabla se midieron con un prompt que ya no existe y no se
+pueden reproducir: quedan como registro de esa sesión, no como referencia.
 
 ## 4. Fase 2 — motor con caché de expertos (paridad real)
 
@@ -367,7 +389,7 @@ estático por capa (hoy 7–8 de 48) y `-ot` sólo mueve tensores fijos.
 |---|---|---|---|
 | 2026-11 | Reparto por contexto (8 capas a 8K) | 72/128, 8K | 11,1–12,1 tok/s |
 | 2026-11 | Reparto a 32K (7 capas) | 72/128, 32K | ~9,8 tok/s |
-| 2026-12-06 | Flags de Fase 0 en el runtime | — | pendiente de medir |
+| 2026-12-06 | Flags de Fase 0 en el runtime | 176–212 tok, código | medido en §2.1: `ngram-mod` y `-ub 1024` neutros, descartados |
 | 2026-12-06 | `ngram-mod` 24/16 | 176 tok, código | 11,2 vs 10,4 base: descartado |
 | 2026-12-06 | `ngram-mod` 8/16 n-min 8 | 176 tok, código | 6,1–6,7: descartado |
 | 2026-12-06 | `-ub 1024` | 176 tok, código | 10,3 vs 10,2–11,9 base: neutro |
