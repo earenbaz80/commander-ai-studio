@@ -4616,19 +4616,35 @@ async function restoreConversationSlot(file: string | null): Promise<void> {
   }
 }
 
-/** Aparca el slot al cerrar el turno sin retrasar la respuesta al cliente. */
-function parkConversationSlot(file: string | null, tokens: number): void {
-  if (!file) return;
+/**
+ * Aparca el slot al cerrar el turno sin retrasar la respuesta al cliente.
+ * Con `release` el save corre con la puerta de esa generación todavía tomada y
+ * la libera al terminar: otra generación no puede escribir su KV en el archivo.
+ */
+function parkConversationSlot(file: string | null, tokens: number, release?: () => void): void {
+  let released = false;
+  const releaseLock = () => {
+    if (released) return;
+    released = true;
+    release?.();
+  };
+  if (!file) {
+    releaseLock();
+    return;
+  }
   const status = localLlamaRuntime.getStatus();
   const { pid, slotSavePath } = status;
-  if (status.state !== 'running' || !slotSavePath || !pid) return;
+  if (status.state !== 'running' || !slotSavePath || !pid) {
+    releaseLock();
+    return;
+  }
   const last = parkedKvSlots.get(file);
   if (!shouldParkKvSlot({ currentTokens: tokens, lastTokens: last?.tokens, lastPid: last?.pid, pid })) {
+    releaseLock();
     return;
   }
   let task: Promise<void>;
-  task = localLlamaRuntime
-    .saveSlot(file)
+  task = (release ? localLlamaRuntime.saveSlotHeld(file) : localLlamaRuntime.saveSlot(file))
     .then((result) => {
       if (!result.success) {
         console.warn(`[local-kv] no se pudo aparcar ${file}: ${result.error}`);
@@ -4642,6 +4658,7 @@ function parkConversationSlot(file: string | null, tokens: number): void {
     })
     .finally(() => {
       pendingKvParks.delete(task);
+      releaseLock();
     });
   pendingKvParks.add(task);
 }
@@ -5141,6 +5158,9 @@ app.post('/api/local-models/generate', async (req, res) => {
       // Mientras dura la generación, save/restore esperan esta puerta.
       const releaseGeneration = await localLlamaRuntime.beginGeneration();
       let data: any;
+      // El park se lleva la puerta: guarda el KV de este turno antes de que otra
+      // generación pueda empezar y la libera al terminar.
+      let handedOff = false;
       try {
         const attempt = await fetchChatWithOverflowRetry(`${baseUrl}/chat/completions`, {
           model: path.basename(modelPath),
@@ -5164,14 +5184,16 @@ app.post('/api/local-models/generate', async (req, res) => {
           throw new Error(`llama-server HTTP ${upstream.status}${detail ? `: ${detail.slice(0, 300)}` : ''}`);
         }
         data = await upstream.json();
+        parkConversationSlot(
+          kvSlot,
+          Number(data?.usage?.prompt_tokens || 0) + Number(data?.usage?.completion_tokens || 0),
+          releaseGeneration,
+        );
+        handedOff = true;
       } finally {
-        releaseGeneration();
+        if (!handedOff) releaseGeneration();
       }
       const truncated = truncatedChatCompletions(data, Number(maxTokens));
-      parkConversationSlot(
-        kvSlot,
-        Number(data?.usage?.prompt_tokens || 0) + Number(data?.usage?.completion_tokens || 0),
-      );
       if (truncated) return res.json({ success: false, ok: false, error: truncated });
       const choice = data?.choices?.[0];
       return res.json({
@@ -5266,6 +5288,12 @@ app.post('/api/local-models/stream', async (req, res) => {
   const endGeneration = () => {
     releaseGeneration?.();
     releaseGeneration = null;
+  };
+  // El park se lleva la puerta y la suelta cuando termina el save.
+  const parkThenRelease = (file: string | null, tokens: number) => {
+    const release = releaseGeneration;
+    releaseGeneration = null;
+    parkConversationSlot(file, tokens, release ?? undefined);
   };
   try {
     const body = req.body || {};
@@ -5404,8 +5432,7 @@ app.post('/api/local-models/stream', async (req, res) => {
       }
       if (text) send({ type: 'chunk', text });
       finish();
-      endGeneration();
-      parkConversationSlot(kvSlot, usage.prompt_tokens + usage.completion_tokens);
+      parkThenRelease(kvSlot, usage.prompt_tokens + usage.completion_tokens);
       return;
     }
 
@@ -5456,8 +5483,7 @@ app.post('/api/local-models/stream', async (req, res) => {
       }
     }
     finish();
-    endGeneration();
-    parkConversationSlot(kvSlot, usage.prompt_tokens + usage.completion_tokens);
+    parkThenRelease(kvSlot, usage.prompt_tokens + usage.completion_tokens);
   } catch (error: any) {
     if (res.writableEnded) return;
     const message = abort.signal.aborted

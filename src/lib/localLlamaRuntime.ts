@@ -682,6 +682,15 @@ export class LocalLlamaRuntimeManager {
     return this.slotAction('save', filename);
   }
 
+  /**
+   * Save con la puerta ya tomada por la generación que lo pide: no la vuelve a
+   * pedir y corre antes de que otra generación pueda empezar.
+   */
+  async saveSlotHeld(filename: string): Promise<LocalRuntimeSlotResult> {
+    if (this.busy) return { success: false, error: 'Hay otra operación del runtime en curso' };
+    return this.slotActionHeld('save', filename);
+  }
+
   async restoreSlot(filename: string): Promise<LocalRuntimeSlotResult> {
     return this.slotAction('restore', filename);
   }
@@ -723,56 +732,64 @@ export class LocalLlamaRuntimeManager {
     try {
       // El arranque o la parada pudieron empezar mientras se esperaba la puerta.
       if (this.busy) return { success: false, error: 'Hay otra operación del runtime en curso' };
-      const status = this.status;
-      if (status.state !== 'running' || !status.port) {
-        return { success: false, error: 'El runtime no está cargado' };
-      }
-      if (!status.slotSavePath) {
-        return { success: false, error: 'El runtime no arrancó con --slot-save-path' };
-      }
-      const name = slotFileName(filename);
-      if (!name) {
-        return { success: false, error: 'Nombre de slot inválido (letras, números, . _ -)' };
-      }
-      try {
-        const response = await this.deps.fetch(
-          `http://127.0.0.1:${status.port}/slots/0?action=${action}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ filename: name }),
-            signal: AbortSignal.timeout(SLOT_ACTION_TIMEOUT_MS),
-          }
-        );
-        const detail = await response.text().catch(() => '');
-        if (!response.ok) {
-          return {
-            success: false,
-            error: `llama-server HTTP ${response.status}${detail ? `: ${detail.slice(0, 200)}` : ''}`,
-          };
-        }
-        let body: any = null;
-        try {
-          body = detail ? JSON.parse(detail) : null;
-        } catch {
-          /* respuesta sin JSON: sin tokens, el siguiente turno volverá a guardar */
-        }
-        const tokens =
-          typeof body?.n_saved === 'number'
-            ? body.n_saved
-            : typeof body?.n_restored === 'number'
-              ? body.n_restored
-              : undefined;
-        return {
-          success: true,
-          path: path.join(status.slotSavePath, name),
-          ...(tokens === undefined ? {} : { tokens }),
-        };
-      } catch (error: any) {
-        return { success: false, error: error?.message || `No se pudo ${action} el slot` };
-      }
+      return await this.slotActionHeld(action, filename);
     } finally {
       release();
+    }
+  }
+
+  /** Cuerpo de `POST /slots/0`; el llamador ya tiene la puerta tomada. */
+  private async slotActionHeld(
+    action: 'save' | 'restore',
+    filename: string
+  ): Promise<LocalRuntimeSlotResult> {
+    const status = this.status;
+    if (status.state !== 'running' || !status.port) {
+      return { success: false, error: 'El runtime no está cargado' };
+    }
+    if (!status.slotSavePath) {
+      return { success: false, error: 'El runtime no arrancó con --slot-save-path' };
+    }
+    const name = slotFileName(filename);
+    if (!name) {
+      return { success: false, error: 'Nombre de slot inválido (letras, números, . _ -)' };
+    }
+    try {
+      const response = await this.deps.fetch(
+        `http://127.0.0.1:${status.port}/slots/0?action=${action}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ filename: name }),
+          signal: AbortSignal.timeout(SLOT_ACTION_TIMEOUT_MS),
+        }
+      );
+      const detail = await response.text().catch(() => '');
+      if (!response.ok) {
+        return {
+          success: false,
+          error: `llama-server HTTP ${response.status}${detail ? `: ${detail.slice(0, 200)}` : ''}`,
+        };
+      }
+      let body: any = null;
+      try {
+        body = detail ? JSON.parse(detail) : null;
+      } catch {
+        /* respuesta sin JSON: sin tokens, el siguiente turno volverá a guardar */
+      }
+      const tokens =
+        typeof body?.n_saved === 'number'
+          ? body.n_saved
+          : typeof body?.n_restored === 'number'
+            ? body.n_restored
+            : undefined;
+      return {
+        success: true,
+        path: path.join(status.slotSavePath, name),
+        ...(tokens === undefined ? {} : { tokens }),
+      };
+    } catch (error: any) {
+      return { success: false, error: error?.message || `No se pudo ${action} el slot` };
     }
   }
 }

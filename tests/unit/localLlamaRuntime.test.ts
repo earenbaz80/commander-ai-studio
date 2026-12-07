@@ -319,6 +319,38 @@ describe('runtime nativo de llama.cpp', () => {
     expect((await waiting).success).toBe(true);
   });
 
+  test('el save con la puerta tomada corre antes de liberar y frena la generación siguiente', async () => {
+    const dir = tempDir();
+    const model = path.join(dir, 'modelo.gguf');
+    fs.writeFileSync(model, 'GGUF');
+    const slots = path.join(dir, 'slots');
+    const manager = new LocalLlamaRuntimeManager({
+      findBinaries: () => ({ server: 'C:/llama/llama-server.exe' }),
+      spawn: (() => new FakeChild()) as any,
+      fetch: (async () => new Response('{}', { status: 200 })) as typeof fetch,
+      sleep: async () => undefined,
+      timeoutMs: 1_000,
+    });
+    await manager.start({ modelPath: model, slotSavePath: slots });
+
+    const release = await manager.beginGeneration();
+    // Sin volver a pedir la puerta: si la pidiera, este await no resolvería.
+    expect((await manager.saveSlotHeld('conv-3.bin')).success).toBe(true);
+
+    let nextStarted = false;
+    const next = manager.beginGeneration().then((releaseNext) => {
+      nextStarted = true;
+      return releaseNext;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(nextStarted).toBe(false);
+
+    release();
+    const releaseNext = await next;
+    expect(nextStarted).toBe(true);
+    releaseNext();
+  });
+
   test('acepta todos los tipos de caché KV de la build instalada', () => {
     for (const type of [
       'f32',
