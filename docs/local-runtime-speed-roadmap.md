@@ -88,7 +88,8 @@ falla con el error de llama-server y se descarta el flag.
 - [x] Comprobar si el GGUF trae cabezas MTP: arrancar con
       `--spec-type draft-mtp` y leer el log. Si no, `draft-simple` con un draft
       GGUF del mismo vocabulario (`--spec-draft-model`).
-- [ ] Medir aceptación y tok/s por tipo de tarea (código, JSON, prosa).
+- [x] Medir aceptación y tok/s por tipo de tarea (código, JSON, prosa): JSON
+      80,6 % y 10,00 tok/s contra 9,59 del baseline; código y prosa ~44 % (§3.7).
 - [x] Aparcar/restaurar el KV entre turnos (`--slot-save-path`) para que un
       turno del agente no vuelva a prefilar 1,3–1,6K tokens.
 - [x] Panel: mostrar tokens/paso y aceptación (lo que hace visible la mejora).
@@ -362,6 +363,47 @@ Qwen3.5-0.8B sobre este prompt es 44,2 % en GPU y 43,7 % en CPU. El 71,2 % y el
 81,3 % de la primera tabla se midieron con un prompt que ya no existe y no se
 pueden reproducir: quedan como registro de esa sesión, no como referencia.
 
+### 3.7. Aceptación del draft por tipo de tarea (2026-12-07)
+
+Mismo comando base y mismo draft en GPU (n-max 3), 8K, en 3299, con tres
+fixtures versionados que el arnés recorta a 198 tokens y 128 de salida
+(`ignore_eos`, temp 0,2, 4 corridas por caso): el de código de §3.6, uno que
+pide un manifiesto JSON y otro que pide prosa explicativa. La aceptación sale de
+`draft_n` / `draft_n_accepted` del payload de `/completion` y los tokens por
+paso del delta de `n_decode_total` en `/metrics` (el motor se levanta con
+`--metrics`, igual que el panel): no hay logs ni cuentas a mano en el medio.
+
+| Tarea | Fixture (sha256) | Base (mediana) | Con draft (mediana) | Aceptación | Tokens por paso |
+|---|---|---:|---:|---:|---:|
+| Código | `78982b34…` | 9,62 tok/s | 6,20 tok/s | 44,2 % (223/504) | 1,77 |
+| JSON | `57d216a8…` | 9,59 tok/s | **10,00 tok/s** | **80,6 % (332/412)** | 2,84 |
+| Prosa | `988a90d1…` | 9,71 tok/s | 5,78 tok/s | 43,3 % (215/496) | 1,72 |
+
+Corridas con draft: código 5,59 / 6,46 / 5,93 / 7,34; JSON 9,80 / 9,86 / 10,13 /
+10,52 (la única serie estable); prosa 5,69 / 5,86 / 5,39 / 5,92. El baseline no
+se mueve con la tarea (9,59–9,71), y el caso de código reprodujo los 223/504 de
+§3.6 con el mismo hash: la tasa depende del prompt, no de la sesión.
+
+Conclusiones:
+
+- El contenido cambia la aceptación, no el coste del paso: con draft el paso
+  cuesta 284–298 ms en las tres tareas y 104 ms sin draft, así que los tok/s
+  salen de `tok/paso × ~3,4`. Lo que decide es cuán predecible es la salida.
+- JSON es el único caso donde el draft paga: aceptación 80,6 %, casi el doble
+  que código y prosa, y 10,00 tok/s contra 9,59 del baseline (+4 %). Es la
+  primera configuración de Fase 1 que no pierde con el draft.
+- Código y prosa se quedan en ~44 %, por debajo del 60 % del criterio de
+  salida, y el draft cuesta un 36–40 % de tok/s.
+- El criterio sigue sin cumplirse: hay ≥60 % de aceptación en JSON, pero el
+  techo es paridad con el baseline, no los ≥25 tok/s. La palanca sigue siendo
+  el coste del paso de verificación (Fase 2), no la calidad del draft.
+
+**Caveat.** El recorte a 198 tokens corta los tres fixtures a mitad de frase,
+como en §3.6, así que mide el tipo de salida que induce el arranque del prompt
+(el JSON de ejemplo sigue abierto, la prosa es un pedido en curso) y no la
+consigna completa. Un JSON generado desde cero, sin estructura sembrada, daría
+una aceptación menor; el orden entre tareas es lo que se sostiene.
+
 ## 4. Fase 2 — motor con caché de expertos (paridad real)
 
 Esto es lo que hace Strata y **no se consigue con flags**: `--n-cpu-moe` es
@@ -405,3 +447,4 @@ estático por capa (hoy 7–8 de 48) y `-ot` sólo mueve tensores fijos.
 | 2026-12-07 | Poda por valor, `.tmp` viejos y borrado | slots de prueba | borrar uno/todos/modelo; sin `.bin` parcial con el save atómico |
 | 2026-12-07 | `draft-simple` con Qwen3.5-0.8B Q8_0 | 198/128, 8K | 71,2 % con 6,90 tok/s y 81,3 % con 7,62 vs 9,85 base: descartado, verificar posiciones cuesta más de lo que ahorra |
 | 2026-12-07 | Panel: tok/paso y aceptación del draft | `/metrics` tras un turno: 64 predichos, `n_decode_total` 31, 57 draft y 35 aceptados | 2,06 tok/paso y 61,4 % en la línea del panel; sin `--metrics` la lectura degrada a nulo y la línea no se muestra |
+| 2026-12-07 | Aceptación del draft por tipo de tarea | 198/128, tres fixtures | JSON 80,6 % / 10,00 tok/s vs 9,59 base; código 44,2 % / 6,20 y prosa 43,3 % / 5,78: sólo JSON no pierde |

@@ -1,0 +1,28 @@
+Tengo que generar el manifiesto de despliegue de un servicio de inferencia y
+quiero que escribas el JSON completo, sin comentarios ni texto alrededor. El
+objeto tiene que llevar cuatro bloques: servicio, recursos, salud y politica de
+reintentos. En servicio van el nombre "local-runtime", la imagen
+"commander/runtime:2.5.1" y tres variables de entorno: MODEL_PATH,
+CTX_SIZE y N_CPU_MOE. En recursos, gpu con 24 GB y cpu con 12 nucleos; en salud,
+un endpoint /health cada 15 segundos con tres fallos tolerados; y en la politica,
+tres reintentos con espera exponencial desde 500 ms y tope de 8 segundos. El
+formato que espero es este, con las mismas claves y el mismo orden:
+
+{
+  "service": {
+    "name": "local-runtime",
+    "image": "commander/runtime:2.5.1",
+    "env": {
+      "MODEL_PATH": "/models/target.gguf",
+      "CTX_SIZE": "8192",
+      "N_CPU_MOE": "48"
+    }
+  },
+  "resources": {
+    "gpu": "24GB",
+    "cpu": 12
+  }
+}
+
+Devuelve solo el JSON valido, con indentacion de dos espacios y sin bloques de
+markdown. Si un valor no coincide con lo que pedi, corregilo antes de responder.

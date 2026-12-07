@@ -9,8 +9,14 @@
  * Si no se pasa `--url`, levanta el server con el comando base del roadmap y lo
  * apaga al terminar. Si se pasa, sólo mide contra el que ya está corriendo.
  *
+ * El prompt por defecto es el de código; `--prompt` permite medir otro tipo de
+ * tarea con el mismo recorte de 198 tokens, así la aceptación sigue siendo
+ * comparable. Los tokens por paso salen de `n_decode_total` en `/metrics`
+ * (el server se levanta con `--metrics`); si el endpoint no está, se omite.
+ *
  * Uso:
  *   npx tsx scripts/bench-draft-simple.ts --label base --model <target.gguf>
+ *   npx tsx scripts/bench-draft-simple.ts --prompt scripts/fixtures/x.txt …
  *   npx tsx scripts/bench-draft-simple.ts --label draftgpu --model <target.gguf> \
  *     --draft <draft.gguf> --draft-ngl 99
  *   npx tsx scripts/bench-draft-simple.ts --label draftcpu --model <target.gguf> \
@@ -42,6 +48,7 @@ const { values } = parseArgs({
     'draft-ngl': { type: 'string', default: '99' },
     label: { type: 'string' },
     reps: { type: 'string', default: '4' },
+    prompt: { type: 'string' },
     port: { type: 'string', default: '3299' },
     ctx: { type: 'string', default: '8192' },
     json: { type: 'string' },
@@ -59,6 +66,7 @@ Uso: npx tsx scripts/bench-draft-simple.ts [opciones]
   --draft <gguf>      Modelo draft; sin él se mide el baseline
   --draft-ngl <n>     Capas del draft en GPU (99 = GPU, 0 = CPU). Default 99
   --reps <n>          Repeticiones medidas (default 4)
+  --prompt <ruta>     Fixture alternativo (default: el de código)
   --url <url>         Mide un server ya levantado en vez de arrancar uno
   --llama <exe>       Binario (default runtime/llama/llama-server.exe)
   --port <n>          Puerto del server que se levanta (default 3299)
@@ -75,6 +83,20 @@ interface Measurement {
   tokPerSec: number;
   draftN: number;
   draftAccepted: number;
+  decodeSteps: number | null;
+  tokPerStep: number | null;
+}
+
+async function readDecodeSteps(base: string): Promise<number | null> {
+  try {
+    const res = await fetch(`${base}/metrics`);
+    if (!res.ok) return null;
+    const text = await res.text();
+    const match = text.match(/^(?:llamacpp:)?n_decode_total\s+(\d+)/m);
+    return match ? Number(match[1]) : null;
+  } catch {
+    return null;
+  }
 }
 
 async function post<T>(base: string, route: string, body: unknown): Promise<T> {
@@ -132,6 +154,7 @@ function serverArgs(): string[] {
     '-lv',
     '4',
     '--no-webui',
+    '--metrics',
   ];
   if (values.draft) {
     args.push(
@@ -163,7 +186,8 @@ async function main(): Promise<void> {
 
   const label = String(values.label || (values.draft ? `draft-ngl${values['draft-ngl']}` : 'base'));
   const reps = Math.max(1, Number(values.reps));
-  const fixture = fs.readFileSync(FIXTURE, 'utf8');
+  const fixturePath = values.prompt ? path.resolve(String(values.prompt)) : FIXTURE;
+  const fixture = fs.readFileSync(fixturePath, 'utf8');
 
   let child: ChildProcess | null = null;
   let logPath = '';
@@ -183,7 +207,9 @@ async function main(): Promise<void> {
 
     const tokenized = await post<{ tokens: number[] }>(base, '/tokenize', { content: fixture });
     if (tokenized.tokens.length < PROMPT_TOKENS) {
-      throw new Error(`el fixture dio ${tokenized.tokens.length} tokens; hacen falta ${PROMPT_TOKENS}`);
+      throw new Error(
+        `${path.basename(fixturePath)} dio ${tokenized.tokens.length} tokens; hacen falta ${PROMPT_TOKENS}`
+      );
     }
     const ids = tokenized.tokens.slice(0, PROMPT_TOKENS);
     const promptHash = createHash('sha256').update(ids.join(',')).digest('hex');
@@ -193,6 +219,7 @@ async function main(): Promise<void> {
     console.log(`[${label}] prompt=${ids.length} tokens sha256=${promptHash.slice(0, 16)}`);
 
     const call = async (nPredict: number, seed: number): Promise<Measurement> => {
+      const stepsBefore = await readDecodeSteps(base);
       const started = performance.now();
       const res = await post<{ timings: Record<string, number> }>(base, '/completion', {
         prompt,
@@ -203,7 +230,10 @@ async function main(): Promise<void> {
         stream: false,
         seed,
       });
+      const stepsAfter = await readDecodeSteps(base);
       const timings = res.timings;
+      const decodeSteps =
+        stepsBefore !== null && stepsAfter !== null && stepsAfter >= stepsBefore ? stepsAfter - stepsBefore : null;
       return {
         wallMs: Math.round(performance.now() - started),
         promptN: timings.prompt_n ?? 0,
@@ -212,6 +242,9 @@ async function main(): Promise<void> {
         tokPerSec: Number((timings.predicted_per_second ?? 0).toFixed(2)),
         draftN: timings.draft_n ?? 0,
         draftAccepted: timings.draft_n_accepted ?? 0,
+        decodeSteps,
+        tokPerStep:
+          decodeSteps && decodeSteps > 0 ? Number(((timings.predicted_n ?? 0) / decodeSteps).toFixed(2)) : null,
       };
     };
 
@@ -223,9 +256,10 @@ async function main(): Promise<void> {
       const run = await call(OUTPUT_TOKENS, 1000 + rep);
       results.push(run);
       const acceptance = run.draftN ? `${run.draftAccepted}/${run.draftN}` : 'sin draft';
+      const perStep = run.tokPerStep === null ? '' : ` | ${run.tokPerStep} tok/paso (${run.decodeSteps} pasos)`;
       console.log(
         `[${label}] rep${rep}: prompt=${run.promptN} tok decode=${run.predictedN} tok en ${run.decodeMs} ms` +
-          ` → ${run.tokPerSec} tok/s | ${acceptance}`
+          ` → ${run.tokPerSec} tok/s | ${acceptance}${perStep}`
       );
     }
 
@@ -235,10 +269,14 @@ async function main(): Promise<void> {
     const mean = rates.reduce((sum, rate) => sum + rate, 0) / rates.length;
     const draftN = results.reduce((sum, run) => sum + run.draftN, 0);
     const accepted = results.reduce((sum, run) => sum + run.draftAccepted, 0);
+    const steps = results.reduce((sum, run) => sum + (run.decodeSteps ?? 0), 0);
+    const predicted = results.reduce((sum, run) => sum + run.predictedN, 0);
+    const tokPerStep = steps ? (predicted / steps).toFixed(2) : null;
 
     console.log(
       `[${label}] RESUMEN mediana=${median.toFixed(2)} tok/s | media=${mean.toFixed(2)}` +
-        (draftN ? ` | aceptación=${((accepted / draftN) * 100).toFixed(1)} % (${accepted}/${draftN})` : '')
+        (draftN ? ` | aceptación=${((accepted / draftN) * 100).toFixed(1)} % (${accepted}/${draftN})` : '') +
+        (tokPerStep ? ` | ${tokPerStep} tok/paso (${steps} pasos)` : '')
     );
 
     if (values.json) {
@@ -246,13 +284,14 @@ async function main(): Promise<void> {
         label,
         promptTokens: ids.length,
         promptHash,
-        fixture: path.relative(path.join(HERE, '..'), FIXTURE),
+        fixture: path.relative(path.join(HERE, '..'), fixturePath),
         outputTokens: OUTPUT_TOKENS,
         draft: values.draft ? { model: values.draft, ngl: Number(values['draft-ngl']) } : null,
         results,
         median,
         mean,
         acceptance: draftN ? accepted / draftN : null,
+        tokPerStep: tokPerStep === null ? null : Number(tokPerStep),
       };
       fs.writeFileSync(String(values.json), `${JSON.stringify(report, null, 2)}\n`);
       console.log(`[${label}] mediciones en ${values.json}`);

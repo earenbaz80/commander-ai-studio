@@ -4,4 +4,4 @@
 
 # El fixture del banco de draft necesita LF exacto: CRLF cambia los tokens
 # y con ellos el hash del prompt y la aceptación entre sesiones.
-scripts/fixtures/draft-bench-prompt.txt text eol=lf
+scripts/fixtures/draft-bench-*.txt text eol=lf

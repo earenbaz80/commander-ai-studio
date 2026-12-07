@@ -1,0 +1,14 @@
+Explícame en prosa, sin listas ni código, por qué un modelo de expertos
+cuantizado a tres bits puede decodificar más lento que uno denso del mismo
+tamaño cuando los expertos viven en RAM en lugar de la VRAM. Quiero un texto
+corrido de tres o cuatro párrafos, en español rioplatense, que explique el
+recorrido de un token desde que entra al modelo hasta que sale la siguiente
+palabra, dónde se gasta el tiempo en cada paso y por qué el ancho de banda de
+memoria importa más que la cantidad de operaciones. Mencioná también qué
+cambia cuando el lote de verificación crece: por qué sumar posiciones no
+amortiza igual que en un modelo denso y por qué el tráfico de pesos termina
+dominando el costo. Cerrá con una idea práctica para quien tiene una máquina
+con mucha RAM y una GPU chica, y con una advertencia sobre los números que no
+conviene creer. No uses tablas, no enumeres con guiones y no repitas la
+pregunta; escribí como si se lo explicaras a alguien que ya sabe qué es un
+token pero nunca miró el perfilado de un motor de inferencia.
