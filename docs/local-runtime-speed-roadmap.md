@@ -272,6 +272,47 @@ Poda por valor y borrado:
   en la app), `stop`/`start` esperan los saves en vuelo y un aborto no deja un
   `.bin` parcial con el nombre de la conversación.
 
+### 3.6. Resultado de `draft-simple` con Qwen3.5-0.8B (2026-12-07)
+
+Medido con `unsloth/Qwen3.5-0.8B-GGUF` en Q8_0 (811 843 840 B, sha256
+`0ad885ff…b7a6c`) como `--spec-draft-model`, contra el IQ3_XXS y el mismo
+comando base (8K, `--n-cpu-moe 48`, `-fa on`, KV q8_0, `-b 2048 -ub 512`,
+`--parallel 1`), en 3299. Prompt recortado por el tokenizador a 198 tokens y
+128 de salida con `ignore_eos` (sin forzarlo el modelo cortaba por EOS a los
+16 tokens), temp 0,2, 4 corridas por caso. El draft carga sin tocar el reparto
+del target: 25/25 capas en la GPU (764 MiB) y vocabulario compatible.
+
+| Caso | Decode (mediana) | Corridas (tok/s) | Aceptación | Tokens por paso |
+|---|---:|---|---:|---:|
+| Baseline, sin draft | **9,85 tok/s** | 6,88 / 8,65 / 10,03 / 9,85 | — | 1,00 |
+| `draft-simple`, n-max 3 (default) | 6,90 tok/s | 6,14 / 6,98 / 6,90 / 6,27 | 71,2 % (302/424) | 3,06–3,23 |
+| `draft-simple`, n-max 1 | 7,62 tok/s | 6,81 / 7,62 / 8,25 / 5,77 | 81,3 % (205/252) | 2,00 |
+
+La primera corrida del baseline (6,88) es la de arranque en frío y entra en la
+mediana; las tres calientes dieron 8,65–10,03, el mismo rango que el baseline
+histórico de 8,5. Ninguna configuración con draft se acerca a ese valor.
+
+**Aceptación por posición.** El draft predice bien: con n-max 3 la tasa por
+posición es 1,000 / 0,822 / 0,740, y con n-max 1 sube a 0,81–0,94. La segunda
+y la tercera posición pierden una de cada cuatro propuestas, que es por qué
+n-max 1 rinde más que n-max 3.
+
+**Por qué verificar encarece el paso.** El draft en sí es barato (~14 ms por
+token en GPU); el coste está en el paso de verificación del target. Un token
+suelto cuesta ~101 ms, pero verificar 2 posiciones cuesta ~344 ms por paso
+(1,6× por posición) y verificar 4 cuesta ~475–490 ms (1,1× por posición). Con
+2,00 tokens aceptados por paso haría falta un paso de ≤203 ms para ganar, y
+con 3,1 haría falta ≤315 ms; se está en 344 y ~480. La causa es el MoE en CPU:
+cada posición nueva del lote activa expertos distintos y hay que traerlos de
+RAM, así que el lote no amortiza el tráfico de pesos como lo haría un modelo
+denso; el paso crece casi con las posiciones verificadas y no con los tokens
+que sobreviven a la aceptación.
+
+Conclusión: `draft-simple` con Qwen3.5-0.8B queda descartado en esta
+configuración. La especulación sólo paga si el paso de verificación se acerca
+al de un token, y eso depende de la caché de expertos (Fase 2), no del modelo
+draft. El GGUF queda en `G:/Nostroma Models/models/draft/` sin usar.
+
 ## 4. Fase 2 — motor con caché de expertos (paridad real)
 
 Esto es lo que hace Strata y **no se consigue con flags**: `--n-cpu-moe` es
@@ -313,3 +354,4 @@ estático por capa (hoy 7–8 de 48) y `-ot` sólo mueve tensores fijos.
 | 2026-12-07 | Identidad por conversación + metadatos | mismo prompt, dos pestañas | slots distintos (`kv-11e1…`, `kv-6dde…`); switch restaura (37 tok, 6 ms) |
 | 2026-12-07 | Métricas de KV y estado `kv` | 4K, 35 tok | `cachedTokens` 0 → 34/35; save 2,1 MB en 15–18 ms; restore 6 ms |
 | 2026-12-07 | Poda por valor, `.tmp` viejos y borrado | slots de prueba | borrar uno/todos/modelo; sin `.bin` parcial con el save atómico |
+| 2026-12-07 | `draft-simple` con Qwen3.5-0.8B Q8_0 | 198/128, 8K | 71,2 % con 6,90 tok/s y 81,3 % con 7,62 vs 9,85 base: descartado, verificar posiciones cuesta más de lo que ahorra |
