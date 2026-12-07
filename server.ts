@@ -5138,28 +5138,35 @@ app.post('/api/local-models/generate', async (req, res) => {
               : []),
             { role: 'user', content: String(prompt || '') },
           ];
-      const attempt = await fetchChatWithOverflowRetry(`${baseUrl}/chat/completions`, {
-        model: path.basename(modelPath),
-        messages: history,
-        temperature: Number(temperature),
-        max_tokens: Number(maxTokens),
-        // Reaprovecha el prefijo del turno anterior en vez de
-        // recalcularlo: el agente manda casi el mismo historial cada vez.
-        cache_prompt: true,
-        stream: false,
-        ...(Array.isArray(tools) && tools.length > 0 ? { tools } : {}),
-      }, { signal: abort.signal });
-      if (attempt.trimmed) {
-        console.warn(
-          `[local-models] prompt recortado por exceso de contexto: ${attempt.droppedMessages} turnos fuera`
-        );
+      // Mientras dura la generación, save/restore esperan esta puerta.
+      const releaseGeneration = await localLlamaRuntime.beginGeneration();
+      let data: any;
+      try {
+        const attempt = await fetchChatWithOverflowRetry(`${baseUrl}/chat/completions`, {
+          model: path.basename(modelPath),
+          messages: history,
+          temperature: Number(temperature),
+          max_tokens: Number(maxTokens),
+          // Reaprovecha el prefijo del turno anterior en vez de
+          // recalcularlo: el agente manda casi el mismo historial cada vez.
+          cache_prompt: true,
+          stream: false,
+          ...(Array.isArray(tools) && tools.length > 0 ? { tools } : {}),
+        }, { signal: abort.signal });
+        if (attempt.trimmed) {
+          console.warn(
+            `[local-models] prompt recortado por exceso de contexto: ${attempt.droppedMessages} turnos fuera`
+          );
+        }
+        const upstream = attempt.response;
+        if (!upstream.ok) {
+          const detail = await upstream.text().catch(() => '');
+          throw new Error(`llama-server HTTP ${upstream.status}${detail ? `: ${detail.slice(0, 300)}` : ''}`);
+        }
+        data = await upstream.json();
+      } finally {
+        releaseGeneration();
       }
-      const upstream = attempt.response;
-      if (!upstream.ok) {
-        const detail = await upstream.text().catch(() => '');
-        throw new Error(`llama-server HTTP ${upstream.status}${detail ? `: ${detail.slice(0, 300)}` : ''}`);
-      }
-      const data = await upstream.json();
       const truncated = truncatedChatCompletions(data, Number(maxTokens));
       parkConversationSlot(
         kvSlot,
@@ -5255,6 +5262,11 @@ app.post('/api/local-models/generate', async (req, res) => {
 app.post('/api/local-models/stream', async (req, res) => {
   const started = Date.now();
   const abort = requestAbort(req, res);
+  let releaseGeneration: (() => void) | null = null;
+  const endGeneration = () => {
+    releaseGeneration?.();
+    releaseGeneration = null;
+  };
   try {
     const body = req.body || {};
     const modelPath = localModelPath(localModelsDir, body.model);
@@ -5287,6 +5299,8 @@ app.post('/api/local-models/stream', async (req, res) => {
 
     const kvSlot = localConversationSlot(body, modelPath);
     await restoreConversationSlot(kvSlot);
+    // La generación ocupa el slot 0: save/restore esperan a que libere.
+    releaseGeneration = await localLlamaRuntime.beginGeneration();
     const history = Array.isArray(body.messages) && body.messages.length > 0
       ? body.messages.map((message: any) => ({
           role: String(message?.role || 'user'),
@@ -5390,6 +5404,7 @@ app.post('/api/local-models/stream', async (req, res) => {
       }
       if (text) send({ type: 'chunk', text });
       finish();
+      endGeneration();
       parkConversationSlot(kvSlot, usage.prompt_tokens + usage.completion_tokens);
       return;
     }
@@ -5441,6 +5456,7 @@ app.post('/api/local-models/stream', async (req, res) => {
       }
     }
     finish();
+    endGeneration();
     parkConversationSlot(kvSlot, usage.prompt_tokens + usage.completion_tokens);
   } catch (error: any) {
     if (res.writableEnded) return;
@@ -5457,6 +5473,8 @@ app.post('/api/local-models/stream', async (req, res) => {
       /* socket ya cerrado */
     }
   } finally {
+    // Un corte o un error también libera la puerta antes de cerrar el turno.
+    endGeneration();
     abort.cleanup();
   }
 });

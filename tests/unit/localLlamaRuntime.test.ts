@@ -264,7 +264,7 @@ describe('runtime nativo de llama.cpp', () => {
     expect(() => normalizeLocalRuntimeTuning({ threads: 0 })).toThrow('threads');
   });
 
-  test('aparca y restaura el KV del slot por HTTP y aplana el nombre', async () => {
+  test('aparca y restaura el KV del slot, aplana el nombre y espera la generación', async () => {
     const dir = tempDir();
     const model = path.join(dir, 'modelo.gguf');
     fs.writeFileSync(model, 'GGUF');
@@ -305,6 +305,18 @@ describe('runtime nativo de llama.cpp', () => {
     expect(slotFileName('../x.bin')).toBe('x.bin');
     expect(slotFileName('..')).toBeNull();
     expect((await manager.saveSlot('a b.bin')).success).toBe(false);
+
+    // Una generación en vuelo bloquea el slot hasta que se libera la puerta.
+    const releaseGeneration = await manager.beginGeneration();
+    let resolved = false;
+    const waiting = manager.saveSlot('conv-2.bin').then((result) => {
+      resolved = true;
+      return result;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(resolved).toBe(false);
+    releaseGeneration();
+    expect((await waiting).success).toBe(true);
   });
 
   test('acepta todos los tipos de caché KV de la build instalada', () => {
