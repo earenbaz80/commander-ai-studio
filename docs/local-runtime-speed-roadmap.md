@@ -389,19 +389,50 @@ Corridas con draft: código 5,59 / 6,46 / 5,93 / 7,34; JSON con estructura 9,80 
 de código reprodujo los 223/504 de §3.6 con el mismo hash: la tasa depende del
 prompt, no de la sesión.
 
+**n-max 1 en los dos fixtures JSON (2026-12-07).** Con una sola propuesta por
+ronda la aceptación por posición sube fuerte: **89,3 % (225/252)** en el JSON
+sembrado y **86,1 % (217/252)** en el desde cero, contra 80,6 % y 63,7 % con
+n-max 3. Pero `tok/paso` cae a 1,78 y 1,74 y el paso cuesta 217–234 ms en vez de
+284–298, así que el producto baja: **8,13 tok/s** en el sembrado y **7,34** en el
+desde cero. Aceptar más seguido no abarata la verificación: cada propuesta
+aceptada sigue costando lo mismo, y ninguno de los dos casos supera los
+**10,00 tok/s de n-max 3**, que queda como óptimo (n-max 4: 8,48; n-max 6: 6,11).
+
+**Curva de n-max en el JSON sembrado (2026-12-07).** El tope de propuestas es un
+techo, no una cantidad fija: con tope 2 el draft propone 1,56 tokens por ronda y
+con tope 3 propone 2,29, y el log lo confirma con `acc per pos` de dos y tres
+posiciones. Por eso el óptimo está en 3 y no en 2: con tope 3 se aceptan 1,84
+tokens por paso contra 1,24 del tope 2, y esos 0,6 tokens extra cuestan ~35 ms de
+paso, muy por debajo de los ~101 ms que costaría generarlos sin draft. El tope 4
+suma una posición que acierta 0,37–0,39 y el 6 se hunde.
+
+| n-max | tok/s (mediana) | Aceptación | Tok/paso | Coste del paso |
+|---:|---:|---:|---:|---:|
+| 1 | 8,13 | 89,3 % (225/252) | 1,78 | 217 ms |
+| 2 | 7,08 | 79,1 % (283/358) | 2,24 | 316–320 ms |
+| **3** | **10,00 / 8,13** | 80,6 % (332/412) | **2,84** | 284–348 ms |
+| 4 | 8,48 | 73,0 % (343/470) | 3,03 | 355 ms |
+| 6 | 6,11 | 64,6 % (365/565) | 3,48 | 571 ms |
+
+Dos corridas del mismo punto (n-max 3) dieron 10,00 y 8,13 tok/s con los mismos
+332/412 aceptados: la aceptación se reproduce, el coste del paso no (284–298 ms
+contra 348 ms), así que el tok/s absoluto se mueve ±20 % con la carga de la
+máquina y `tok/paso` es la métrica estable. Con eso, 3 es el óptimo medido de la
+curva (2,84 tok/paso, el máximo) y no una elección arbitraria.
+
 Conclusiones:
 
 - El contenido cambia la aceptación, no el coste del paso: con draft el paso
-  cuesta 284–340 ms según la tarea y 102–104 ms sin draft, así que los tok/s
-  salen de `tok/paso × ~3`. Lo que decide es cuán predecible es la salida.
+  cuesta 217–340 ms según n-max y tarea, y 102–104 ms sin draft, así que los
+  tok/s salen de `tok/paso × ~3`. Lo que decide es cuán predecible es la salida.
 - JSON sólo paga cuando la estructura ya está a la vista: 80,6 % de aceptación y
   10,00 tok/s contra 9,59 del baseline (+4 %), casi el doble que código y prosa.
   Pedido desde cero, sin ejemplo en el prompt, la misma tarea baja a 63,7 % y
   6,59 tok/s contra 9,83 (−33 %): el draft acepta más que en código o prosa,
   pero no alcanza a pagar el paso de verificación.
-- Código, prosa y JSON desde cero se quedan entre 43 % y 64 % de aceptación, y
-  el draft cuesta un 21–40 % de tok/s. El único caso que no pierde es el JSON con
-  la estructura sembrada.
+- Con n-max 3, código, prosa y JSON desde cero se quedan entre 43 % y 64 % de
+  aceptación, y el draft cuesta un 21–40 % de tok/s. El único caso que no pierde
+  es el JSON con la estructura sembrada.
 - El criterio sigue sin cumplirse: dos casos superan el 60 % de aceptación en
   JSON, pero el techo es paridad con el baseline —y sólo con la estructura
   sembrada—, no los ≥25 tok/s. La palanca sigue siendo el coste del paso de
@@ -460,3 +491,98 @@ estático por capa (hoy 7–8 de 48) y `-ot` sólo mueve tensores fijos.
 | 2026-12-07 | Panel: tok/paso y aceptación del draft | `/metrics` tras un turno: 64 predichos, `n_decode_total` 31, 57 draft y 35 aceptados | 2,06 tok/paso y 61,4 % en la línea del panel; sin `--metrics` la lectura degrada a nulo y la línea no se muestra |
 | 2026-12-07 | Aceptación del draft por tipo de tarea | 198/128, tres fixtures | JSON 80,6 % / 10,00 tok/s vs 9,59 base; código 44,2 % / 6,20 y prosa 43,3 % / 5,78: sólo JSON no pierde |
 | 2026-12-07 | JSON desde cero, sin estructura sembrada | 198/128, fixture nuevo | 63,7 % / 6,59 tok/s vs 9,83 base: el 80,6 % era completar una estructura visible, no generar una |
+| 2026-12-07 | JSON sembrado con n-max 4 y 6 | 198/128, 4 corridas | 8,48 tok/s (73,0 %) y 6,11 (64,6 %) contra 10,00 de n-max 3: el óptimo es 3 |
+| 2026-12-07 | Presupuesto de Fase 2 desde el GGUF | cabecera de los dos shards | 919 MiB por token (799 de expertos + 120 de router) → 9,5 GB/s; RAM a 3200 y gather nativo de 16,4 GB/s |
+| 2026-12-07 | JSON sembrado y desde cero con n-max 1 | 198/128, 4 corridas cada uno | 89,3 % / 8,13 tok/s y 86,1 % / 7,34: la aceptación por posición sube pero no supera los 10,00 de n-max 3 |
+
+## 7. Próximos pasos priorizados (Fase 1 y Fase 2)
+
+Lista ordenada por valor esperado —impacto sobre el criterio de Fase 1 dividido
+por coste— con la evidencia de §1–§3.7 y del presupuesto medido el 2026-12-07.
+Ninguno está empezado.
+
+**Presupuesto que sostiene el orden.** El GGUF es `qwen4exp` de 176,94 B de
+parámetros (A3B activos): 48 capas, 512 expertos, top-10, 1,665 MiB por experto,
+852,6 MiB por capa y 39,97 GiB de expertos. Por token el decode lee 480 expertos
+(799 MiB) más 120 MiB del router = **919 MiB**; a los 101,5 ms medidos son
+**9,5 GB/s**. El paso también paga 4,7 GFLOP a ~46 GFLOP/s efectivos, que son
+otros ~101 ms: memoria y cómputo están empatados y no sobra ninguno.
+
+**Banda de RAM medida.** 2 × 32 GB SK Hynix a 3200 MT/s configurados (velocidad
+nominal, dual channel, 51,2 GB/s teóricos): no hay margen de XMP ni de BIOS.
+Gather nativo de bloques de 1,665 MiB: 16,4 GB/s de lectura; copia secuencial:
+12,3 GB/s contando lectura y escritura. El motor usa el 58 % del gather y el
+19 % del pico teórico.
+
+1. **Cuantificar el techo de la caché: hit rate y VRAM del conjunto caliente.**
+   Fase 2, sin código, un día.
+   *Por qué:* es la cuenta que decide si Fase 2 existe y evita semanas de fork a
+   ciegas. *Evidencia:* de los 16 GiB quedan 12,4 libres sin draft y 11,7 con
+   draft, que son el 29 % de los bytes de expertos o 149 expertos por capa de
+   512. Una caché uniforme pediría 20,0 / 27,2 / 37,2 GiB para 50 / 68 / 93 %,
+   así que el 68 % sólo se alcanza si el 29 % más usado lleva 2,3× su peso.
+   Falta medir ese sesgo con el routing real.
+
+2. **Explicar la brecha entre los 9,5 GB/s del motor y los 16,4 del gather.**
+   Fase 1/2, perfil y ablaciones, un día.
+   *Por qué:* es el margen más barato que queda; llegar al gather medido daría
+   ~17 tok/s sin mover un byte a VRAM. *Evidencia:* 919 MiB/token a 101,5 ms
+   contra 16,4 GB/s de gather; el control del modelo a ese ancho de banda predice
+   17 tok/s y el motor da 9,85. Ablaciones: `--n-cpu-moe 40/36/32` (8 capas =
+   6,8 GiB, 14 = 11,7 GiB, justo los 11,7 libres) y `-t`, para separar
+   colocación de cómputo.
+
+3. **Mezcla de cuantización por tensor: expertos a IQ2/IQ1, atención IQ4.**
+   Fase 2, días.
+   *Por qué:* los expertos son 799 de los 919 MiB por token; 25–35 % menos bytes
+   da 12–13 tok/s sin motor nuevo y baja el listón que la caché tiene que batir.
+   *Evidencia:* gate/up a 2,31 bpw y down a 4,50; 39,97 GiB de expertos sobre
+   75,8 GB de archivo; los shards BF16 están en disco. Riesgo de calidad: va con
+   eval corta.
+
+4. **Prefill, que domina el turno del agente.** Fase 1/2, días.
+   *Por qué:* un turno real es 1,3–1,6K de prompt y 24 de salida: 30–45 s de
+   prefill contra 2,5 s de decode. *Evidencia:* 35–40 tok/s propios contra
+   820–973 de Strata; primer turno 18–20 s y 5–6 s con restore (§3.3, §3.4).
+
+5. **Cerrar la especulación con un modelo de coste.** Fase 1, medio día.
+   *Por qué:* deja escrito que una posición verificada cuesta ~125 ms y sólo
+   puede devolver un token (101 ms), así no se reabre cada trimestre.
+   *Evidencia:* JSON sembrado, n-max 1 → 8,13 tok/s y 89,3 %; 3 → 10,00 y
+   80,6 %; 4 → 8,48 y 73,0 %; 6 → 6,11 y 64,6 %, con el paso de 217 a 571 ms.
+   Falta el punto n-max 2.
+
+6. **Sembrar el esquema en las tool calls.** Fase 1, un día.
+   *Por qué:* el draft sólo paga cuando la estructura está a la vista, y las tool
+   calls son exactamente ese caso. *Evidencia:* 80,6 % con el objeto de ejemplo
+   contra 63,7 % pidiéndolo desde cero (§3.7); se mide con la línea del panel.
+
+7. **Prototipo de caché de expertos con offload a GPU.** Fase 2, 2–3 semanas.
+   *Por qué:* es el único camino a los 38 tok/s de Strata, pero su valor depende
+   de los dos primeros pasos. *Evidencia:* a 68 % de acierto el tráfico de RAM
+   cae a 376 MiB/token y el paso a 24 ms de memoria, o sea 25–40 tok/s según
+   pese más memoria o cómputo; el requisito es que 149 expertos por capa cubran
+   ese 68 %.
+
+8. **Especulación adaptativa (`p_min`/`n_min`) y por tarea.** Fase 1, medio día.
+   *Por qué:* hoy el draft se lanza siempre; apagarlo donde acepta 44 % y
+   encenderlo en lo estructurado recupera 5–15 % en tráfico mixto (estimación).
+
+9. **KV aparcado con draft cargado: interacción y regresión.** Fase 1, medio
+   día.
+   *Por qué:* las dos piezas de Fase 1 se shippean juntas y no se probó que
+   `save`/`restore` sigan bien con el draft montado ni que el panel no cuente
+   doble.
+
+10. **Residencia de expertos: mmap y page faults.** Fase 2, una tarde.
+    *Por qué:* el modelo mapea 68,6 GiB sobre 64 GB de RAM, así que ~5 GiB viven
+    en NVMe; si el working set no queda caliente, la varianza no se explica sola.
+
+**Lo que no volvería a probar:** `ngram-mod`, `-ub 1024`, draft en CPU, MTP (el
+GGUF no trae cabezas y la cabeza suelta no se conecta por flag), un draft más
+grande y n-max ≥ 4. Todos tienen medición y fallan por lo mismo: el coste del
+paso de verificación del MoE en CPU.
+
+**Si hay que elegir dos:** el 1 y el 2. El 1 decide si Fase 2 existe; el 2 puede
+dar hasta 1,7× sin escribir motor. El 4 es el que más cambia la sensación de uso
+y el 6 el más barato que mejora el caso real del agente.
