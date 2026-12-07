@@ -325,7 +325,14 @@ export function normalizeLocalRuntimeTuning(
     ...(cacheTypeK ? { cacheTypeK } : {}),
     ...(cacheTypeV ? { cacheTypeV } : {}),
     ...(tensorSplitRaw ? { tensorSplit: tensorSplitRaw } : {}),
-    ...(specTypes.length ? { specType: specTypes.join(',') } : {}),
+    // Sin `--spec-type` el draft queda inerte (el default es `none`): con un
+    // modelo draft y ningún tipo pedido se activa draft-simple. Un `none`
+    // explícito se respeta y sigue apagando la especulación.
+    ...(specTypes.length
+      ? { specType: specTypes.join(',') }
+      : specDraftModelRaw
+        ? { specType: 'draft-simple' }
+        : {}),
     ...(specDraftModelRaw ? { specDraftModel: specDraftModelRaw } : {}),
     ...(specDraftGpuLayers ? { specDraftGpuLayers } : {}),
     ...(specNgramMatch ? { specNgramMatch } : {}),

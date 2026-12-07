@@ -465,6 +465,8 @@ describe('runtime nativo de llama.cpp', () => {
   test('pasa el draft de especulación y valida su modelo', () => {
     const tuning = normalizeLocalRuntimeTuning({ specDraftModel: 'draft.gguf', specDraftGpuLayers: 99 });
     expect(tuning.specDraftModel).toBe('draft.gguf');
+    // Sin tipo pedido el draft no puede quedar en `none`: se activa draft-simple.
+    expect(tuning.specType).toBe('draft-simple');
     const args = buildLlamaServerArgs({
       modelPath: 'modelo.gguf',
       context: 8_192,
@@ -472,8 +474,19 @@ describe('runtime nativo de llama.cpp', () => {
       port: 4_591,
       ...tuning,
     });
+    const specAt = args.indexOf('--spec-type');
+    expect(args.slice(specAt, specAt + 2)).toEqual(['--spec-type', 'draft-simple']);
     const at = args.indexOf('--spec-draft-model');
     expect(args.slice(at, at + 4)).toEqual(['--spec-draft-model', 'draft.gguf', '--spec-draft-ngl', '99']);
+    // Un tipo explícito (o `none`) manda sobre el default del draft.
+    expect(
+      normalizeLocalRuntimeTuning({ specDraftModel: 'draft.gguf', specType: 'ngram-mod' }).specType
+    ).toBe('ngram-mod');
+    expect(
+      normalizeLocalRuntimeTuning({ specDraftModel: 'draft.gguf', specType: 'none' }).specType
+    ).toBe('none');
+    // Sin modelo draft no se inventa un tipo de especulación.
+    expect(normalizeLocalRuntimeTuning({}).specType).toBeUndefined();
     expect(() => normalizeLocalRuntimeTuning({ specDraftModel: 'draft.txt' })).toThrow('draft');
     expect(() => normalizeLocalRuntimeTuning({ specDraftGpuLayers: 12 })).toThrow('spec-draft-ngl');
   });
