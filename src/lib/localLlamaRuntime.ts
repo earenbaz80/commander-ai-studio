@@ -453,6 +453,12 @@ type LocalRuntimeStartOptions = {
   port?: number;
 } & LocalRuntimeTuning;
 
+/**
+ * Guardar o restaurar un slot de varios GB en un disco lento puede pasar de
+ * 30 s; abortar a mitad deja el `.bin` truncado y el restore siguiente falla.
+ */
+export const SLOT_ACTION_TIMEOUT_MS = 120_000;
+
 export class LocalLlamaRuntimeManager {
   private readonly deps: RuntimeDeps;
   private child: ChildProcess | null = null;
@@ -705,7 +711,7 @@ export class LocalLlamaRuntimeManager {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ filename: name }),
-          signal: AbortSignal.timeout(30_000),
+          signal: AbortSignal.timeout(SLOT_ACTION_TIMEOUT_MS),
         }
       );
       const detail = await response.text().catch(() => '');

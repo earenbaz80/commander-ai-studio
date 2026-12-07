@@ -4551,11 +4551,11 @@ function localRuntimeTuningFrom(body: any): LocalRuntimeTuning {
 
 /**
  * KV por conversación: archivo estable, restaurar una vez por proceso y aparcar
- * al cerrar el turno. `restoredKvSlots` recuerda qué runtime (pid) ya restauró
- * cada archivo; dentro del mismo proceso `cache_prompt` ya reutiliza el prefijo.
+ * al cerrar el turno. `parkedKvSlots` guarda qué runtime (pid) aparcó o restauró
+ * cada archivo y con cuántos tokens, para no repetir el restore ni reescribir
+ * cientos de MB por turno; dentro del proceso `cache_prompt` ya reutiliza el
+ * prefijo.
  */
-const restoredKvSlots = new Map<string, number>();
-/** Último archivo aparcado por runtime: evita reescribir cientos de MB por turno. */
 const parkedKvSlots = new Map<string, { pid: number; tokens: number }>();
 /** Aparcados en vuelo: stop/start esperan a que terminen antes de tocar el motor. */
 const pendingKvParks = new Set<Promise<void>>();
@@ -4605,11 +4605,10 @@ async function restoreConversationSlot(file: string | null): Promise<void> {
   const status = localLlamaRuntime.getStatus();
   const { pid, slotSavePath } = status;
   if (status.state !== 'running' || !slotSavePath || !pid) return;
-  if (restoredKvSlots.get(file) === pid) return;
+  if (parkedKvSlots.get(file)?.pid === pid) return;
   if (!fs.existsSync(path.join(slotSavePath, file))) return;
   const result = await localLlamaRuntime.restoreSlot(file);
   if (result.success) {
-    restoredKvSlots.set(file, pid);
     parkedKvSlots.set(file, { pid, tokens: result.tokens ?? 0 });
     console.log(`[local-kv] KV restaurado: ${file}`);
   } else {
@@ -4635,11 +4634,12 @@ function parkConversationSlot(file: string | null, tokens: number): void {
         console.warn(`[local-kv] no se pudo aparcar ${file}: ${result.error}`);
         return;
       }
-      restoredKvSlots.set(file, pid);
       parkedKvSlots.set(file, { pid, tokens: result.tokens ?? tokens });
       pruneLocalKvSlots();
     })
-    .catch(() => {})
+    .catch((error) => {
+      console.warn(`[local-kv] fallo al aparcar ${file}:`, error);
+    })
     .finally(() => {
       pendingKvParks.delete(task);
     });

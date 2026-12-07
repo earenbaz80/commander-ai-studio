@@ -2,9 +2,10 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   LocalLlamaRuntimeManager,
+  SLOT_ACTION_TIMEOUT_MS,
   buildLlamaServerArgs,
   findLlamaBinaries,
   localModelPath,
@@ -36,6 +37,7 @@ function tempDir(): string {
 }
 
 afterEach(() => {
+  vi.restoreAllMocks();
   for (const dir of tempDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -286,10 +288,14 @@ describe('runtime nativo de llama.cpp', () => {
     expect(started.success).toBe(true);
     expect(fs.existsSync(slots)).toBe(true);
 
+    // Un save de varios GB no cabe en 30 s: el timeout tiene que ser holgado.
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
     const saved = await manager.saveSlot('conv-1.bin');
     expect(saved.success).toBe(true);
     expect(saved.path).toBe(path.join(slots, 'conv-1.bin'));
     expect((await manager.restoreSlot('conv-1.bin')).success).toBe(true);
+    expect(SLOT_ACTION_TIMEOUT_MS).toBe(120_000);
+    expect(timeout).toHaveBeenCalledWith(SLOT_ACTION_TIMEOUT_MS);
 
     const slotCalls = calls.filter((call) => call.url.includes('/slots/0'));
     expect(slotCalls.map((call) => call.url.split('?')[1])).toEqual(['action=save', 'action=restore']);
