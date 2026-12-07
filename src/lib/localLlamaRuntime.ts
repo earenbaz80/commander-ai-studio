@@ -136,6 +136,25 @@ export interface LocalRuntimeStatus {
   kvSlotsMaxBytes?: number;
   /** Estado del aparcado que arma el servidor; el manager no lo calcula. */
   kv?: KvRuntimeStats;
+  /** Tokens por paso y aceptación del draft en el último turno. */
+  spec?: SpecRuntimeStats | null;
+}
+
+/**
+ * Lo que la especulación aportó en el último turno, medido con los contadores
+ * acumulados de `/metrics` del llama-server (`--metrics`): con `--parallel 1`
+ * el delta entre el arranque y el fin de la generación es de ese turno.
+ */
+export interface SpecRuntimeStats {
+  tokens: number;
+  decodeSteps: number;
+  /** Tokens generados por paso de decode; `null` si no hubo pasos. */
+  tokensPerStep: number | null;
+  draftTokens: number;
+  draftAccepted: number;
+  /** Aceptación del draft en porcentaje; `null` sin propuestas. */
+  acceptancePct: number | null;
+  at: number;
 }
 
 export interface LocalRuntimeResult extends LocalRuntimeStatus {
@@ -372,6 +391,9 @@ export function buildLlamaServerArgs(input: LlamaServerArgsInput): string[] {
     String(input.port),
     '--parallel',
     '1',
+    // Contadores de decode y de especulación en /metrics: de ahí salen los
+    // tokens por paso y la aceptación que muestra el panel.
+    '--metrics',
     // Jinja viene activado por defecto en la build instalada: para apagarlo
     // hace falta el negativo explícito, igual que con flash-attn, que exige
     // valor ('on'|'off'|'auto') y si no se come el argumento siguiente.

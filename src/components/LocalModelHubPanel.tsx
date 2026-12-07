@@ -174,6 +174,14 @@ export const LocalModelHubPanel: React.FC<LocalModelHubPanelProps> = ({
     }
   }, [onRuntimeStatusChange]);
 
+  // Tokens por paso y aceptación cambian en cada turno: con el runtime arriba se
+  // refresca solo, así el dato se ve sin reabrir el panel ni mirar logs.
+  useEffect(() => {
+    if (runtime?.state !== 'running') return;
+    const timer = window.setInterval(() => void refreshRuntime(), 5000);
+    return () => window.clearInterval(timer);
+  }, [runtime?.state, refreshRuntime]);
+
   /** Vuelca una propuesta en los campos editables del runtime. */
   const applyProposed = useCallback((proposed: Partial<LocalRuntimeProposedTuning>) => {
     moeEdited.current = false;
@@ -1081,6 +1089,18 @@ export const LocalModelHubPanel: React.FC<LocalModelHubPanelProps> = ({
               : ''}
             {runtime.kv.lastPark
               ? ` · ${L('save', 'save')} ${formatBytes(runtime.kv.lastPark.bytes ?? 0)} / ${runtime.kv.lastPark.ms} ms`
+              : ''}
+          </div>
+        )}
+        {runtime?.state === 'running' && runtime.spec && (
+          <div className="break-all text-[9px] text-[var(--nc-text-dim)]">
+            {L('Último turno', 'Last turn')}: {runtime.spec.tokens} tok
+            {runtime.spec.acceptancePct != null
+              ? ` · ${L('aceptación', 'acceptance')} ${runtime.spec.acceptancePct.toFixed(1)} %` +
+                ` (${runtime.spec.draftAccepted}/${runtime.spec.draftTokens})`
+              : ` · ${L('sin draft', 'no draft')}`}
+            {runtime.spec.tokensPerStep != null
+              ? ` · ${runtime.spec.tokensPerStep.toFixed(2)} ${L('tok/paso', 'tok/step')}`
               : ''}
           </div>
         )}

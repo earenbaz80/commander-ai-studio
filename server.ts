@@ -164,7 +164,13 @@ import {
   localModelPath,
   slotFileName,
   type LocalRuntimeTuning,
+  type SpecRuntimeStats,
 } from './src/lib/localLlamaRuntime';
+import {
+  parseLlamaMetrics,
+  specStatsFromCounters,
+  type LlamaMetricCounters,
+} from './src/lib/localSpecStats';
 import {
   KV_SLOTS_MAX_TOTAL_BYTES,
   clearSlotDir,
@@ -4607,6 +4613,45 @@ function kvRuntimeStats(): KvRuntimeStats {
   };
 }
 
+/** Lee los contadores de especulación; `null` si el build no los publica. */
+async function readLlamaMetricCounters(baseUrl: string): Promise<LlamaMetricCounters | null> {
+  try {
+    const origin = baseUrl.replace(/\/v1\/?$/, '');
+    const res = await fetch(`${origin}/metrics`, { signal: AbortSignal.timeout(1500) });
+    if (!res.ok) return null;
+    return parseLlamaMetrics(await res.text());
+  } catch {
+    return null;
+  }
+}
+
+let lastSpecStats: SpecRuntimeStats | null = null;
+let lastSpecPid: number | null = null;
+
+/** Publica el turno recién medido; el contador del slot se actualiza al liberar. */
+async function recordSpecStats(
+  baseUrl: string,
+  before: LlamaMetricCounters | null
+): Promise<void> {
+  if (!before) return;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const after = await readLlamaMetricCounters(baseUrl);
+    if (after && after.predicted > before.predicted) {
+      lastSpecStats = specStatsFromCounters(before, after);
+      lastSpecPid = localLlamaRuntime.getStatus().pid ?? null;
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  }
+}
+
+/** Estado del último turno, sólo si lo midió el proceso que sigue cargado. */
+function specRuntimeStats(): SpecRuntimeStats | null {
+  if (!lastSpecStats) return null;
+  const pid = localLlamaRuntime.getStatus().pid ?? null;
+  return lastSpecPid === pid ? lastSpecStats : null;
+}
+
 async function settleKvParks(): Promise<void> {
   if (pendingKvParks.size === 0) return;
   await Promise.allSettled([...pendingKvParks]);
@@ -4942,6 +4987,7 @@ app.get('/api/local-models/runtime', (_req, res) => {
     success: true,
     ...status,
     kv: kvRuntimeStats(),
+    spec: specRuntimeStats(),
     // Tope del aparcado vigente: se ve aunque el runtime esté detenido.
     kvSlotsMaxBytes: lastLocalRuntimeTuning.kvSlotsMaxBytes ?? KV_SLOTS_MAX_TOTAL_BYTES,
     availability: localLlamaRuntime.getAvailability(),
@@ -5286,6 +5332,7 @@ app.post('/api/local-models/generate', async (req, res) => {
       // El park se lleva la puerta: guarda el KV de este turno antes de que otra
       // generación pueda empezar y la libera al terminar.
       let handedOff = false;
+      const specBefore = await readLlamaMetricCounters(baseUrl);
       try {
         const attempt = await fetchChatWithOverflowRetry(`${baseUrl}/chat/completions`, {
           model: path.basename(modelPath),
@@ -5318,6 +5365,7 @@ app.post('/api/local-models/generate', async (req, res) => {
       } finally {
         if (!handedOff) releaseGeneration();
       }
+      await recordSpecStats(baseUrl, specBefore);
       const truncated = truncatedChatCompletions(data, Number(maxTokens));
       if (truncated) return res.json({ success: false, ok: false, error: truncated });
       const choice = data?.choices?.[0];
@@ -5468,6 +5516,7 @@ app.post('/api/local-models/stream', async (req, res) => {
           { role: 'user', content: String(body.prompt || '') },
         ];
 
+    const specBefore = await readLlamaMetricCounters(baseUrl);
     const attempt = await fetchChatWithOverflowRetry(
       `${baseUrl}/chat/completions`,
       {
@@ -5560,6 +5609,7 @@ app.post('/api/local-models/stream', async (req, res) => {
         });
       }
       if (text) send({ type: 'chunk', text });
+      await recordSpecStats(baseUrl, specBefore);
       finish();
       parkThenRelease(kvSlot, usage.prompt_tokens + usage.completion_tokens);
       return;
@@ -5611,6 +5661,7 @@ app.post('/api/local-models/stream', async (req, res) => {
         }
       }
     }
+    await recordSpecStats(baseUrl, specBefore);
     finish();
     parkThenRelease(kvSlot, usage.prompt_tokens + usage.completion_tokens);
   } catch (error: any) {
