@@ -21,6 +21,7 @@
  *     --draft <draft.gguf> --draft-ngl 99
  *   npx tsx scripts/bench-draft-simple.ts --label draftcpu --model <target.gguf> \
  *     --draft <draft.gguf> --draft-ngl 0
+ *   npx tsx scripts/bench-draft-simple.ts --draft <draft.gguf> --draft-nmax 1 …
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -46,6 +47,7 @@ const { values } = parseArgs({
     model: { type: 'string' },
     draft: { type: 'string' },
     'draft-ngl': { type: 'string', default: '99' },
+    'draft-nmax': { type: 'string' },
     label: { type: 'string' },
     reps: { type: 'string', default: '4' },
     prompt: { type: 'string' },
@@ -65,6 +67,7 @@ Uso: npx tsx scripts/bench-draft-simple.ts [opciones]
   --model <gguf>      Target. Obligatorio si se levanta el server
   --draft <gguf>      Modelo draft; sin él se mide el baseline
   --draft-ngl <n>     Capas del draft en GPU (99 = GPU, 0 = CPU). Default 99
+  --draft-nmax <n>    Tokens que propone el draft por ronda; sin flag, el default de llama-server
   --reps <n>          Repeticiones medidas (default 4)
   --prompt <ruta>     Fixture alternativo (default: el de código)
   --url <url>         Mide un server ya levantado en vez de arrancar uno
@@ -165,6 +168,7 @@ function serverArgs(): string[] {
       '--spec-draft-ngl',
       String(values['draft-ngl'])
     );
+    if (values['draft-nmax']) args.push('--spec-draft-n-max', String(values['draft-nmax']));
   }
   return args;
 }
@@ -184,7 +188,12 @@ async function main(): Promise<void> {
     return;
   }
 
-  const label = String(values.label || (values.draft ? `draft-ngl${values['draft-ngl']}` : 'base'));
+  const label = String(
+    values.label ||
+      (values.draft
+        ? `draft-ngl${values['draft-ngl']}${values['draft-nmax'] ? `-nmax${values['draft-nmax']}` : ''}`
+        : 'base')
+  );
   const reps = Math.max(1, Number(values.reps));
   const fixturePath = values.prompt ? path.resolve(String(values.prompt)) : FIXTURE;
   const fixture = fs.readFileSync(fixturePath, 'utf8');
@@ -286,7 +295,13 @@ async function main(): Promise<void> {
         promptHash,
         fixture: path.relative(path.join(HERE, '..'), fixturePath),
         outputTokens: OUTPUT_TOKENS,
-        draft: values.draft ? { model: values.draft, ngl: Number(values['draft-ngl']) } : null,
+        draft: values.draft
+          ? {
+              model: values.draft,
+              ngl: Number(values['draft-ngl']),
+              nmax: values['draft-nmax'] ? Number(values['draft-nmax']) : null,
+            }
+          : null,
         results,
         median,
         mean,
