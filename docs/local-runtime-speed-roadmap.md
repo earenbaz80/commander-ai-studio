@@ -494,12 +494,14 @@ estático por capa (hoy 7–8 de 48) y `-ot` sólo mueve tensores fijos.
 | 2026-12-07 | JSON sembrado con n-max 4 y 6 | 198/128, 4 corridas | 8,48 tok/s (73,0 %) y 6,11 (64,6 %) contra 10,00 de n-max 3: el óptimo es 3 |
 | 2026-12-07 | Presupuesto de Fase 2 desde el GGUF | cabecera de los dos shards | 919 MiB por token (799 de expertos + 120 de router) → 9,5 GB/s; RAM a 3200 y gather nativo de 16,4 GB/s |
 | 2026-12-07 | JSON sembrado y desde cero con n-max 1 | 198/128, 4 corridas cada uno | 89,3 % / 8,13 tok/s y 86,1 % / 7,34: la aceptación por posición sube pero no supera los 10,00 de n-max 3 |
+| 2026-12-08 | Colocación de expertos e hilos (`--n-cpu-moe`, `-t`) | 198/128, JSON sembrado, n-max 3 | 48 capas y `-t` 8 → 9,04 tok/s; 40 capas (8 en VRAM) 8,30; 36 capas 2,96 por desborde de VRAM; `-t` 6 7,42 y `-t` 16 5,08: el offload estático no da ganancia (§7.2) |
 
 ## 7. Próximos pasos priorizados (Fase 1 y Fase 2)
 
 Lista ordenada por valor esperado —impacto sobre el criterio de Fase 1 dividido
 por coste— con la evidencia de §1–§3.7 y del presupuesto medido el 2026-12-07.
-Ninguno está empezado.
+Ninguno está empezado salvo la ablación del paso 2, ejecutada el 2026-12-08
+(§7.2).
 
 **Presupuesto que sostiene el orden.** El GGUF es `qwen4exp` de 176,94 B de
 parámetros (A3B activos): 48 capas, 512 expertos, top-10, 1,665 MiB por experto,
@@ -528,9 +530,32 @@ Gather nativo de bloques de 1,665 MiB: 16,4 GB/s de lectura; copia secuencial:
    *Por qué:* es el margen más barato que queda; llegar al gather medido daría
    ~17 tok/s sin mover un byte a VRAM. *Evidencia:* 919 MiB/token a 101,5 ms
    contra 16,4 GB/s de gather; el control del modelo a ese ancho de banda predice
-   17 tok/s y el motor da 9,85. Ablaciones: `--n-cpu-moe 40/36/32` (8 capas =
-   6,8 GiB, 14 = 11,7 GiB, justo los 11,7 libres) y `-t`, para separar
-   colocación de cómputo.
+   17 tok/s y el motor da 9,85. La ablación de colocación ya está hecha y
+   **descarta el offload estático**: mover 8 capas de experto a las 11,7 GiB
+   libres va un 8 % más lento que dejarlas en CPU, y con 12 capas la VRAM
+   desborda. La brecha no está en dónde viven los expertos sino en cómo el motor
+   consume la banda: el reparto actual (todas en CPU, 8 hilos) ya es el mejor.
+
+   **Barrido de colocación e hilos** (JSON sembrado, draft n-max 3, 198/128,
+   3299, 2026-12-08; mediana y rango de 4–6 repeticiones):
+
+   | Config | tok/s (mediana) | Rango | Aceptación | Tok/paso | Paso |
+   |---|---:|---|---:|---:|---:|
+   | `--n-cpu-moe 48`, `-t` 8 (default) | **9,04** | 8,58–9,68 | 80,1 % (496/619) | 2,82 | 296–322 ms |
+   | `--n-cpu-moe 40` (8 capas en VRAM) | 8,30 | 5,92–10,46 | 80,1 % (496/619) | 2,82 | 276–466 ms |
+   | `--n-cpu-moe 36` (12 capas) | 2,96 | 2,31–3,04 | 77,2 % (325/421) | 2,74 | ~900 ms |
+   | `--n-cpu-moe 32` (16 capas) | no sirve | — | — | — | no termina de cargar |
+   | `-t` 6 | 7,42 | 7,01–7,59 | 80,6 % (332/412) | 2,84 | 359–394 ms |
+   | `-t` 16 | 5,08 | 2,59–6,29 | 80,6 % (332/412) | 2,84 | 430–1115 ms |
+
+   Con `--n-cpu-moe 40` las capas sí se mueven (CPU mapeada 68,9 → 61,3 GiB,
+   CUDA0 4,4 → 12,0 GiB) y aun así el paso sube de ~312 a ~345 ms: cada capa
+   MoE en GPU resuelve 10 expertos de 512 por token, con sincronización CUDA y
+   transferencia por capa, y compite con la atención y el KV que ya están ahí.
+   Con 12 capas la VRAM no alcanza y el paso se va a ~900 ms. En hilos, 8
+   (físicos) es el óptimo: 16 se pelea por la banda y 6 deja cómputo sin hacer.
+   La aceptación no depende de los hilos (332/412 idéntico) y sólo cambia con el
+   desborde de VRAM, no con la colocación.
 
 3. **Mezcla de cuantización por tensor: expertos a IQ2/IQ1, atención IQ4.**
    Fase 2, días.
@@ -562,7 +587,9 @@ Gather nativo de bloques de 1,665 MiB: 16,4 GB/s de lectura; copia secuencial:
    de los dos primeros pasos. *Evidencia:* a 68 % de acierto el tráfico de RAM
    cae a 376 MiB/token y el paso a 24 ms de memoria, o sea 25–40 tok/s según
    pese más memoria o cómputo; el requisito es que 149 expertos por capa cubran
-   ese 68 %.
+   ese 68 %. Ojo: el offload estático por capa ya se midió y pierde (§7.2), así
+   que el prototipo tiene que mover también el cómputo —agrupar los expertos del
+   batch en una pasada— y no sólo copiar pesos a VRAM.
 
 8. **Especulación adaptativa (`p_min`/`n_min`) y por tarea.** Fase 1, medio día.
    *Por qué:* hoy el draft se lanza siempre; apagarlo donde acepta 44 % y
@@ -580,8 +607,9 @@ Gather nativo de bloques de 1,665 MiB: 16,4 GB/s de lectura; copia secuencial:
 
 **Lo que no volvería a probar:** `ngram-mod`, `-ub 1024`, draft en CPU, MTP (el
 GGUF no trae cabezas y la cabeza suelta no se conecta por flag), un draft más
-grande y n-max ≥ 4. Todos tienen medición y fallan por lo mismo: el coste del
-paso de verificación del MoE en CPU.
+grande, n-max ≥ 4 y el offload estático por capa (`--n-cpu-moe` < 48, §7.2).
+Todos tienen medición y fallan por lo mismo: el coste del paso de verificación
+del MoE en CPU, o en el offload, el coste de mover expertos sueltos a la GPU.
 
 **Si hay que elegir dos:** el 1 y el 2. El 1 decide si Fase 2 existe; el 2 puede
 dar hasta 1,7× sin escribir motor. El 4 es el que más cambia la sensación de uso

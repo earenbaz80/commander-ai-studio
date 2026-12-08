@@ -48,6 +48,8 @@ const { values } = parseArgs({
     draft: { type: 'string' },
     'draft-ngl': { type: 'string', default: '99' },
     'draft-nmax': { type: 'string' },
+    'n-cpu-moe': { type: 'string', default: '48' },
+    threads: { type: 'string' },
     label: { type: 'string' },
     reps: { type: 'string', default: '4' },
     prompt: { type: 'string' },
@@ -68,6 +70,8 @@ Uso: npx tsx scripts/bench-draft-simple.ts [opciones]
   --draft <gguf>      Modelo draft; sin él se mide el baseline
   --draft-ngl <n>     Capas del draft en GPU (99 = GPU, 0 = CPU). Default 99
   --draft-nmax <n>    Tokens que propone el draft por ronda; sin flag, el default de llama-server
+  --n-cpu-moe <n>     Capas MoE que quedan en CPU (default 48 = todas)
+  --threads <n>       Hilos de CPU para llama-server; sin flag, los suyos
   --reps <n>          Repeticiones medidas (default 4)
   --prompt <ruta>     Fixture alternativo (default: el de código)
   --url <url>         Mide un server ya levantado en vez de arrancar uno
@@ -136,7 +140,7 @@ function serverArgs(): string[] {
     '-ngl',
     '99',
     '--n-cpu-moe',
-    '48',
+    String(values['n-cpu-moe']),
     '--flash-attn',
     'on',
     '--cache-type-k',
@@ -159,6 +163,7 @@ function serverArgs(): string[] {
     '--no-webui',
     '--metrics',
   ];
+  if (values.threads) args.push('--threads', String(values.threads));
   if (values.draft) {
     args.push(
       '--spec-type',
@@ -191,7 +196,8 @@ async function main(): Promise<void> {
   const label = String(
     values.label ||
       (values.draft
-        ? `draft-ngl${values['draft-ngl']}${values['draft-nmax'] ? `-nmax${values['draft-nmax']}` : ''}`
+        ? `draft-ngl${values['draft-ngl']}${values['draft-nmax'] ? `-nmax${values['draft-nmax']}` : ''}` +
+          `${values['n-cpu-moe'] !== '48' ? `-moe${values['n-cpu-moe']}` : ''}${values.threads ? `-t${values.threads}` : ''}`
         : 'base')
   );
   const reps = Math.max(1, Number(values.reps));
