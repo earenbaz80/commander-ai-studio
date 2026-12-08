@@ -494,8 +494,9 @@ estático por capa (hoy 7–8 de 48) y `-ot` sólo mueve tensores fijos.
 | 2026-12-07 | JSON sembrado con n-max 4 y 6 | 198/128, 4 corridas | 8,48 tok/s (73,0 %) y 6,11 (64,6 %) contra 10,00 de n-max 3: el óptimo es 3 |
 | 2026-12-07 | Presupuesto de Fase 2 desde el GGUF | cabecera de los dos shards | 919 MiB por token (799 de expertos + 120 de router) → 9,5 GB/s; RAM a 3200 y gather nativo de 16,4 GB/s |
 | 2026-12-07 | JSON sembrado y desde cero con n-max 1 | 198/128, 4 corridas cada uno | 89,3 % / 8,13 tok/s y 86,1 % / 7,34: la aceptación por posición sube pero no supera los 10,00 de n-max 3 |
-| 2026-12-08 | Colocación de expertos e hilos (`--n-cpu-moe`, `-t`) | 198/128, JSON sembrado, n-max 3 | 48 capas y `-t` 8 → 9,04 tok/s; 40 capas (8 en VRAM) 8,30; 36 capas 2,96 por desborde de VRAM; `-t` 6 7,42 y `-t` 16 5,08: el offload estático no da ganancia (§7.2) |
+| 2026-12-08 | Colocación de expertos e hilos (`--n-cpu-moe`, `-t`) | 198/128, JSON sembrado, n-max 3 | 48 capas y `-t` 8 → 9,04 tok/s; 40 capas (8 en VRAM) 8,30 con buffers fríos; 36 capas 2,96 por desborde de VRAM; `-t` 6 7,42 y `-t` 16 5,08: a 198 tokens el offload no da ganancia (ver la fila siguiente) |
 | 2026-12-08 | Barrido de offload a secuencia de 8K | 8192 tok, sin draft, 3 reps | 48 capas 12,54 tok/s; 40 capas (8 en VRAM) 15,16 (+21 %, −1,8 ms por capa); 36 y 32 no terminan (prefill a 14 tok/s): la conclusión de §7.2 valía para el prompt de 198 tok |
+| 2026-12-08 | Perfil del paso y presupuesto de §7 | `llama-bench` ubatch/hilos/contexto + 2K/4K/8K sin draft | 80,8 ms y **11,9 GB/s efectivos** (no 101,5 ms ni 9,5 GB/s); stream 57,3 ms a 16,0 GB/s contra 16,4 de gather; cómputo y latencia 25,5 ms; offload: +6,5 % a 64 tok, +22 % a 2K, +15 % a 4K, +21 % a 8K |
 
 ## 7. Próximos pasos priorizados (Fase 1 y Fase 2)
 
@@ -507,9 +508,13 @@ Ninguno está empezado salvo la ablación del paso 2, ejecutada el 2026-12-08
 **Presupuesto que sostiene el orden.** El GGUF es `qwen4exp` de 176,94 B de
 parámetros (A3B activos): 48 capas, 512 expertos, top-10, 1,665 MiB por experto,
 852,6 MiB por capa y 39,97 GiB de expertos. Por token el decode lee 480 expertos
-(799 MiB) más 120 MiB del router = **919 MiB**; a los 101,5 ms medidos son
-**9,5 GB/s**. El paso también paga 4,7 GFLOP a ~46 GFLOP/s efectivos, que son
-otros ~101 ms: memoria y cómputo están empatados y no sobra ninguno.
+(799 MiB) más 120 MiB del router = **919 MiB**. Divididos por el paso medido hoy
+(**80,8 ms**) son **11,9 GB/s efectivos**, no los 9,5 GB/s que daba dividir por
+los 101,5 ms de la primera medición, que incluía arranque y repeticiones frías.
+De esos 80,8 ms, ~57 son stream de memoria —16,0 GB/s, contra 16,4 del gather
+nativo de bloques— y ~25 son cómputo y latencia a batch 1, donde caen los
+4,7 GFLOP a ~46 GFLOP/s efectivos. **La memoria ya corre a 16 GB/s**: no sobra
+una banda grande; lo que no son bytes es el cuarto de paso restante.
 
 **Banda de RAM medida.** 2 × 32 GB SK Hynix a 3200 MT/s configurados (velocidad
 nominal, dual channel, 51,2 GB/s teóricos): no hay margen de XMP ni de BIOS.
@@ -538,7 +543,10 @@ Gather nativo de bloques de 1,665 MiB: 16,4 GB/s de lectura; copia secuencial:
 
    **La conclusión anterior ("el offload estático no sirve") era del prompt de
    198 tokens.** A 8K ese mismo reparto gana +21 %, y con 12 capas el prefill
-   colapsa.
+   colapsa. A secuencia corta la ganancia es marginal —+6,5 % a 64 tokens y
+   +3 % a 198 en caliente, dentro del ruido de la máquina—, y la mediana fría
+   del barrido con draft llegó a marcar −8 % (8,30 contra 9,04 tok/s): el
+   offload no paga por sí solo, paga cuando el contexto crece.
 
    **Barrido a 198 tokens** (JSON sembrado, draft n-max 3, 198/128, 3299,
    2026-12-08; mediana de 4–6 reps):
@@ -606,9 +614,11 @@ Gather nativo de bloques de 1,665 MiB: 16,4 GB/s de lectura; copia secuencial:
    de los dos primeros pasos. *Evidencia:* a 68 % de acierto el tráfico de RAM
    cae a 376 MiB/token y el paso a 24 ms de memoria, o sea 25–40 tok/s según
    pese más memoria o cómputo; el requisito es que 149 expertos por capa cubran
-   ese 68 %. Ojo: el offload estático por capa ya se midió y pierde (§7.2), así
-   que el prototipo tiene que mover también el cómputo —agrupar los expertos del
-   batch en una pasada— y no sólo copiar pesos a VRAM.
+   ese 68 %. Ojo: el offload estático por capa ya se midió y gana donde hay contexto
+   (+21 % a 8K, marginal a secuencia corta, §7.2), pero 8 capas se llevan 7,6 de
+   los 11,6 GiB que la caché necesita: compiten por la misma VRAM, así que el
+   prototipo tiene que mover también el cómputo —agrupar los expertos del batch
+   en una pasada— y no sólo copiar pesos a VRAM.
 
 8. **Especulación adaptativa (`p_min`/`n_min`) y por tarea.** Fase 1, medio día.
    *Por qué:* hoy el draft se lanza siempre; apagarlo donde acepta 44 % y
@@ -638,7 +648,7 @@ y el 6 el más barato que mejora el caso real del agente.
 Los números salen de dos mediciones, no de estimación: el perfil del paso (919 MiB/token
 a 16,0 GB/s = 57 ms de stream, más ~26 ms de cómputo/latencia a batch 1) y el routing real
 contado con `llama-imatrix` sobre 327 680 pasos de token por capa de texto del repo
-(`npm run imatrix:counts -- --model <target.gguf>`, que arma el corpus desde el repo, corre `llama-imatrix` y parsea; `npm run imatrix:hist` sólo parsea un GGUF ya generado).
+(`npm run imatrix:counts -- --model <target.gguf>`, que arma el corpus desde el repo, corre `llama-imatrix` y parsea; `npm run imatrix:hist` sólo parsea un GGUF ya generado). El corpus deja afuera este mismo roadmap —crece con cada medición, así que movería los counts entre commits sin cambiar el modelo—: los counts de arriba se midieron con el roadmap todavía adentro y una corrida nueva da el mismo orden, no el mismo número; el script imprime el sha256 del corpus para fijar el input.
 
 **Composición de los 919 MiB por token** (480 de 512 expertos, top-10):
 
@@ -669,7 +679,23 @@ para metadatos de LRU ni para KV adicional.
   routing, no en partes iguales.
 - La cobertura es estática sobre 327K tokens mezclados; la localidad temporal entre turnos
   de una misma conversación no está medida.
-- La columna de tok/s asume que un acierto es gratis. Medido, el MoE en GPU a batch 1 es
-  más lento que leer el experto de RAM a secuencia corta (`--n-cpu-moe 40`: 8,30 contra
-  9,04 tok/s a 198 tokens), aunque a 8K invierte el signo (+21 %: 12,54 → 15,16 tok/s).
-  El techo depende del largo de la secuencia y del kernel, no sólo del hit rate.
+- La columna de tok/s asume que un acierto es gratis, y medido no lo es del todo: mover una
+  capa a la VRAM cuesta menos que leer sus expertos de RAM en los tres largos, y el ahorro
+  crece con el contexto (tabla abajo). Un acierto vale entre 0,6 y 1,8 ms por capa, no 0:
+  el techo de la tabla es pesimista, no optimista.
+
+**Acierto de caché contra leer de RAM, medido** (mediana caliente, 8 capas movidas con
+`--n-cpu-moe` 48 → 40, sin draft):
+
+| Secuencia | 48 capas (todo en RAM) | 40 capas (8 en VRAM) | ms por capa en RAM | Ahorro por capa movida |
+|---:|---:|---:|---:|---:|
+| 64 tok | 77,9 ms · 12,84 tok/s | 73,1 ms · 13,68 tok/s | 1,62 | 0,60 ms |
+| 2K | 88,8 ms · 11,26 tok/s | 76,7 ms · 13,04 tok/s | 1,85 | 1,51 ms |
+| 8K | 79,7 ms · 12,54 tok/s | 65,0 ms · 15,16 tok/s | 1,66 | 1,84 ms |
+
+El MoE en GPU **no pierde** contra leer el experto de RAM a batch 1: gana en los tres largos
+y gana más cuanto más largo es el contexto, porque el camino CPU se encarece con la
+atención. El "pierde a 198 tokens" que circuló antes salió de medir con los buffers CUDA
+fríos. El 8K de la tabla viene del arnés (12,54 → 15,16 tok/s) porque el brazo de
+`llama-bench` en `hit-vs-ram3.log` quedó contaminado por procesos huérfanos (148–158 ms
+por token); el 2K sí es de ese barrido y el 64 tok de su arm corto.
