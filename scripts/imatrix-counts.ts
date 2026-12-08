@@ -8,9 +8,11 @@
  *
  * El corpus sale de una lista fija (README, docs y los fixtures de bench), así
  * que dos corridas sobre el mismo commit miden lo mismo; el script imprime el
- * sha256 del corpus para dejar constancia. Ojo: los docs cambian con el tiempo,
- * así que los counts se mueven con el repo — lo comparable es el orden de
- * magnitud y la mediana del top 29 %, no el número exacto por capa.
+ * sha256 del corpus para dejar constancia. `docs/local-runtime-speed-roadmap.md`
+ * queda afuera a propósito: es el documento donde se anotan estas mediciones, así
+ * que crece con cada corrida y los counts se moverían entre commits sin que
+ * cambien ni el modelo ni el código. Los docs que quedan cambian poco y el hash
+ * del corpus fija el input exacto de cada tabla publicada.
  *
  * Tarda minutos: imatrix procesa `--chunks` bloques de `--ctx` tokens midiendo
  * estadísticas por tensor además del prefill (~17 s por bloque de 512 en este
@@ -37,13 +39,19 @@ const ROOT = path.join(HERE, '..');
 const DEFAULT_IMATRIX = path.join(ROOT, 'runtime', 'llama', 'llama-imatrix.exe');
 const FIXTURES = path.join(HERE, 'fixtures');
 
-/** Archivos versionados que forman el corpus, en orden estable. */
+/**
+ * Archivos versionados que forman el corpus, en orden estable.
+ *
+ * No entra `docs/local-runtime-speed-roadmap.md`: es el documento que registra
+ * cada medición, así que incluirlo haría que el corpus (y los counts) cambie
+ * sólo por documentar el resultado anterior. El techo de una caché de expertos
+ * se mide sobre texto de referencia, no sobre el cuaderno de mediciones.
+ */
 const CORPUS_FILES = [
   'README.md',
   'docs/ARCHITECTURE.md',
   'docs/API.md',
   'docs/LSP.md',
-  'docs/local-runtime-speed-roadmap.md',
 ];
 
 const { values } = parseArgs({
