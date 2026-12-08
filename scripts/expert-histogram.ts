@@ -6,17 +6,18 @@
  * f32 por experto: cuántos tokens lo eligieron. Con eso se mide el sesgo del
  * routing y el techo de una caché de expertos (qué parte del tráfico cubre el
  * 29 % más usado), que es la hipótesis de la que depende el presupuesto de
- * Fase 2 del roadmap.
+ * Fase 2 del roadmap (§8).
+ *
+ * Este script sólo lee un GGUF de imatrix ya generado. Para la reproducción
+ * completa —armar el corpus desde el repo y correr `llama-imatrix`— está
+ * `npm run imatrix:counts -- --model <target.gguf>` (scripts/imatrix-counts.ts).
  *
  * Uso:
  *   npm run imatrix:hist -- G:/Temp/im-big.gguf
  *   npm run imatrix:hist -- G:/Temp/im-big.gguf --json
- *
- * El GGUF de entrada se genera con el propio llama-imatrix, por ejemplo:
- *   runtime/llama/llama-imatrix.exe -m <target.gguf> -f <corpus.txt> \
- *     -o im.gguf --chunks 16 -c 2048 -t 8 -ngl 99 -ncmoe 48 -fa on
  */
 import { closeSync, openSync, readSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 
 const SCALAR_SIZE: Record<number, number> = {
   0: 1, // u8
@@ -43,6 +44,18 @@ interface GgufFile {
   tensors: GgufTensor[];
   readF32: (tensor: GgufTensor) => number[];
   close: () => void;
+}
+
+export interface ExpertRow {
+  layer: number;
+  tokens: number;
+  experts: number;
+  used: number;
+  /** Tráfico que cubren los expertos del 29,1 % más usado. */
+  top29: number;
+  /** Expertos necesarios para cubrir el 68 % del tráfico. */
+  k68: number;
+  maxShare: number;
 }
 
 /** Lector mínimo de GGUF: cabecera, metadatos y tabla de tensores. */
@@ -118,49 +131,48 @@ function readGguf(file: string): GgufFile {
   return { tensors, readF32, close: () => closeSync(fd) };
 }
 
-const args = process.argv.slice(2);
-const file = args.find((arg) => !arg.startsWith('--'));
-if (!file) {
-  console.error('uso: npm run imatrix:hist -- <imatrix.gguf> [--json]');
-  process.exit(1);
-}
-const asJson = args.includes('--json');
 const TARGET_COVERAGE = 0.68;
+const TOP_SHARE = 0.291;
 
-const gguf = readGguf(file);
-const byLayer = new Map<number, GgufTensor>();
-for (const tensor of gguf.tensors) {
-  const match = /^blk\.(\d+)\.ffn_gate_exps\.weight\.counts$/.exec(tensor.name);
-  if (match) byLayer.set(Number(match[1]), tensor);
-}
-if (byLayer.size === 0) {
-  throw new Error('el GGUF no trae blk.N.ffn_gate_exps.weight.counts (¿imatrix sin MoE?)');
-}
+/** Cuenta, por capa, la cobertura del routing guardada en el GGUF de imatrix. */
+export function computeHistogram(file: string): ExpertRow[] {
+  const gguf = readGguf(file);
+  const byLayer = new Map<number, GgufTensor>();
+  for (const tensor of gguf.tensors) {
+    const match = /^blk\.(\d+)\.ffn_gate_exps\.weight\.counts$/.exec(tensor.name);
+    if (match) byLayer.set(Number(match[1]), tensor);
+  }
+  if (byLayer.size === 0) {
+    gguf.close();
+    throw new Error('el GGUF no trae blk.N.ffn_gate_exps.weight.counts (¿imatrix de un modelo sin MoE?)');
+  }
 
-const rows = [...byLayer.keys()]
-  .sort((a, b) => a - b)
-  .map((layer) => {
-    const counts = gguf.readF32(byLayer.get(layer)!);
-    const total = counts.reduce((sum, value) => sum + value, 0);
-    const sorted = [...counts].sort((a, b) => b - a);
-    const coverage = (k: number): number => sorted.slice(0, k).reduce((sum, value) => sum + value, 0) / total;
-    let k68 = 0;
-    let acc = 0;
-    while (k68 < sorted.length && acc / total < TARGET_COVERAGE) {
-      acc += sorted[k68];
-      k68 += 1;
-    }
-    return {
-      layer,
-      tokens: total,
-      experts: sorted.length,
-      used: sorted.filter((value) => value > 0).length,
-      top29: coverage(Math.round(sorted.length * 0.291)),
-      k68,
-      maxShare: sorted[0] / total,
-    };
-  });
-gguf.close();
+  const rows = [...byLayer.keys()]
+    .sort((a, b) => a - b)
+    .map((layer) => {
+      const counts = gguf.readF32(byLayer.get(layer)!);
+      const total = counts.reduce((sum, value) => sum + value, 0);
+      const sorted = [...counts].sort((a, b) => b - a);
+      const coverage = (k: number): number => sorted.slice(0, k).reduce((sum, value) => sum + value, 0) / total;
+      let k68 = 0;
+      let acc = 0;
+      while (k68 < sorted.length && acc / total < TARGET_COVERAGE) {
+        acc += sorted[k68];
+        k68 += 1;
+      }
+      return {
+        layer,
+        tokens: total,
+        experts: sorted.length,
+        used: sorted.filter((value) => value > 0).length,
+        top29: coverage(Math.round(sorted.length * TOP_SHARE)),
+        k68,
+        maxShare: sorted[0] / total,
+      };
+    });
+  gguf.close();
+  return rows;
+}
 
 const pct = (value: number): string => `${(value * 100).toFixed(1)}%`;
 const median = (values: number[]): number => {
@@ -168,9 +180,7 @@ const median = (values: number[]): number => {
   return sorted[Math.floor(sorted.length / 2)];
 };
 
-if (asJson) {
-  console.log(JSON.stringify({ file, rows }, null, 2));
-} else {
+export function printHistogram(rows: ExpertRow[]): void {
   console.log(`${'capa'.padStart(4)} ${'usados'.padStart(6)} ${'top29%'.padStart(7)} ${'k@68%'.padStart(6)} ${'max'.padStart(6)}`);
   for (const row of rows) {
     console.log(
@@ -184,4 +194,30 @@ if (asJson) {
     `\n${rows.length} capas · top 29 % cubre (mediana) ${pct(median(top29))}` +
       ` · k@68 % mediana ${median(k68)} (min ${Math.min(...k68)}, max ${Math.max(...k68)})`
   );
+}
+
+function main(): void {
+  const args = process.argv.slice(2);
+  const file = args.find((arg) => !arg.startsWith('--'));
+  if (!file) {
+    console.error('uso: npm run imatrix:hist -- <imatrix.gguf> [--json]');
+    console.error('para generar ese GGUF desde el repo: npm run imatrix:counts -- --model <target.gguf>');
+    process.exit(1);
+  }
+  const rows = computeHistogram(file);
+  if (args.includes('--json')) {
+    console.log(JSON.stringify({ file, rows }, null, 2));
+    return;
+  }
+  printHistogram(rows);
+}
+
+// Sólo corre la CLI si se invoca este archivo; si lo importa otro script, no.
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  try {
+    main();
+  } catch (error) {
+    console.error(`imatrix:hist falló: ${(error as Error).message}`);
+    process.exitCode = 1;
+  }
 }

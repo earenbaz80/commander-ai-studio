@@ -619,7 +619,7 @@ y el 6 el más barato que mejora el caso real del agente.
 Los números salen de dos mediciones, no de estimación: el perfil del paso (919 MiB/token
 a 16,0 GB/s = 57 ms de stream, más ~26 ms de cómputo/latencia a batch 1) y el routing real
 contado con `llama-imatrix` sobre 327 680 pasos de token por capa de texto del repo
-(`npm run imatrix:hist -- <imatrix.gguf>`, §7.1).
+(`npm run imatrix:counts -- --model <target.gguf>`, que arma el corpus desde el repo, corre `llama-imatrix` y parsea; `npm run imatrix:hist` sólo parsea un GGUF ya generado).
 
 **Composición de los 919 MiB por token** (480 de 512 expertos, top-10):
 

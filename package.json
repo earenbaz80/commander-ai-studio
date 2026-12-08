@@ -53,6 +53,7 @@
     "models:freebuff": "node scripts/sync-freebuff-models.mjs",
     "models:probe": "node scripts/probe-models.mjs",
     "imatrix:hist": "tsx scripts/expert-histogram.ts",
+    "imatrix:counts": "tsx scripts/imatrix-counts.ts",
     "test:watch": "vitest",
     "test:ui": "vitest --ui",
     "lint": "eslint src && tsx scripts/check-rules.ts",
