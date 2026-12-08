@@ -614,3 +614,43 @@ del MoE en CPU, o en el offload, el coste de mover expertos sueltos a la GPU.
 **Si hay que elegir dos:** el 1 y el 2. El 1 decide si Fase 2 existe; el 2 puede
 dar hasta 1,7× sin escribir motor. El 4 es el que más cambia la sensación de uso
 y el 6 el más barato que mejora el caso real del agente.
+## 8. Presupuesto de Fase 2: bytes por token, VRAM y tok/s por hit rate (2026-12-08)
+
+Los números salen de dos mediciones, no de estimación: el perfil del paso (919 MiB/token
+a 16,0 GB/s = 57 ms de stream, más ~26 ms de cómputo/latencia a batch 1) y el routing real
+contado con `llama-imatrix` sobre 327 680 pasos de token por capa de texto del repo
+(`npm run imatrix:hist -- <imatrix.gguf>`, §7.1).
+
+**Composición de los 919 MiB por token** (480 de 512 expertos, top-10):
+
+| Componente | MiB/token | ¿Comparte caché? |
+|---|---:|---|
+| Expertos (`ffn_gate_exps`, `ffn_up_exps`, `ffn_down_exps`) | 799,2 | sí |
+| Router (`ffn_gate_inp`) | 120,0 | no |
+| **Total** | **919,2** | |
+
+**Hit rate → VRAM → tok/s.** El paso se modela como `stream(bytes) + 26 ms`; la última
+columna es techo, no promesa (ver caveats).
+
+| Hit rate | Expertos/capa | VRAM de caché | Bytes desde RAM/token | Stream a 16 GB/s | Paso | Techo tok/s |
+|---:|---:|---:|---:|---:|---:|---:|
+| 0 % (hoy) | 0 | 0 | 919 MiB | 57 ms | 83 ms | 12,0 |
+| 68 % | 89 (mediana `k@68%`) | 7,0 GiB | 376 MiB | 24 ms | 50 ms | 20 |
+| 83,5 % | 149 (29,1 %) | 11,6 GiB | 252 MiB | 17 ms | 43 ms | 23 |
+| 100 % (teórico, no entra) | 512 | 39,6 GiB | 120 MiB | 8 ms | 34 ms | 29 |
+
+VRAM de referencia: 11,7 GiB libres con el draft cargado, de 16 GiB. Un experto son
+1,665 MiB, así que la caché de 149 expertos/capa queda en 11,6 GiB: entra, pero sin margen
+para metadatos de LRU ni para KV adicional.
+
+**Caveats que acotan la tabla:**
+
+- El reparto uniforme de 149 por capa castiga a la capa 0: sus 149 expertos cubren 59,2 %
+  y necesita 191 para el 68 %. La VRAM conviene asignarla por capa según la entropía del
+  routing, no en partes iguales.
+- La cobertura es estática sobre 327K tokens mezclados; la localidad temporal entre turnos
+  de una misma conversación no está medida.
+- La columna de tok/s asume que un acierto es gratis. Medido, el MoE en GPU a batch 1 es
+  más lento que leer el experto de RAM a secuencia corta (`--n-cpu-moe 40`: 8,30 contra
+  9,04 tok/s a 198 tokens), aunque a 8K invierte el signo (+21 %: 12,54 → 15,16 tok/s).
+  El techo depende del largo de la secuencia y del kernel, no sólo del hit rate.
