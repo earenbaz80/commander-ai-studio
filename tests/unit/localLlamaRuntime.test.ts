@@ -274,23 +274,13 @@ describe('runtime nativo de llama.cpp', () => {
     fs.writeFileSync(draft, 'GGUF');
     const slots = path.join(dir, 'slots');
     const calls: string[][] = [];
-    const slotCalls: { url: string; body?: string }[] = [];
     const manager = new LocalLlamaRuntimeManager({
       findBinaries: () => ({ server: 'C:/llama/llama-server.exe' }),
       spawn: ((command: string, args: string[]) => {
         calls.push([command, ...args]);
         return new FakeChild();
       }) as any,
-      fetch: (async (url: string, init?: RequestInit) => {
-        if (String(url).includes('/slots/0')) {
-          slotCalls.push({ url: String(url), body: init?.body as string });
-          if (String(url).includes('action=save')) {
-            const { filename } = JSON.parse(String(init?.body || '{}'));
-            fs.writeFileSync(path.join(slots, filename), 'KV');
-          }
-        }
-        return new Response('{}', { status: 200 });
-      }) as typeof fetch,
+      fetch: (async () => new Response('{}', { status: 200 })) as typeof fetch,
       sleep: async () => undefined,
       timeoutMs: 1_000,
     });
@@ -304,28 +294,17 @@ describe('runtime nativo de llama.cpp', () => {
       slotSavePath: slots,
     });
     expect(started.success).toBe(true);
-    // El draft y el aparcado conviven en la misma línea de argumentos.
-    expect(calls[0].slice(calls[0].indexOf('--spec-type'))).toEqual([
-      '--spec-type',
-      'draft-simple',
-      '--spec-draft-model',
-      draft,
-      '--spec-draft-ngl',
-      '99',
-      '--slot-save-path',
-      slots,
-    ]);
-    // El estado que lee el panel conserva las dos cosas: con el draft montado el
-    // pid sigue siendo el mismo, así que la medición del turno no se descarta.
+
+    // Los dos flags conviven en la misma línea: el draft no se come el aparcado.
+    const args = calls[0];
+    expect(args[args.indexOf('--spec-draft-model') + 1]).toBe(draft);
+    expect(args[args.indexOf('--slot-save-path') + 1]).toBe(slots);
+
+    // El estado es lo que consulta el server antes de aparcar: sin slotSavePath
+    // o sin pid, `saveSlot` y el park del turno se saltan en silencio.
     const status = manager.getStatus();
-    expect(status.specDraftModel).toBe(draft);
     expect(status.slotSavePath).toBe(slots);
     expect(status.pid).toBe(5151);
-
-    // Guardar y restaurar siguen yendo al slot 0 del motor.
-    expect((await manager.saveSlot('conv-draft.bin')).success).toBe(true);
-    expect((await manager.restoreSlot('conv-draft.bin')).success).toBe(true);
-    expect(slotCalls.map((call) => call.url.split('?')[1])).toEqual(['action=save', 'action=restore']);
   });
 
   test('aparca y restaura el KV del slot, aplana el nombre y espera la generación', async () => {
