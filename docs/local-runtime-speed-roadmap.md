@@ -495,6 +495,7 @@ estático por capa (hoy 7–8 de 48) y `-ot` sólo mueve tensores fijos.
 | 2026-12-07 | Presupuesto de Fase 2 desde el GGUF | cabecera de los dos shards | 919 MiB por token (799 de expertos + 120 de router) → 9,5 GB/s; RAM a 3200 y gather nativo de 16,4 GB/s |
 | 2026-12-07 | JSON sembrado y desde cero con n-max 1 | 198/128, 4 corridas cada uno | 89,3 % / 8,13 tok/s y 86,1 % / 7,34: la aceptación por posición sube pero no supera los 10,00 de n-max 3 |
 | 2026-12-08 | Colocación de expertos e hilos (`--n-cpu-moe`, `-t`) | 198/128, JSON sembrado, n-max 3 | 48 capas y `-t` 8 → 9,04 tok/s; 40 capas (8 en VRAM) 8,30; 36 capas 2,96 por desborde de VRAM; `-t` 6 7,42 y `-t` 16 5,08: el offload estático no da ganancia (§7.2) |
+| 2026-12-08 | Barrido de offload a secuencia de 8K | 8192 tok, sin draft, 3 reps | 48 capas 12,54 tok/s; 40 capas (8 en VRAM) 15,16 (+21 %, −1,8 ms por capa); 36 y 32 no terminan (prefill a 14 tok/s): la conclusión de §7.2 valía para el prompt de 198 tok |
 
 ## 7. Próximos pasos priorizados (Fase 1 y Fase 2)
 
@@ -525,19 +526,22 @@ Gather nativo de bloques de 1,665 MiB: 16,4 GB/s de lectura; copia secuencial:
    así que el 68 % sólo se alcanza si el 29 % más usado lleva 2,3× su peso.
    Falta medir ese sesgo con el routing real.
 
-2. **Explicar la brecha entre los 9,5 GB/s del motor y los 16,4 del gather.**
-   Fase 1/2, perfil y ablaciones, un día.
-   *Por qué:* es el margen más barato que queda; llegar al gather medido daría
-   ~17 tok/s sin mover un byte a VRAM. *Evidencia:* 919 MiB/token a 101,5 ms
-   contra 16,4 GB/s de gather; el control del modelo a ese ancho de banda predice
-   17 tok/s y el motor da 9,85. La ablación de colocación ya está hecha y
-   **descarta el offload estático**: mover 8 capas de experto a las 11,7 GiB
-   libres va un 8 % más lento que dejarlas en CPU, y con 12 capas la VRAM
-   desborda. La brecha no está en dónde viven los expertos sino en cómo el motor
-   consume la banda: el reparto actual (todas en CPU, 8 hilos) ya es el mejor.
+2. **Explicar la brecha entre el motor y el gather de 16,4 GB/s.** Fase 1/2,
+   perfil y ablaciones, un día.
+   *Por qué:* sigue siendo el margen más barato, pero ya no es "banda perdida":
+   el perfil del 2026-12-08 (barrido de ubatch, curva de hilos y overrides)
+   mostró que la memoria ya corre a ~16 GB/s. El 9,5 GB/s era una tasa efectiva
+   que dividía los 919 MiB por un paso de 101,5 ms que hoy mide 80,8 ms
+   (11,9 GB/s): de ese paso, ~57 ms son stream y ~25 ms cómputo y latencia de
+   batch 1. *Evidencia:* con `-ub 1` el paso es 82,8 ms y con `-ub 64` 26,4 ms;
+   el ajuste deja M = 57,3 ms (16,0 GB/s, contra 16,4 de gather) y C = 25,5 ms.
 
-   **Barrido de colocación e hilos** (JSON sembrado, draft n-max 3, 198/128,
-   3299, 2026-12-08; mediana y rango de 4–6 repeticiones):
+   **La conclusión anterior ("el offload estático no sirve") era del prompt de
+   198 tokens.** A 8K ese mismo reparto gana +21 %, y con 12 capas el prefill
+   colapsa.
+
+   **Barrido a 198 tokens** (JSON sembrado, draft n-max 3, 198/128, 3299,
+   2026-12-08; mediana de 4–6 reps):
 
    | Config | tok/s (mediana) | Rango | Aceptación | Tok/paso | Paso |
    |---|---:|---|---:|---:|---:|
@@ -548,14 +552,29 @@ Gather nativo de bloques de 1,665 MiB: 16,4 GB/s de lectura; copia secuencial:
    | `-t` 6 | 7,42 | 7,01–7,59 | 80,6 % (332/412) | 2,84 | 359–394 ms |
    | `-t` 16 | 5,08 | 2,59–6,29 | 80,6 % (332/412) | 2,84 | 430–1115 ms |
 
-   Con `--n-cpu-moe 40` las capas sí se mueven (CPU mapeada 68,9 → 61,3 GiB,
-   CUDA0 4,4 → 12,0 GiB) y aun así el paso sube de ~312 a ~345 ms: cada capa
-   MoE en GPU resuelve 10 expertos de 512 por token, con sincronización CUDA y
-   transferencia por capa, y compite con la atención y el KV que ya están ahí.
-   Con 12 capas la VRAM no alcanza y el paso se va a ~900 ms. En hilos, 8
-   (físicos) es el óptimo: 16 se pelea por la banda y 6 deja cómputo sin hacer.
-   La aceptación no depende de los hilos (332/412 idéntico) y sólo cambia con el
-   desborde de VRAM, no con la colocación.
+   **Barrido a 8K** (prompt de 8192 tokens reales, sin draft, 3 reps, 3299):
+
+   | Config | Capas en VRAM | tok/s (mediana) | ms/token | vs 48 capas |
+   |---:|---:|---:|---:|---:|
+   | `--n-cpu-moe 48` (hoy) | 0 | 12,54 | 79,7 | — |
+   | `--n-cpu-moe 40` | 8 | **15,16** | 65,0 | **+21 %** |
+   | `--n-cpu-moe 36` | 12 | no termina | — | prefill a 14 tok/s |
+   | `--n-cpu-moe 32` | 16 | no termina | — | prefill a 14 tok/s |
+
+   Con 8 capas los buffers se mueven de verdad (CUDA0 3 665 → 11 265 MiB,
+   CPU mapeada 68 651 → 61 051 MiB) y el paso baja 14,7 ms, o sea **−1,8 ms por
+   capa movida**. El beneficio crece con el contexto porque el camino CPU se
+   encarece con la atención: a 64 tokens son −0,6 ms por capa y a 2K −1,5 ms.
+   Con 12 capas no hay OOM: la VRAM ya no alcanza para el grafo completo, el
+   prefill se cae a 14 tok/s con 110 splits y la corrida no llega al decode. En
+   hilos, 8 (físicos) sigue siendo el óptimo: 16 se pelea por la banda y 6 deja
+   cómputo sin hacer. La aceptación no depende de los hilos ni de la colocación
+   (332/412 idéntico) y sólo cambia con el desborde.
+
+   **Nota de método:** la fila de 8,30 tok/s a 198 tokens se midió con los
+   buffers CUDA fríos (una rep de 65 s entró en la mediana); caliente, ese mismo
+   punto ya ganaba (12,70 contra 12,38 en la rep final).
+
 
 3. **Mezcla de cuantización por tensor: expertos a IQ2/IQ1, atención IQ4.**
    Fase 2, días.

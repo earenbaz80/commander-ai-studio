@@ -49,6 +49,7 @@ const { values } = parseArgs({
     'draft-ngl': { type: 'string', default: '99' },
     'draft-nmax': { type: 'string' },
     'n-cpu-moe': { type: 'string', default: '48' },
+    'prompt-tokens': { type: 'string', default: '198' },
     threads: { type: 'string' },
     label: { type: 'string' },
     reps: { type: 'string', default: '4' },
@@ -71,6 +72,8 @@ Uso: npx tsx scripts/bench-draft-simple.ts [opciones]
   --draft-ngl <n>     Capas del draft en GPU (99 = GPU, 0 = CPU). Default 99
   --draft-nmax <n>    Tokens que propone el draft por ronda; sin flag, el default de llama-server
   --n-cpu-moe <n>     Capas MoE que quedan en CPU (default 48 = todas)
+  --prompt-tokens <n> Tokens del prompt que se miden (default 198; subirlo)
+                      alarga la secuencia y prueba el decode con atención real
   --threads <n>       Hilos de CPU para llama-server; sin flag, los suyos
   --reps <n>          Repeticiones medidas (default 4)
   --prompt <ruta>     Fixture alternativo (default: el de código)
@@ -201,6 +204,7 @@ async function main(): Promise<void> {
         : 'base')
   );
   const reps = Math.max(1, Number(values.reps));
+  const promptTokens = Math.max(PROMPT_TOKENS, Number(values['prompt-tokens'] || PROMPT_TOKENS));
   const fixturePath = values.prompt ? path.resolve(String(values.prompt)) : FIXTURE;
   const fixture = fs.readFileSync(fixturePath, 'utf8');
 
@@ -221,12 +225,12 @@ async function main(): Promise<void> {
     await waitHealth(base, child);
 
     const tokenized = await post<{ tokens: number[] }>(base, '/tokenize', { content: fixture });
-    if (tokenized.tokens.length < PROMPT_TOKENS) {
+    if (tokenized.tokens.length < promptTokens) {
       throw new Error(
-        `${path.basename(fixturePath)} dio ${tokenized.tokens.length} tokens; hacen falta ${PROMPT_TOKENS}`
+        `${path.basename(fixturePath)} dio ${tokenized.tokens.length} tokens; hacen falta ${promptTokens}`
       );
     }
-    const ids = tokenized.tokens.slice(0, PROMPT_TOKENS);
+    const ids = tokenized.tokens.slice(0, promptTokens);
     const promptHash = createHash('sha256').update(ids.join(',')).digest('hex');
     const detokenized = await post<{ content: string }>(base, '/detokenize', { tokens: ids });
     const prompt = detokenized.content;
