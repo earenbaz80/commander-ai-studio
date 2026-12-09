@@ -700,9 +700,16 @@ Gather nativo de bloques de 1,665 MiB: 16,4 GB/s de lectura; copia secuencial:
     cuesta disco cuando la caché de página ya tiene el GGUF: se paga una vez, en
     el primer prefill. La dispersión de tok/s no es un efecto de page faults.
 
-    *Pendiente:* la corrida con caché fría —limpiar la lista standby, que pide
-    elevación— para medir ese primer prefill con lecturas de disco reales, y la
-    misma prueba con el draft cargado, que deja ~10 GB libres.
+    *Caché fría, medido (2026-12-09):* con la lista standby vaciada
+    (`NtSetSystemInformation` y `SeProfileSingleProcessPrivilege`; de 48,6 GB a
+    ~100 MB), el modelo se lee del disco **al cargar**, no en el prefill: 47,4 GB
+    en unos 18 s (~2,4 GB/s) antes de que `/health` responda. El primer prefill de
+    8192 tokens después de eso cuesta 66,8 s (122,7 tok/s) y sólo 0,66 GB de
+    disco; el segundo, en el mismo proceso, 54,3 s (150,8 tok/s). El arranque en
+    frío se paga una vez al cargar; el primer prefill agrega ~12 s de mapeo, no
+    de disco.
+
+    *Pendiente:* la misma prueba con el draft cargado, que deja ~10 GB libres.
 
 **Lo que no volvería a probar:** `ngram-mod`, `-ub 1024`, draft en CPU, MTP (el
 GGUF no trae cabezas y la cabeza suelta no se conecta por flag), un draft más
