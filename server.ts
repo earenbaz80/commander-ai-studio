@@ -4469,6 +4469,13 @@ const runtimeDir = path.join(process.cwd(), 'runtime', 'llama');
  * llama-server en vez de arrancar binarios. Sin la variable, runtime real.
  */
 const localRuntimeUrlOverride = String(process.env.COMMANDER_LOCAL_RUNTIME_URL || '').trim().replace(/\/+$/, '');
+/**
+ * Seam de pruebas: sin motor propio el KV no tiene pid y `active` queda en
+ * null. Esta variable nombra un slot de la carpeta de aparcado para publicarlo
+ * como activo en `/api/local-models/runtime`, y así el estado del restore se
+ * prueba por HTTP sin levantar llama.cpp.
+ */
+const localKvActiveSlotOverride = String(process.env.COMMANDER_LOCAL_KV_ACTIVE_SLOT || '').trim();
 try {
   fs.mkdirSync(localModelsDir, { recursive: true });
   fs.mkdirSync(runtimeDir, { recursive: true });
@@ -4606,14 +4613,24 @@ function kvUsageMetrics(usage: any): Record<string, number> {
 function kvRuntimeStats(): KvRuntimeStats {
   const status = localLlamaRuntime.getStatus();
   const dir = localKvSlotsDir();
-  const live = status.pid ? activeKvSlots.get(status.pid) ?? null : null;
+  const live = status.pid
+    ? activeKvSlots.get(status.pid) ?? null
+    : localKvActiveSlotOverride
+      ? { file: localKvActiveSlotOverride, tokens: 0 }
+      : null;
   // Las marcas del restore se leen del `.json`: el mapa en memoria guarda el
   // pid con el que se restauró, pero el archivo es lo que sobrevive a un reinicio.
   const liveMeta = dir && live ? readSlotMeta(dir, live.file) : null;
   return {
     slotSavePath: dir,
     slots: dir ? summarizeSlots(dir) : { count: 0, bytes: 0 },
-    active: live ? { ...live, ...slotRestoreMarks(liveMeta) } : null,
+    active: live
+      ? {
+          file: live.file,
+          tokens: live.tokens || liveMeta?.tokens || 0,
+          ...slotRestoreMarks(liveMeta),
+        }
+      : null,
     lastRestore: lastKvRestore,
     lastPark: lastKvPark,
   };
