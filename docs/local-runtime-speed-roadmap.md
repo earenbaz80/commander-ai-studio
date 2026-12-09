@@ -535,14 +535,16 @@ estático por capa (hoy 7–8 de 48) y `-ot` sólo mueve tensores fijos.
 | 2026-12-09 | n-max 2 del JSON sembrado, re-medido | 198/128, fixture `57d216a8…`, 4 reps | 8,48 tok/s, 79,1 % (283/358), 2,24 tok/paso, paso 254–279 ms: la aceptación y los tok/paso repiten; el tok/s viejo (7,08) estaba bajo por carga |
 | 2026-12-09 | Counts de §8 con el corpus sin roadmap | `imatrix:counts`, 8 archivos, 14 bloques de 2048, sha256 `16244fcf…c3344` | 28 672 tokens por capa (286 720 asignaciones); k@68 % mediana **84** (min 27, max 186); top 29 % cubre 86,5 %; capa 0 60,3 % con 149 |
 | 2026-12-09 | Reparto de VRAM por capa (paso 1) | counts de §8, 7 152 expertos, óptimo por uso | 149/capa cubre 84,7 % global; el óptimo a los mismos 11,63 GiB cubre 85,9 % (+1,2 pt, ~0,6 ms/token): el sesgo por capa no paga un asignador propio |
+| 2026-12-09 | Brecha con el gather (paso 2) | `llama-bench` tg 32, 48 capas MoE en CPU, ablaciones de hilos, prof., ubatch, fa, carga y offload | 11,3–14,6 tok/s según página caliente; paso caliente 68,5 ms = 14,1 GB/s, techo de RAM medido; offload 1,0–1,1 ms/capa; 16K sostenido en 12,6: sin banda perdida |
 | 2026-12-09 | Localidad temporal entre turnos (paso 1) | corpus de §8 partido en 6 turnos, `imatrix:counts`, 4 096 tok/capa por turno | caché del turno anterior retiene 81,3 %; perfil acumulado 84,5 %, estático 84,0 %, oráculo 86,2 %; Jaccard 69 %: la localidad existe pero adaptar por turno gana 0,5 pt, el paso 1 se cierra con la caché estática |
+| 2026-12-09 | Caché con el prefijo repetido (paso 1) | 6 turnos acumulados, `imatrix:counts`, 2·t bloques de 2048 | con el prefijo del turno anterior, la caché caliente retiene **85,6 % del turno completo** y **83,1 % del mensaje nuevo**, contra 81,3 % sin prefijo; Jaccard 91,5 % (antes 69 %): repetir el prefijo sube el hit rate y el techo pasa a ser el presupuesto de 149 expertos |
 
 ## 7. Próximos pasos priorizados (Fase 1 y Fase 2)
 
 Lista ordenada por valor esperado —impacto sobre el criterio de Fase 1 dividido
 por coste— con la evidencia de §1–§3.7 y del presupuesto medido el 2026-12-07.
-Ninguno está empezado salvo el paso 1, medido en §8 el 2026-12-09, y la ablación
-del paso 2, ejecutada el 2026-12-08 (§7.2).
+Ninguno está empezado salvo el paso 1 (§8.1) y el paso 2 (§8.2), medidos el
+2026-12-09, y la ablación del offload del 2026-12-08 (§7.2).
 
 **Presupuesto que sostiene el orden.** El GGUF es `qwen4exp` de 176,94 B de
 parámetros (A3B activos): 48 capas, 512 expertos, top-10, 1,665 MiB por experto,
@@ -590,6 +592,15 @@ Gather nativo de bloques de 1,665 MiB: 16,4 GB/s de lectura; copia secuencial:
    (11,9 GB/s): de ese paso, ~57 ms son stream y ~25 ms cómputo y latencia de
    batch 1. *Evidencia:* con `-ub 1` el paso es 82,8 ms y con `-ub 64` 26,4 ms;
    el ajuste deja M = 57,3 ms (16,0 GB/s, contra 16,4 de gather) y C = 25,5 ms.
+
+   *Medido (§8.2, 2026-12-09):* no hay banda perdida. Los hilos, el ubatch,
+   flash-attn y el modo de carga no mueven el paso más del ±10 %, y en la
+   corrida caliente el paso es 68,5 ms (14,1 GB/s efectivos), que es el techo de
+   RAM medido de la máquina. Lo que queda son 12–14 ms de cómputo y latencia de
+   dependencia entre capas, más el disco cuando los pesos no están en page
+   cache: la misma config midió 11,26 y 14,59 tok/s en dos corridas seguidas. El
+   paso 2 se cierra: la palanca sigue en los bytes (cuantización, caché) y en el
+   prefill, no en el gather.
 
    **La conclusión anterior ("el offload estático no sirve") era del prompt de
    198 tokens.** A 8K ese mismo reparto gana +21 %, y con 12 capas el prefill
@@ -926,13 +937,131 @@ estático también cae allí (79,7 %). Es un cambio de tema, no un efecto de la
 caché. Con un turno largo de tema nuevo, la caché caliente paga ~10 puntos y el
 perfil estático ~5.
 
+**Caché con el prefijo repetido.** El corte de arriba mide turnos sin prefijo
+común, que es el caso peor. En un chat cada turno vuelve a mandar todo lo
+anterior, así que la misma medición se repite con turnos acumulados: el turno t
+procesa los primeros 4 096·t tokens del corpus, o sea el turno t−1 completo más
+4 096 tokens nuevos.
+
+```bash
+npm run imatrix:counts -- --model <target.gguf> --corpus turn-NN.txt \
+  --ctx 2048 --chunks $((2 * NN)) --out c-NN.gguf --keep
+```
+
+Los counts de imatrix suman tokens, así que restar el perfil del turno t−1 al
+del turno t deja exactamente el routing del mensaje nuevo. Esa segunda columna
+es la que se lee en un chat: el KV ya tiene el prefijo y sólo el mensaje nuevo
+pide expertos a la caché.
+
+| Turno | Tokens por capa | Caché del prefijo: turno completo | Sólo el mensaje nuevo | Oráculo del mensaje nuevo | Jaccard top-149 (t−1, t) |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 4 096 | — | — | — | — |
+| 2 | 8 192 | 86,5 % | 85,4 % | 87,2 % | 88,3 % |
+| 3 | 12 288 | 86,6 % | 85,8 % | 88,2 % | 91,2 % |
+| 4 | 16 384 | 85,9 % | 83,0 % | 86,0 % | 92,5 % |
+| 5 | 20 480 | 84,5 % | 77,8 % | 84,4 % | 90,9 % |
+| 6 | 24 576 | 84,5 % | 83,4 % | 86,3 % | 94,6 % |
+| **media 2–6** | — | **85,6 %** | **83,1 %** | **86,4 %** | **91,5 %** |
+
+**Resultado:** repetir el prefijo sube la caché caliente de 81,3 % a **85,6 %**
+(+4,3 pt) si se cuenta el turno completo, y a **83,1 %** (+1,8 pt) si se cuenta
+sólo el mensaje nuevo. La diferencia entre las dos columnas es el prefijo, que
+en un chat no se vuelve a evaluar: la cifra realista para la latencia es la
+segunda. Los dos turnos comparten el 91,5 % del top-149 (Jaccard), contra el
+69,0 % de los turnos sin prefijo.
+
+Con el prefijo repetido el techo lo pone el presupuesto de 149 expertos, no la
+localidad: la caché caliente llega a 0,3 pt del oráculo en el turno completo y a
+3,3 pt en el mensaje nuevo, y supera al perfil estático de §8 (84,0 %) cuando
+cuenta todo el turno. En bytes, el mensaje nuevo lee 14 MiB menos por token que
+con el prefijo anterior aislado (81,3 %), y el turno completo 27 MiB menos. La
+caída no desaparece: el mensaje nuevo del turno 5 baja a 77,8 % con el turno
+completo en 84,5 %, así que el mensaje nuevo sigue siendo la parte frágil.
+
 Caveats:
 
-- Los turnos son trozos consecutivos del corpus de §8, no una conversación real:
-  no comparten prefijo. Un turno real repite el prompt anterior, así que suma
-  reuso exacto y el 81,3 % es un piso, no un techo.
+- Los turnos del primer corte son trozos consecutivos del corpus de §8 y no
+  comparten prefijo; el corte con prefijo acumulado, arriba, mide el caso real.
+  Aun así, la conversación es de docs del repo y no de un chat de código del
+  agente, así que el 83,1 % del mensaje nuevo es orientativo, no una promesa.
 - 4 096 tokens por turno es ~3,5× un turno del agente (1 149 de prompt más salida
   en §3.3). Con turnos más cortos, el conteo por turno es más ruidoso.
 - El perfil estático de la tercera columna sale de la suma de los 6 turnos
   (24 576 tokens, no los 28 672 de §8), por eso da 84,0 % y no 84,7 %; es la
   comparación a igual input, no la cifra de §8.
+- En el corte con prefijo, el prefijo se repite idéntico (mismos tokens, mismo
+  orden) y se re-evalúa: sus 4 096·(t−1) tokens cuentan otra vez en los counts.
+  Por eso la columna del turno completo mide el routing de la conversación
+  entera y no lecturas extra de expertos, y por eso se publica aparte la del
+  mensaje nuevo.
+
+### 8.2. La brecha con el gather de 16,4 GB/s (2026-12-09)
+
+Medición del paso 2 de §7, sin tocar el paso 1 y sin cambiar código. Dos
+preguntas: qué techo de memoria tiene la máquina y cuánto del paso es memoria y
+cuánto cómputo. `llama-bench` con tg de 32 tokens sobre el target, 48 capas MoE
+en CPU, `-fa on`, 8 hilos, 3–5 reps, sin draft, puerto 3299.
+
+**Techo de memoria medido** (mismo archivo del modelo, bloques de 1,665 MiB):
+
+| Prueba | GB/s |
+|---|---:|
+| Scatter de 480 bloques al azar sobre 47 GB, offsets nuevos por pasada | 3,1–4,4 |
+| Secuencial desde disco, 2 GiB con lecturas de 4 MiB, 1 hilo | 6,6 |
+| Mismo bloque de 1,665 MiB repetido (páginas en RAM, 1 hilo) | 13,4 |
+| Región de 256 MiB residente, 8 hilos con bloques distintos | 12,7 |
+| El mismo bloque residente desde 8 hilos | 5,9 |
+| `memcpy` de 8 MiB en RAM | 24,9 |
+
+El 16,4 GB/s de §7 es un gather con varios hilos que copia directo a los buffers
+de ggml; mi arnés pasa por una copia a un buffer de usuario y no lo reproduce:
+con 8 hilos y páginas en RAM se queda en 12,7 GB/s. Cuando los 8 hilos pelean
+por el mismo bloque baja a 5,9: el gather de ggml lee 10 bloques distintos por
+capa y no tiene ese problema, pero tampoco es gratis. Lo que fija esta tabla es
+el piso y el techo: disco 4–7 GB/s, RAM 12,7–13,4 GB/s, `memcpy` 24,9. El 16,4
+queda como referencia de techo de ggml, no como número reproducido.
+
+**Ablaciones del paso** (tok/s mediano; el paso en ms sale de 1 000/tok/s):
+
+| Ablación | Valores | tok/s |
+|---|---|---:|
+| Hilos, 4K | `-t` 4 / 8 / 12 | 11,77 / 11,97 / 13,36 |
+| Profundidad, 8 hilos | `-d` 0 / 1 024 / 2 048 / 4 096 / 8 192 / 16 384 | 12,11 / 12,87 / 12,34 / 14,42 / 11,73 / 12,56 |
+| Ubatch, 4K | `-ub` 128 / 256 / 512 / 1 024 | 12,92 / 12,87 / 13,05 / 13,09 |
+| Flash-attn, 4K | `-fa` on / off | 12,32–12,81 / 13,08 |
+| Modo de carga, 4K | mmap / dio / none | 11,38 / 10,89 / 8,19 |
+| Capas en VRAM, 8K | `-ncmoe` 48 / 44 / 40 | 11,26 / 11,88 / 12,47 |
+
+**Lo que dicen.** Hilos, ubatch, flash-attn y modo de carga no mueven el paso más
+allá del ±10 %, que es la dispersión de la máquina: el paso no está limitado por
+FLOP ni por el planificador. `-lm none` es 28 % más lento porque carga los
+70,6 GiB del archivo en RAM anónima y no entran en 64 GB: la corrida mira el
+disco. El offload por capa a 8K sí es monótono en la corrida limpia: cada capa
+movida ahorra 1,0–1,1 ms, y sus 19,15 MiB por token a 16,4 GB/s cuestan 1,2 ms,
+así que el camino de expertos en CPU cuesta lo que cuestan sus bytes.
+
+**Resultado:** la brecha no es banda perdida. La misma config (48 capas, 8K,
+8 hilos) midió **11,26 tok/s y 14,59 tok/s en dos corridas seguidas**: la primera
+lee del disco a 4–7 GB/s y la segunda encuentra la mayor parte de los expertos
+en page cache. En la corrida caliente el paso es 68,5 ms, o sea 963,9 MB por
+token a **14,1 GB/s**, que es el techo de RAM medido arriba. De esos 68,5 ms,
+~56 son stream a 16,4 GB/s y ~12–14 son cómputo y latencia de dependencia entre
+capas; los 80,8 ms de §7 dejan ~25 ms de cómputo e incluyen cache más fría. No
+queda una copia ni un bucle que sacar del camino de memoria.
+
+La profundidad no mueve el paso: de 0 a 16K queda entre 11,7 y 14,4 tok/s (79,6
+ms a 16K con 5,8 GB de VRAM en uso), dentro de la misma dispersión. Un punto de
+16K que había dado 1,15 tok/s no se repitió al medirlo solo: era una corrida
+contaminada, no un efecto del contexto. Toda la curva es memoria, no atención.
+
+Caveats:
+
+- tg de 32 tokens con un prompt de `llama-bench`, sin draft. El tok/s absoluto
+  se mueve ±20 % con el estado del page cache, así que sólo se comparan filas
+  dentro de una misma corrida.
+- El archivo del modelo (70,6 GiB) no entra en los 64 GB de RAM, así que ninguna
+  corrida mide el caso 100 % residente; el término de memoria mezcla RAM y disco
+  y el 14,1 GB/s es el mejor caso observado, no un promedio.
+- El 16,4 GB/s de §7 sigue sin reproducirse con este arnés: lo medido es 13,4
+  GB/s con 1 hilo y 12,7 con 8, más 24,9 de `memcpy`. La descomposición usa 16,4
+  porque es el techo de ggml, y aun así el paso caliente ya lo roza.
