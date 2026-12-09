@@ -88,9 +88,10 @@ export function shouldParkKvSlot(input: ShouldParkInput): boolean {
 }
 
 /**
- * Tope de disco para todos los `.bin` juntos (8 GiB). Un slot de 8K ronda los
- * ~4,8 GB medidos (~0,6 MB/token), así que el tope deja entero el más reciente
- * y acota el resto; `keep: 10` solo no limitaba el total.
+ * Tope de disco para todos los `.bin` juntos (8 GiB). Un slot de 8K ocupa
+ * 3,3–3,7 GB (400–450 KB por token), así que el tope guarda dos slots llenos,
+ * deja entero el más reciente y acota el resto; `keep: 10` solo no limitaba el
+ * total.
  */
 export const KV_SLOTS_MAX_TOTAL_BYTES = 8 * 1024 ** 3;
 /**
