@@ -633,10 +633,13 @@ Gather nativo de bloques de 1,665 MiB: 16,4 GB/s de lectura; copia secuencial:
    cae a 376 MiB/token y el paso a 24 ms de memoria, o sea 25–40 tok/s según
    pese más memoria o cómputo; el requisito es que 149 expertos por capa cubran
    ese 68 %. Ojo: el offload estático por capa ya se midió y gana donde hay contexto
-   (+21 % a 8K, marginal a secuencia corta, §7.2), pero 8 capas se llevan 7,6 de
-   los 11,6 GiB que la caché necesita: compiten por la misma VRAM, así que el
-   prototipo tiene que mover también el cómputo —agrupar los expertos del batch
-   en una pasada— y no sólo copiar pesos a VRAM.
+   (+21 % a 8K, marginal a secuencia corta, §7.2). La propuesta automática ya no
+   llena la VRAM: se topa en 8 capas, porque con 12 la VRAM no alcanza para el
+   grafo completo, el prefill cae a 14 tok/s y la corrida no llega al decode
+   (§7.2). Aun así, 8 capas se llevan 7,6 de los 11,6 GiB que la caché necesita:
+   el offload y la caché compiten por la misma VRAM, así que el prototipo tiene
+   que mover también el cómputo —agrupar los expertos del batch en una pasada—
+   y no sólo copiar pesos a VRAM.
 
 8. **Especulación adaptativa (`p_min`/`n_min`) y por tarea.** Fase 1, medio día.
    *Por qué:* hoy el draft se lanza siempre; apagarlo donde acepta 44 % y
