@@ -65,8 +65,14 @@ const VRAM_RESERVE_MB = 768;
 const RAM_RESERVE_GB = 8;
 /** Contexto del modo streaming: cada prefill lee expertos del disco y el KV compite por VRAM. */
 const STREAMING_CONTEXT = 8_192;
-/** VRAM que debe quedar libre con el modelo cargado, para el sistema y otros programas. */
+/**
+ * VRAM que debe quedar libre con el modelo cargado, para el sistema y otros
+ * programas. Con draft el hueco tiene que darle cabida al draft; sin draft la
+ * medición a 8K dejó 2 049 MiB libres con 9 capas dentro, así que 1 500 MB
+ * conservan margen y sí dejan proponer la colocación que da +13,5 %.
+ */
 const MOE_FREE_VRAM_MB = 2_560;
+const MOE_FREE_VRAM_MB_NO_DRAFT = 1_500;
 /** Contexto CUDA y buffers de cómputo, que no crecen con el contexto (medidos: ~650 MB). */
 const RUNTIME_VRAM_MB = 650;
 /** Buffers por capa de expertos que se suman a los bytes del GGUF al subirlos a la GPU. */
@@ -256,18 +262,39 @@ export function estimateLoadedRuntimeVramMb(
 const MAX_EXPERT_LAYERS_ON_GPU = 9;
 const MAX_EXPERT_LAYERS_ON_GPU_WITH_DRAFT = 8;
 
-const expertLayerCapNote = (cap: number, draft: boolean): string =>
-  `Se acotan a ${cap} las capas con expertos en GPU aunque quepan más: ` +
-  (draft
-    ? 'con el draft cargado 9 capas dejan la VRAM justa y el draft no entra; con 12 el prefill cae a 14 tok/s.'
-    : 'con 12 el prefill cae a 14 tok/s y la corrida no llega al decode; 9 es el mejor punto medido a 8K.');
+/**
+ * Aviso del tope de expertos en GPU. Explica tanto el caso en que recorta capas
+ * como el que llega justo al tope; `null` cuando no aplica. Los números salen
+ * del tope, no del texto: si cambia la medición, cambia el aviso.
+ */
+function expertLayerNotice(input: {
+  cap: number;
+  draft: boolean;
+  capped: boolean;
+  layers: number;
+  totalLayers: number;
+}): string | null {
+  const { cap, draft, capped, layers, totalLayers } = input;
+  if (capped) {
+    return (
+      `Se acotan a ${cap} las capas con expertos en GPU aunque quepan más: ` +
+      (draft
+        ? `${cap + 1} capas dejan la VRAM justa y el draft no entra; con 12 el prefill cae a 14 tok/s.`
+        : `con 12 el prefill cae a 14 tok/s y la corrida no llega al decode; ${cap} es el mejor punto medido a 8K.`)
+    );
+  }
+  if (layers !== cap || layers >= totalLayers) return null;
+  return draft
+    ? `Con draft el reparto se detiene en ${cap} capas de expertos en GPU: ${cap + 1} dejan la VRAM justa y el draft no entra.`
+    : `${cap} capas de expertos en GPU es el tope medido a 8K (+13,5 % sobre ${cap - 1}): la siguiente deja la VRAM justa y con draft el tope baja a ${cap - 1}.`;
+}
 
 /**
  * Capas de expertos que caben en la GPU una vez reservadas las densas, la caché
- * KV del contexto, el contexto CUDA y ~2,5 GB libres. Un MoE que no entra en
- * RAM también usa la VRAM así: mandarlo entero a CPU dejaba media GPU sin uso
- * y la mitad de los tokens por segundo que con 8 capas de expertos dentro. Si
- * el hueco da para más de `MAX_EXPERT_LAYERS_ON_GPU`, se acota y `capped` avisa.
+ * KV del contexto, el contexto CUDA y la reserva del sistema. Un MoE que no
+ * entra en RAM también usa la VRAM así: mandarlo entero a CPU dejaba media GPU
+ * sin uso y la mitad de los tokens por segundo que con 8 capas de expertos
+ * dentro. Si el hueco da para más de `cap`, se acota y `capped` avisa.
  */
 function moeExpertLayersOnGpu(input: {
   profile: GgufProfile;
@@ -276,14 +303,16 @@ function moeExpertLayersOnGpu(input: {
   context: number;
   /** Tope aplicable a esta corrida: cambia si el draft está configurado. */
   cap: number;
+  /** Reserva que se deja libre: 2,5 GB con draft, 1,5 GB sin él. */
+  reserveMb: number;
 }): { layers: number; capped: boolean } {
-  const { profile, expertLayers, vramMb, context, cap } = input;
+  const { profile, expertLayers, vramMb, context, cap, reserveMb } = input;
   if (!vramMb || vramMb <= 0 || expertLayers <= 0) return { layers: 0, capped: false };
   const perLayerMb = (mb(profile.expertBytes) / expertLayers) * EXPERT_LAYER_VRAM_OVERHEAD;
   if (!(perLayerMb > 0)) return { layers: expertLayers, capped: false };
   const budgetMb =
     vramMb -
-    MOE_FREE_VRAM_MB -
+    reserveMb -
     RUNTIME_VRAM_MB -
     estimateKvCacheMb(profile, context) -
     mb(profile.denseBytes);
@@ -327,9 +356,16 @@ export function proposeLocalRuntimeTuning(input: {
 }): LocalRuntimeProposal {
   const { profile, hardware } = input;
   const notes: string[] = [];
-  const expertCap = input.draft
-    ? MAX_EXPERT_LAYERS_ON_GPU_WITH_DRAFT
-    : MAX_EXPERT_LAYERS_ON_GPU;
+  const draft = Boolean(input.draft);
+  const expertCap = draft ? MAX_EXPERT_LAYERS_ON_GPU_WITH_DRAFT : MAX_EXPERT_LAYERS_ON_GPU;
+  // Sin draft el hueco lo puede pagar el reparto de expertos; con draft, no.
+  const expertReserveMb = draft ? MOE_FREE_VRAM_MB : MOE_FREE_VRAM_MB_NO_DRAFT;
+  const expertFreeGb = (expertReserveMb / 1024).toFixed(1).replace('.', ',');
+  /** Añade el aviso del tope después del reparto, si aplica. */
+  const pushExpertNotice = (layers: number, capped: boolean, totalLayers: number) => {
+    const notice = expertLayerNotice({ cap: expertCap, draft, capped, layers, totalLayers });
+    if (notice) notes.push(notice);
+  };
   const measuredVramMb = hardware.vramFreeMb ?? hardware.vramTotalMb;
   const capacityVramMb = hardware.vramTotalMb ?? measuredVramMb;
   const reclaimVramMb = Math.max(0, Math.round(Number(input.reclaimVramMb) || 0));
@@ -395,8 +431,8 @@ export function proposeLocalRuntimeTuning(input: {
     if (streamingExperts) {
       // Los expertos no caben en RAM: con mmap no se copian, se leen de la caché
       // de página o del disco. Pero mandarlos todos a CPU tiraba la VRAM que sí
-      // hay: la que sobra tras densas, KV y ~2,5 GB libres se llena con las
-      // capas de expertos que quepan y sólo el resto queda por mmap.
+      // hay: la que sobra tras densas, KV y la reserva del sistema se llena con
+      // las capas de expertos que quepan y sólo el resto queda por mmap.
       gpuLayers = profile.blockCount ?? 99;
       context = Math.min(context, STREAMING_CONTEXT);
       const { layers: gpuExpertLayers, capped: cappedExpertLayers } = moeExpertLayersOnGpu({
@@ -405,9 +441,9 @@ export function proposeLocalRuntimeTuning(input: {
         vramMb,
         context,
         cap: expertCap,
+        reserveMb: expertReserveMb,
       });
       cpuMoeLayers = expertLayers - gpuExpertLayers;
-      if (cappedExpertLayers) notes.push(expertLayerCapNote(expertCap, Boolean(input.draft)));
       const denseMb = mb(profile.denseBytes);
       notes.push(
         `Los expertos (${gb(profile.expertBytes)}) no caben en ${ramTotalGb} GB de RAM ` +
@@ -416,14 +452,16 @@ export function proposeLocalRuntimeTuning(input: {
       );
       notes.push(
         gpuExpertLayers > 0
-          ? `Modo streaming: la VRAM paga las capas densas (${denseMb} MB) y el KV de ${context} tokens, y deja ~2,5 GB libres; ` +
+          ? `Modo streaming: la VRAM paga las capas densas (${denseMb} MB) y el KV de ${context} tokens, y deja ~${expertFreeGb} GB libres; ` +
             `con ese hueco entran ${gpuExpertLayers} de ${expertLayers} capas de expertos en GPU y ` +
             `${cpuMoeLayers} quedan por mmap (--n-cpu-moe ${cpuMoeLayers}) y el contexto se acota a ${context} tokens. ` +
             'Los expertos en GPU evitan leer del disco esa parte, pero la velocidad sigue dependiendo del resto.'
-          : `Modo streaming: la VRAM no alcanza para densas más una capa de expertos dejando ~2,5 GB libres, ` +
+          : `Modo streaming: la VRAM no alcanza para densas más una capa de expertos dejando ~${expertFreeGb} GB libres, ` +
             `así que los ${expertLayers} expertos de capa van a CPU (--n-cpu-moe ${expertLayers}) y el contexto ` +
             `se acota a ${context} tokens. La velocidad depende del disco y puede caer a pocos tokens por segundo.`
       );
+      // El aviso del tope va después del reparto: primero los números, luego el porqué.
+      pushExpertNotice(gpuExpertLayers, cappedExpertLayers, expertLayers);
     } else if (vramMb !== undefined && vramMb > 0) {
       gpuLayers = profile.blockCount ?? 99;
       const { layers: gpuExpertLayers, capped: cappedExpertLayers } = moeExpertLayersOnGpu({
@@ -432,19 +470,21 @@ export function proposeLocalRuntimeTuning(input: {
         vramMb,
         context,
         cap: expertCap,
+        reserveMb: expertReserveMb,
       });
       cpuMoeLayers = Math.max(0, expertLayers - gpuExpertLayers);
-      if (cappedExpertLayers) notes.push(expertLayerCapNote(expertCap, Boolean(input.draft)));
       if (cpuMoeLayers > 0) {
         notes.push(
           `Con ${Math.round(vramMb)} MB de VRAM libre y ${context} tokens de contexto entran ` +
             `${gpuExpertLayers} de ${expertLayers} capas con expertos en GPU (densas, KV y contexto ` +
-            `CUDA reservados, y ~2,5 GB libres): se proponen ${cpuMoeLayers} en RAM ` +
+            `CUDA reservados, y ~${expertFreeGb} GB libres): se proponen ${cpuMoeLayers} en RAM ` +
             `(--n-cpu-moe ${cpuMoeLayers}).`
         );
       } else {
         notes.push(`El modelo entra completo en ${Math.round(vramMb)} MB de VRAM: no hace falta --n-cpu-moe.`);
       }
+      // El aviso del tope va después del reparto: primero los números, luego el porqué.
+      pushExpertNotice(gpuExpertLayers, cappedExpertLayers, expertLayers);
     } else {
       notes.push(
         'No se detectó VRAM (sin nvidia-smi): el reparto de expertos queda a mano; los valores por defecto no lo inventan.'

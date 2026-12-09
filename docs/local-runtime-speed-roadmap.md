@@ -620,7 +620,8 @@ Gather nativo de bloques de 1,665 MiB: 16,4 GB/s de lectura; copia secuencial:
    draft contra 30–45 s de prefill, o sea ~0,3 s por turno. Con draft el margen
    pesa más: 9 capas dejan 2 049 MiB, el draft no entra, y 10 capas con 853 MiB
    rinden 15 % menos, así que la propuesta se queda en 8. Sin draft esos 2 GB
-   quedan sin dueño y la propuesta sube a 9, con el aviso del tope en el panel.
+   quedan sin dueño: la reserva baja a 1,5 GB (los 2 049 MiB medidos con 9
+   capas dejan margen) y la propuesta sube a 9, con el aviso del tope en el panel.
    A secuencia corta el offload ni siquiera pagaba, así que la ganancia es de 8K
    para arriba.
 
@@ -722,7 +723,7 @@ de §7.2 descarta no es el offload sino pasarse del presupuesto: 9 capas
 decodifican 13,5 % más rápido pero dejan 2 049 MiB libres, sin lugar para el
 draft; 10 bajan a 10,84 tok/s con 853 MiB y 11 entra con 129 MiB y reps
 dispersas. Por eso la propuesta usa 8 con draft (la última colocación que
-conserva la reserva de 2,5 GB) y 9 cuando no hay draft.
+conserva la reserva de 2,5 GB) y 9 sin draft, con la reserva en 1,5 GB.
 
 **Si hay que elegir dos:** el 1 y el 2. El 1 decide si Fase 2 existe; el 2 puede
 dar hasta 1,7× sin escribir motor. El 4 es el que más cambia la sensación de uso

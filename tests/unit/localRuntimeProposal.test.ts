@@ -128,6 +128,32 @@ describe('propuesta de ajustes del runtime', () => {
     expect(text).toContain('draft');
   });
 
+  test('con draft y hueco justo para 8, el aviso explica por qué se detiene', () => {
+    // GGUF real a 8K: el hueco da para 8 capas, que es el tope con draft. No se
+    // recorta nada, pero el panel avisa igual.
+    const { proposed, notes } = proposeLocalRuntimeTuning({
+      profile: moeProfile({
+        architecture: 'qwen4exp',
+        expertCount: 512,
+        expertsUsed: 10,
+        tensorBytes: 44 * GiB,
+        expertBytes: 40 * GiB,
+        denseBytes: Math.round(3.8 * GiB),
+        headCountKv: 2,
+        keyLength: 256,
+        valueLength: 256,
+      }),
+      hardware: { vramTotalMb: 16_311, vramFreeMb: 15_412, ramTotalGb: 64, gpuCount: 1 },
+      context: 8_192,
+      draft: true,
+    });
+
+    expect(proposed.cpuMoeLayers).toBe(40);
+    const text = notes.join(' ');
+    expect(text).toContain('8 de 48 capas');
+    expect(text).toContain('Con draft el reparto se detiene en 8 capas de expertos en GPU');
+  });
+
   test('un MoE más grande que la RAM arranca en streaming y llena la VRAM de expertos', () => {
     const { proposed, notes, streaming } = proposeLocalRuntimeTuning({
       profile: moeProfile({
@@ -284,19 +310,21 @@ describe('propuesta de ajustes del runtime', () => {
 
     const wide = proposeLocalRuntimeTuning({ profile, hardware });
     expect(wide.proposed.context).toBe(32_768);
-    expect(wide.proposed.cpuMoeLayers).toBe(41);
-    expect(wide.notes.join(' ')).toContain('7 de 48 capas');
+    expect(wide.proposed.cpuMoeLayers).toBe(40);
+    expect(wide.notes.join(' ')).toContain('8 de 48 capas');
 
     // Con 8K el KV baja de 1 632 a 408 MB y esa VRAM paga otra capa de expertos.
     const narrow = proposeLocalRuntimeTuning({ profile, hardware, context: 8_192 });
     expect(narrow.proposed.context).toBe(8_192);
-    expect(narrow.proposed.cpuMoeLayers).toBe(40);
+    expect(narrow.proposed.cpuMoeLayers).toBe(39);
     expect(narrow.proposed.gpuLayers).toBe(48);
     expect(narrow.proposed.cacheTypeK).toBe('q8_0');
     const text = narrow.notes.join(' ');
-    expect(text).toContain('8 de 48 capas');
+    expect(text).toContain('9 de 48 capas');
     expect(text).toContain('8192 tokens de contexto');
-    expect(text).toContain('--n-cpu-moe 40');
+    expect(text).toContain('--n-cpu-moe 39');
+    // El hueco da justo para el tope: el panel lo avisa aunque no recorte nada.
+    expect(text).toContain('9 capas de expertos en GPU es el tope medido a 8K');
   });
 
   test('devuelve al reparto la VRAM que libera el runtime cargado', () => {
@@ -330,7 +358,7 @@ describe('propuesta de ajustes del runtime', () => {
       context: 8_192,
       reclaimVramMb: reclaim,
     });
-    expect(next.proposed.cpuMoeLayers).toBe(40);
+    expect(next.proposed.cpuMoeLayers).toBe(39);
     expect(next.notes.join(' ')).toContain('libera ~12458 MB');
   });
 
@@ -452,12 +480,12 @@ describe('seam de RAM para ejercitar el modo streaming', () => {
       hardware,
     });
 
-    // 40 GB de expertos no caben en 32 - 8 GB de RAM: mmap, contexto 8K y 8 de
-    // 48 capas en GPU (15 468 - 2 560 - 650 - 4 096 = 8 162 MB / 939 MB capa).
+    // 40 GB de expertos no caben en 32 - 8 GB de RAM: mmap, contexto 8K y 9 de
+    // 48 capas en GPU (15 468 - 1 500 - 650 - 4 096 = 9 222 MB / 939 MB capa).
     expect(streaming).toBe(true);
     expect(proposed.context).toBe(8_192);
-    expect(proposed.cpuMoeLayers).toBe(40);
-    expect(notes.join(' ')).toContain('8 de 48 capas de expertos en GPU');
+    expect(proposed.cpuMoeLayers).toBe(39);
+    expect(notes.join(' ')).toContain('9 de 48 capas de expertos en GPU');
   });
 
   test('la memoria inyectada gana sobre la simulación', () => {
