@@ -402,14 +402,15 @@ aceptada sigue costando lo mismo, y ninguno de los dos casos supera los
 techo, no una cantidad fija: con tope 2 el draft propone 1,56 tokens por ronda y
 con tope 3 propone 2,29, y el log lo confirma con `acc per pos` de dos y tres
 posiciones. Por eso el óptimo está en 3 y no en 2: con tope 3 se aceptan 1,84
-tokens por paso contra 1,24 del tope 2, y esos 0,6 tokens extra cuestan ~35 ms de
-paso, muy por debajo de los ~101 ms que costaría generarlos sin draft. El tope 4
+tokens por paso contra 1,24 del tope 2, y esos 0,6 tokens extra cuestan menos de
+83 ms de paso (254–279 contra 284–348), por debajo de los ~101 ms que costaría
+generarlos sin draft. El tope 4
 suma una posición que acierta 0,37–0,39 y el 6 se hunde.
 
 | n-max | tok/s (mediana) | Aceptación | Tok/paso | Coste del paso |
 |---:|---:|---:|---:|---:|
 | 1 | 8,13 | 89,3 % (225/252) | 1,78 | 217 ms |
-| 2 | 7,08 | 79,1 % (283/358) | 2,24 | 316–320 ms |
+| 2 | 8,48 / 7,08 | 79,1 % (283/358) | 2,24 | 254–320 ms |
 | **3** | **10,00 / 8,13** | 80,6 % (332/412) | **2,84** | 284–348 ms |
 | 4 | 8,48 | 73,0 % (343/470) | 3,03 | 355 ms |
 | 6 | 6,11 | 64,6 % (365/565) | 3,48 | 571 ms |
@@ -419,6 +420,12 @@ Dos corridas del mismo punto (n-max 3) dieron 10,00 y 8,13 tok/s con los mismos
 contra 348 ms), así que el tok/s absoluto se mueve ±20 % con la carga de la
 máquina y `tok/paso` es la métrica estable. Con eso, 3 es el óptimo medido de la
 curva (2,84 tok/paso, el máximo) y no una elección arbitraria.
+
+El punto n-max 2 se re-midió el 2026-12-09 con el mismo fixture (`57d216a8…`,
+198/128, 4 reps): los 283/358 y los 2,24 tok/paso salen idénticos a la corrida
+anterior y el tok/s sube a **8,48** con un paso de 254–279 ms, dentro del ±20 %
+que mueve la carga de la máquina. El óptimo no se corre: con tope 3 el paso
+sigue rindiendo 2,84 tok/paso contra 2,24 del 2.
 
 Conclusiones:
 
@@ -497,6 +504,8 @@ estático por capa (hoy 7–8 de 48) y `-ot` sólo mueve tensores fijos.
 | 2026-12-08 | Colocación de expertos e hilos (`--n-cpu-moe`, `-t`) | 198/128, JSON sembrado, n-max 3 | 48 capas y `-t` 8 → 9,04 tok/s; 40 capas (8 en VRAM) 8,30 con buffers fríos; 36 capas 2,96 por desborde de VRAM; `-t` 6 7,42 y `-t` 16 5,08: a 198 tokens el offload no da ganancia (ver la fila siguiente) |
 | 2026-12-08 | Barrido de offload a secuencia de 8K | 8192 tok, sin draft, 3 reps | 48 capas 12,54 tok/s; 40 capas (8 en VRAM) 15,16 (+21 %, −1,8 ms por capa); 36 y 32 no terminan (prefill a 14 tok/s): la conclusión de §7.2 valía para el prompt de 198 tok |
 | 2026-12-08 | Perfil del paso y presupuesto de §7 | `llama-bench` ubatch/hilos/contexto + 2K/4K/8K sin draft | 80,8 ms y **11,9 GB/s efectivos** (no 101,5 ms ni 9,5 GB/s); stream 57,3 ms a 16,0 GB/s contra 16,4 de gather; cómputo y latencia 25,5 ms; offload: +6,5 % a 64 tok, +22 % a 2K, +15 % a 4K, +21 % a 8K |
+| 2026-12-09 | n-max 2 del JSON sembrado, re-medido | 198/128, fixture `57d216a8…`, 4 reps | 8,48 tok/s, 79,1 % (283/358), 2,24 tok/paso, paso 254–279 ms: la aceptación y los tok/paso repiten; el tok/s viejo (7,08) estaba bajo por carga |
+| 2026-12-09 | Counts de §8 con el corpus sin roadmap | `imatrix:counts`, 8 archivos, 14 bloques de 2048, sha256 `16244fcf…c3344` | 28 672 tokens por capa (286 720 asignaciones); k@68 % mediana **84** (min 27, max 186); top 29 % cubre 86,5 %; capa 0 60,3 % con 149 |
 
 ## 7. Próximos pasos priorizados (Fase 1 y Fase 2)
 
@@ -608,9 +617,10 @@ Gather nativo de bloques de 1,665 MiB: 16,4 GB/s de lectura; copia secuencial:
 5. **Cerrar la especulación con un modelo de coste.** Fase 1, medio día.
    *Por qué:* deja escrito que una posición verificada cuesta ~125 ms y sólo
    puede devolver un token (101 ms), así no se reabre cada trimestre.
-   *Evidencia:* JSON sembrado, n-max 1 → 8,13 tok/s y 89,3 %; 3 → 10,00 y
-   80,6 %; 4 → 8,48 y 73,0 %; 6 → 6,11 y 64,6 %, con el paso de 217 a 571 ms.
-   Falta el punto n-max 2.
+   *Evidencia:* JSON sembrado, n-max 1 → 8,13 tok/s y 89,3 %; 2 → 8,48 y 79,1 %
+   (re-medido el 2026-12-09, §3.7); 3 → 10,00 y 80,6 %; 4 → 8,48 y 73,0 %;
+   6 → 6,11 y 64,6 %, con el paso de 217 a 571 ms y el óptimo en 3 (2,84
+   tok/paso, contra 2,24 del 2 y 3,03 del 4).
 
 6. **Sembrar el esquema en las tool calls.** Fase 1, un día.
    *Por qué:* el draft sólo paga cuando la estructura está a la vista, y las tool
