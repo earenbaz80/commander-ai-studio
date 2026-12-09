@@ -216,7 +216,32 @@ los ajustes del panel (TOPE KV en GB) y se aplica al siguiente guardado sin
 reiniciar el motor, o se cambia en `.commander/local-runtime.json`. La línea de
 estado del runtime muestra el valor vigente. El umbral es 1 024 desde el 2026-12-09: un turno con menos de 1 024 tokens
 nuevos no reescribe el slot, a cambio de restaurar prefijos algo más viejos.
-El caso del reinicio no cambia: un runtime distinto aparca siempre.
+Con el reinicio, el primer turno aparca si no hubo restore (el pid cambió);
+si el turno restauró, el slot queda marcado con el pid nuevo y el siguiente no
+reescribe por el cambio de proceso, sólo al pasar el umbral.
+
+**Medición real con el umbral en 1 024 (2026-12-09).** IQ3_XXS a 8K, `-ngl 48`,
+`--n-cpu-moe 48`, KV q8_0, sin draft, temp 0 y 24 tokens de salida, por
+`POST /api/local-models/stream` en un servidor de prueba en 3301 con ajustes y
+slots temporales. Los tamaños salen del archivo en disco y del `lastPark` que
+publica `/api/local-models/runtime`, no de una cuenta por token:
+
+| Turno | Prompt | Caché | Latencia | ¿Escribió? | Save |
+|---|---:|---:|---:|---|---|
+| T1 | 1 173 | 0 | 16,83 s | sí | 491 739 256 B (491,7 MB), 1 196 tok, 365 ms |
+| T2 (+35) | 1 208 | 1 169 | 3,47 s | **no** (delta 36) | — (archivo intacto) |
+| T3 (+1 124) | 2 332 | 1 204 | 10,39 s | sí | 1 100 911 744 B (1,10 GB), 2 355 tok, 815 ms |
+| T4 tras reiniciar | 2 357 | 2 328 | **5,27 s** | **no** (delta 26) | restore 2 355 tok en **710 ms** |
+
+- Escrituras: 2 de 3 turnos. Suma 1,59 GB escritos, pero en disco queda
+  1,10 GB porque el segundo save reemplaza el mismo `kv-<sha1>.bin`.
+- Tamaño por token: 411 KB/tok en T1 y 467 KB/tok en T3; el archivo sigue a los
+  tokens del slot.
+- Restore tras reiniciar: el turno reutilizó 2 328 de 2 357 tokens (98,8 %) y
+  tardó 5,27 s contra 10,39 s de T3 y 16,83 s de T1. La ganancia sigue ahí.
+- El save tras el reinicio no ocurrió por el cambio de pid: el restore dejó el
+  slot a nombre del pid nuevo, así que el turno sólo se saltó el save por el
+  delta 26. Sin restore, el primer turno tras el reinicio sí aparca.
 El tope se aplica en el acto: al guardarlo se poda con el valor nuevo y al
 arrancar el server se poda con el tope guardado, sin esperar a otro aparcado.
 Esa poda usa la carpeta por defecto (`.commander/kv-slots`) cuando no hay
