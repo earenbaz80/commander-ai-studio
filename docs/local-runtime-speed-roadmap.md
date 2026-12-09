@@ -596,6 +596,33 @@ Gather nativo de bloques de 1,665 MiB: 16,4 GB/s de lectura; copia secuencial:
    cómputo sin hacer. La aceptación no depende de los hilos ni de la colocación
    (332/412 idéntico) y sólo cambia con el desborde.
 
+   **Dónde está el borde a 8K** (2026-12-09, mismo prompt de 8192 tokens y sin
+   draft, `-c 10240`, 3 reps por config, 3299; la VRAM libre es de `nvidia-smi`
+   con el modelo cargado):
+
+   | Capas en VRAM | `--n-cpu-moe` | VRAM libre | tok/s (mediana) | Reps |
+   |---:|---:|---:|---:|---|
+   | 8 (el tope de la propuesta) | 40 | 2 921 MiB | 12,82 | 12,58 / 12,82 / 13,13 |
+   | **9** | 39 | 2 049 MiB | **14,55** | 14,55 / 14,77 / 13,66 |
+   | 10 | 38 | 853 MiB | 10,84 | 8,88 / 10,84 / 11,23 |
+   | 11 | 37 | 129 MiB | 13,45 | 13,50 / 12,19 / 13,45 |
+
+   9 capas gana **+13,5 %** sobre 8 (12,82 → 14,55), más que la dispersión de
+   las tres reps de 8 (4 %), pero deja 2 049 MiB libres: por debajo de la
+   reserva de 2 560 y sin lugar para el draft, así que el tope de 8 lo deja
+   afuera a propósito. 10 capas rinde menos que 8 (−15 %) con 853 MiB libres, y
+   11 sube a 13,45 con 129 MiB y reps dispersas: cabe, pero no es un punto para
+   publicar. La curva no es monótona; el único punto útil que el tope deja sin
+   usar es 9, y sólo en una corrida sin draft.
+
+   **Decisión (2026-12-09): el tope se queda en 8.** El 13,5 % se mide en el
+   decode, y en el turno real del agente eso son 24 tokens: 2,5 s con draft
+   contra 30–45 s de prefill, o sea ~0,3 s de ganancia por turno. El coste sí
+   es permanente: 9 capas dejan 2 049 MiB libres, por debajo de la reserva de
+   2 560, y el draft ya no entra; 10 capas con 853 MiB rinden 15 % menos. A
+   secuencia corta el offload ni siquiera pagaba (§7.2), así que los 9 no
+   compran nada fuera de 8K. El margen de 2,5 GB vale más que esos 0,3 s.
+
    **Nota de método:** la fila de 8,30 tok/s a 198 tokens se midió con los
    buffers CUDA fríos (una rep de 65 s entró en la mediana); caliente, ese mismo
    punto ya ganaba (12,70 contra 12,38 en la rep final).
