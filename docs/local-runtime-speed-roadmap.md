@@ -775,6 +775,14 @@ escritorio usaba 855 MiB antes de cargar, así que la carga real es de ~12 220 M
 2 560 MB deja ~400 MB de colchón. Una capa más (+950 MiB) dejaría 2 027 MiB, por debajo
 de la reserva.
 
+**VRAM real con 9 capas y 8K** (nvidia-smi, 2026-12-09, `--n-cpu-moe 39`, sin draft, en
+3301, `-c 8192`): el build nuevo de llama.cpp no imprime los tamaños de buffer, así que la
+medición es la de `nvidia-smi`. El escritorio usaba 687 MiB antes de cargar; con el modelo
+cargado quedan **2 173 MiB libres** (14 138 MiB en uso), y un prefill de 5 596 tokens no
+mueve el número (3 lecturas estables). Eso deja **673 MiB sobre la reserva de 1 500 MB**
+que usa el reparto sin draft. La fila de 9 capas de §7.2 marcó 2 049 MiB con `-c 10240`;
+los ~124 MiB de diferencia son el KV menor de 8K, lo que confirma que el reparto se aplicó.
+
 **Caveats que acotan la tabla:**
 
 - El reparto uniforme de 149 por capa castiga a la capa 0: sus 149 expertos cubren 60,3 %
