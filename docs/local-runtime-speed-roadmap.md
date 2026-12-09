@@ -623,6 +623,13 @@ Gather nativo de bloques de 1,665 MiB: 16,4 GB/s de lectura; copia secuencial:
    secuencia corta el offload ni siquiera pagaba (§7.2), así que los 9 no
    compran nada fuera de 8K. El margen de 2,5 GB vale más que esos 0,3 s.
 
+   *Consistencia con la tabla de arriba:* las dos son 8K, sin draft y con el
+   mismo fixture (`5f614268…`), pero de sesiones distintas; la primera no anotó
+   el `-c`. El tok/s absoluto se mueve con la carga de la máquina: allí 48 capas
+   dieron 12,54 y 40 dieron 15,16 (+21 %); aquí 48 dieron 11,08 y 40, 12,82
+   (+16 %). Lo comparable es la diferencia dentro de cada sesión; el absoluto
+   cae 12–15 % de una a otra.
+
    **Nota de método:** la fila de 8,30 tok/s a 198 tokens se midió con los
    buffers CUDA fríos (una rep de 65 s entró en la mediana); caliente, ese mismo
    punto ya ganaba (12,70 contra 12,38 en la rep final).
@@ -697,9 +704,16 @@ Gather nativo de bloques de 1,665 MiB: 16,4 GB/s de lectura; copia secuencial:
 
 **Lo que no volvería a probar:** `ngram-mod`, `-ub 1024`, draft en CPU, MTP (el
 GGUF no trae cabezas y la cabeza suelta no se conecta por flag), un draft más
-grande, n-max ≥ 4 y el offload estático por capa (`--n-cpu-moe` < 48, §7.2).
-Todos tienen medición y fallan por lo mismo: el coste del paso de verificación
-del MoE en CPU, o en el offload, el coste de mover expertos sueltos a la GPU.
+grande y n-max ≥ 4. Todos tienen medición y fallan por lo mismo: el coste del
+paso de verificación, que en el MoE en CPU domina el token.
+
+**El offload estático por capa no está en esa lista:** a 8K gana +21 % con 8
+capas (−1,8 ms por capa) y sólo es marginal a secuencia corta. Lo que la tabla
+de §7.2 descarta no es el offload sino pasarse del presupuesto: 9 capas
+decodifican 13,5 % más rápido pero dejan 2 049 MiB libres, sin lugar para el
+draft; 10 bajan a 10,84 tok/s con 853 MiB y 11 entra con 129 MiB y reps
+dispersas. Por eso la propuesta se queda en 8: la última colocación que
+conserva la reserva de 2,5 GB.
 
 **Si hay que elegir dos:** el 1 y el 2. El 1 decide si Fase 2 existe; el 2 puede
 dar hasta 1,7× sin escribir motor. El 4 es el que más cambia la sensación de uso
