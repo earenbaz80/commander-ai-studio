@@ -534,7 +534,8 @@ estático por capa (hoy 7–8 de 48) y `-ot` sólo mueve tensores fijos.
 | 2026-12-08 | Perfil del paso y presupuesto de §7 | `llama-bench` ubatch/hilos/contexto + 2K/4K/8K sin draft | 80,8 ms y **11,9 GB/s efectivos** (no 101,5 ms ni 9,5 GB/s); stream 57,3 ms a 16,0 GB/s contra 16,4 de gather; cómputo y latencia 25,5 ms; offload: +6,5 % a 64 tok, +22 % a 2K, +15 % a 4K, +21 % a 8K |
 | 2026-12-09 | n-max 2 del JSON sembrado, re-medido | 198/128, fixture `57d216a8…`, 4 reps | 8,48 tok/s, 79,1 % (283/358), 2,24 tok/paso, paso 254–279 ms: la aceptación y los tok/paso repiten; el tok/s viejo (7,08) estaba bajo por carga |
 | 2026-12-09 | Counts de §8 con el corpus sin roadmap | `imatrix:counts`, 8 archivos, 14 bloques de 2048, sha256 `16244fcf…c3344` | 28 672 tokens por capa (286 720 asignaciones); k@68 % mediana **84** (min 27, max 186); top 29 % cubre 86,5 %; capa 0 60,3 % con 149 |
-| 2026-12-09 | Reparto de VRAM por capa (paso 1) | counts de §8, 7 152 expertos, óptimo por uso | 149/capa cubre 84,7 % global; el óptimo a los mismos 11,63 GiB cubre 85,9 % (+1,2 pt, ~0,6 ms/token): el sesgo por capa no paga un asignador propio, falta medir la localidad temporal |
+| 2026-12-09 | Reparto de VRAM por capa (paso 1) | counts de §8, 7 152 expertos, óptimo por uso | 149/capa cubre 84,7 % global; el óptimo a los mismos 11,63 GiB cubre 85,9 % (+1,2 pt, ~0,6 ms/token): el sesgo por capa no paga un asignador propio |
+| 2026-12-09 | Localidad temporal entre turnos (paso 1) | corpus de §8 partido en 6 turnos, `imatrix:counts`, 4 096 tok/capa por turno | caché del turno anterior retiene 81,3 %; perfil acumulado 84,5 %, estático 84,0 %, oráculo 86,2 %; Jaccard 69 %: la localidad existe pero adaptar por turno gana 0,5 pt, el paso 1 se cierra con la caché estática |
 
 ## 7. Próximos pasos priorizados (Fase 1 y Fase 2)
 
@@ -575,8 +576,10 @@ Gather nativo de bloques de 1,665 MiB: 16,4 GB/s de lectura; copia secuencial:
    reparto uniforme. La capa 0 es la excepción: sus 149 cubren 60,3 % y necesita
    186 para el 68 %. El reparto fino ya está medido (§8.1): asignar la VRAM por
    capa según el uso gana 1,2 puntos a los mismos 11,63 GiB (~0,6 ms por token),
-   así que no paga un asignador propio. Falta la localidad temporal entre turnos
-   de una conversación, que la cobertura estática no dice.
+   así que no paga un asignador propio. La localidad temporal entre turnos ya
+   está medida (§8.1): una caché caliente con el turno anterior retiene 81,3 % y
+   adaptar el perfil por turno gana 0,5 puntos al estático, así que el paso 1 se
+   cierra con la caché estática de 149 expertos por capa.
 
 2. **Explicar la brecha entre el motor y el gather de 16,4 GB/s.** Fase 1/2,
    perfil y ablaciones, un día.
@@ -821,8 +824,9 @@ los ~124 MiB de diferencia son el KV menor de 8K, lo que confirma que el reparto
   óptimo por capa sólo gana **1,2 puntos** a igual VRAM (§8.1): mover la VRAM entre capas no
   sube el techo de forma apreciable. La cobertura global con 149 por capa es 84,7 %, no la
   mediana de 86,5 %; la tabla de §8 ya usa la global.
-- La cobertura es estática sobre 28 672 tokens mezclados del repo; la localidad
-  temporal entre turnos de una misma conversación no está medida.
+- La cobertura es estática sobre 28 672 tokens mezclados del repo. La localidad
+  temporal entre turnos está medida en §8.1 y no mueve el techo: una caché
+  caliente con el turno anterior retiene 81,3 % contra 84,0 % del perfil estático.
 - La columna de tok/s asume que un acierto es gratis, y medido no lo es del todo: mover una
   capa a la VRAM cuesta menos que leer sus expertos de RAM en los tres largos, y el ahorro
   crece con el contexto (tabla abajo). Un acierto vale entre 0,6 y 1,8 ms por capa, no 0:
@@ -844,12 +848,13 @@ fríos. El 8K de la tabla viene del arnés (12,54 → 15,16 tok/s) porque el bra
 `llama-bench` en `hit-vs-ram3.log` quedó contaminado por procesos huérfanos (148–158 ms
 por token); el 2K sí es de ese barrido y el 64 tok de su arm corto.
 
-### 8.1. Reparto de VRAM por capa (2026-12-09)
+### 8.1. Reparto de VRAM por capa y localidad entre turnos (2026-12-09)
 
 Medición del paso 1 de §7 sobre los mismos counts de §8 (28 672 tokens por capa,
 sha256 del corpus `16244fcf…c3344`, reproducido con
 `npm run imatrix:counts -- --model <target.gguf>`). No cambia código: lee los
-`.counts` del GGUF de imatrix y compara dos formas de gastar la VRAM.
+`.counts` del GGUF de imatrix. Primero compara dos formas de gastar la VRAM
+(reparto por capa) y al final mide la localidad temporal entre turnos.
 
 Un experto cuesta 1,665 MiB, así que para un presupuesto fijo el reparto óptimo
 es tomar los expertos más usados del modelo sin mirar la capa (mochila entera: el
@@ -873,9 +878,61 @@ El óptimo de 11,63 GiB reparte entre 87 y 212 expertos por capa (mediana 153):
 ~0,6 ms de stream: dentro del ruido de un paso de 80 ms. Para llegar al 68 % global
 el óptimo ahorra 0,34 GiB contra 84 uniformes (6,22 contra 6,56 GiB), y el
 uniforme de 84 ya llega a 68,9 %. Conclusión: no conviene un asignador por capa
-como pieza propia; lo que decide Fase 2 sigue siendo la localidad temporal entre
-turnos, que estos counts estáticos no miden.
+como pieza propia; la localidad temporal entre turnos, medida abajo, tampoco
+cambia la decisión: adaptar el perfil cuesta más de lo que gana.
 
 Nota: la cobertura de la tabla es **global** (tráfico de las 48 capas). La
 mediana por capa del top 29 % es 86,5 %, y por eso 149/capa rinde 84,7 % en
 global: la capa 0 y otras pocas tiran abajo la media.
+
+**Localidad temporal entre turnos.** Cierra el paso 1: mide si el routing de un
+turno se parece al del turno anterior, sin tocar el motor. Se parte el corpus de
+§8 (mismo sha256 `16244fcf…c3344`) en 6 turnos consecutivos de ~4 800 tokens y se
+cuenta el routing de cada uno por separado:
+
+```bash
+npm run imatrix:counts -- --model <target.gguf> --corpus turn-NN.txt \
+  --ctx 2048 --chunks 2 --out t-NN.gguf --keep
+```
+
+Cada turno aporta 4 096 tokens por capa (imatrix exige 2×ctx). La caché de
+trabajo es la de §8: 149 expertos por capa, 11,63 GiB. La segunda columna es la
+que importa: el perfil se arma con los counts del turno t−1 y se aplica al turno
+t, que es lo que pasa al seguir una conversación.
+
+| Turno | Caché del turno anterior | Perfil acumulado (1..t−1) | Perfil estático (§8) | Oráculo: perfil del propio turno | Jaccard top-149 (t−1, t) |
+|---:|---:|---:|---:|---:|---:|
+| 1 | — | — | 86,7 % | 87,6 % | — |
+| 2 | 84,1 % | 86,0 % | 85,0 % | 86,5 % | 76,3 % |
+| 3 | 86,3 % | 87,7 % | 85,9 % | 88,6 % | 76,5 % |
+| 4 | 71,5 % | 79,5 % | 79,7 % | 83,8 % | 50,7 % |
+| 5 | 80,8 % | 84,0 % | 84,2 % | 85,8 % | 66,1 % |
+| 6 | 83,7 % | 85,1 % | 85,1 % | 86,3 % | 75,3 % |
+| **media 2–6** | **81,3 %** | **84,5 %** | **84,0 %** | **86,2 %** | **69,0 %** |
+
+**Resultado:** la localidad existe, pero no cambia la decisión. Dos turnos
+consecutivos comparten el 69 % del conjunto top-149 (Jaccard), y una caché
+caliente con el perfil del turno anterior retiene 81,3 % del tráfico: 2,7 puntos
+por debajo del perfil estático (84,0 %) y 4,9 por debajo del oráculo. Ese hueco
+son 22 MiB por token y ~1,3 ms de stream, o sea 23,3 contra 24,1 tok/s de techo.
+
+Adaptar el perfil turno a turno tampoco paga: el perfil acumulado gana 0,5 puntos
+al estático (84,5 contra 84,0), unos 4 MiB por token. Reconstruir el perfil cada
+turno se acerca al oráculo sólo cuando el turno nuevo pesa más que todo lo
+anterior, y aun así deja 2 puntos sobre la mesa.
+
+La caída no es gradual: el turno 4 baja a 71,5 % con Jaccard de 50,7 %, y el
+estático también cae allí (79,7 %). Es un cambio de tema, no un efecto de la
+caché. Con un turno largo de tema nuevo, la caché caliente paga ~10 puntos y el
+perfil estático ~5.
+
+Caveats:
+
+- Los turnos son trozos consecutivos del corpus de §8, no una conversación real:
+  no comparten prefijo. Un turno real repite el prompt anterior, así que suma
+  reuso exacto y el 81,3 % es un piso, no un techo.
+- 4 096 tokens por turno es ~3,5× un turno del agente (1 149 de prompt más salida
+  en §3.3). Con turnos más cortos, el conteo por turno es más ruidoso.
+- El perfil estático de la tercera columna sale de la suma de los 6 turnos
+  (24 576 tokens, no los 28 672 de §8), por eso da 84,0 % y no 84,7 %; es la
+  comparación a igual input, no la cifra de §8.
