@@ -205,8 +205,10 @@ guardado. Medido por el chat, 8K y 24 tokens de salida:
 | T4 tras reiniciar, con restore (1 882 tok) | **5,27 s** | no (delta 21) |
 
 El reinicio mantiene la ganancia (~13 s menos) y los turnos cortos dejan de
-escribir. Coste residual: el tamaño crece ~0,6 MB por token, así que un slot de
-8K ronda los 4,8 GB. La poda ahora acota también el total: `maxTotalBytes`
+escribir. Coste residual: el tamaño por token no es fijo: 411 y 467 KB/tok en
+los dos saves de la tabla y 400–450 KB en la última medición, así que un slot de
+8K ocupa 3,3–3,8 GB y el tope de 8 GiB guarda dos conversaciones llenas.
+La poda ahora acota también el total: `maxTotalBytes`
 (`KV_SLOTS_MAX_TOTAL_BYTES`, 8 GiB por defecto) borra del archivo más viejo al
 más nuevo y en la poda por tamaño no toca el más reciente. Es un objetivo de
 poda, no un máximo garantizado: si el slot más reciente supera por sí solo el
@@ -263,8 +265,8 @@ de IQ3_XXS: sirve para el ciclo del KV, no para comparar tok/s.
 
 El save de ese slot: 37 tokens, 2 123 044 B (~2,1 MB) y 15–18 ms. El tamaño
 sale de los tokens del slot y del modelo, no del contexto configurado: este 7B
-ronda 57 KB por token, mientras que el IQ3_XXS de 48 capas medía ~0,6 MB por
-token (1 200 tokens ≈ 0,8 GB a 8K).
+ronda 57 KB por token, mientras que el IQ3_XXS de 48 capas medía 400–450 KB por
+token (1 200 tokens ≈ 0,5 GB).
 
 Identidad y metadatos:
 
