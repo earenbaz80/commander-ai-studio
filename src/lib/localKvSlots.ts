@@ -245,6 +245,9 @@ export interface SlotMeta {
   tokens?: number;
   pid?: number;
   savedAt?: number;
+  /** Runtime que restauró el slot; no pisa `pid`, que es el que lo aparcó. */
+  restoredPid?: number;
+  restoredAt?: number;
 }
 
 export function slotMetaPath(dir: string, name: string): string {
@@ -258,11 +261,15 @@ export function readSlotMeta(dir: string, name: string): SlotMeta | null {
     const tokens = Number(raw.tokens);
     const pid = Number(raw.pid);
     const savedAt = Number(raw.savedAt);
+    const restoredPid = Number(raw.restoredPid);
+    const restoredAt = Number(raw.restoredAt);
     return {
       ...(typeof raw.model === 'string' && raw.model ? { model: path.basename(raw.model) } : {}),
       ...(Number.isFinite(tokens) && tokens >= 0 ? { tokens: Math.round(tokens) } : {}),
       ...(Number.isFinite(pid) ? { pid: Math.round(pid) } : {}),
       ...(Number.isFinite(savedAt) ? { savedAt: Math.round(savedAt) } : {}),
+      ...(Number.isFinite(restoredPid) ? { restoredPid: Math.round(restoredPid) } : {}),
+      ...(Number.isFinite(restoredAt) ? { restoredAt: Math.round(restoredAt) } : {}),
     };
   } catch {
     return null;
@@ -275,6 +282,31 @@ export function writeSlotMeta(dir: string, name: string, meta: SlotMeta): void {
   } catch {
     /* sin metadatos el slot sigue siendo válido */
   }
+}
+
+/**
+ * Anota un restore sobre los metadatos existentes: agrega `restoredPid` y
+ * `restoredAt` y actualiza los tokens, pero conserva `pid` y `savedAt` del
+ * runtime que aparcó el archivo. Sin metadatos previos no inventa esos dos:
+ * sólo escribe lo que el restore sí sabe.
+ */
+export function markSlotRestored(
+  dir: string,
+  name: string,
+  input: { tokens: number; pid: number; model?: string }
+): SlotMeta {
+  const current = readSlotMeta(dir, name);
+  const model = current?.model ?? input.model;
+  const meta: SlotMeta = {
+    ...(model ? { model } : {}),
+    tokens: Math.max(0, Math.round(input.tokens)),
+    ...(current?.pid === undefined ? {} : { pid: current.pid }),
+    ...(current?.savedAt === undefined ? {} : { savedAt: current.savedAt }),
+    restoredPid: Math.round(input.pid),
+    restoredAt: Date.now(),
+  };
+  writeSlotMeta(dir, name, meta);
+  return meta;
 }
 
 /** Borra el `.bin` y sus metadatos. */
@@ -355,11 +387,26 @@ export function summarizeSlots(dir: string): KvSlotsSummary {
   return { count, bytes };
 }
 
+/** Marcas de restore de un slot, tal como se publican en el estado del runtime. */
+export interface SlotRestoreMarks {
+  restoredPid?: number;
+  restoredAt?: number;
+}
+
+/** Sólo las marcas de restore de los metadatos: `pid`/`savedAt` no se mezclan. */
+export function slotRestoreMarks(meta: SlotMeta | null): SlotRestoreMarks {
+  if (!meta) return {};
+  return {
+    ...(meta.restoredPid === undefined ? {} : { restoredPid: meta.restoredPid }),
+    ...(meta.restoredAt === undefined ? {} : { restoredAt: meta.restoredAt }),
+  };
+}
+
 /** Estado del aparcado que expone `/api/local-models/runtime`. */
 export interface KvRuntimeStats {
   slotSavePath: string | null;
   slots: KvSlotsSummary;
-  active: { file: string; tokens: number } | null;
+  active: ({ file: string; tokens: number } & SlotRestoreMarks) | null;
   lastRestore: { file: string; tokens: number; ms: number; at: number } | null;
   lastPark: {
     file: string;

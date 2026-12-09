@@ -9,9 +9,11 @@ import {
   conversationSlotFile,
   conversationSlotFor,
   conversationSlotKey,
+  markSlotRestored,
   pruneSlotFiles,
   readSlotMeta,
   removeSlotFilesForModel,
+  slotRestoreMarks,
   summarizeSlots,
   writeSlotMeta,
 } from '../../src/lib/localKvSlots';
@@ -176,6 +178,54 @@ describe('slot KV por conversación', () => {
     expect(removeSlotFilesForModel(dir, 'modelo.gguf').sort()).toEqual(['kv-big.bin', 'kv-small.bin']);
     expect(fs.existsSync(path.join(dir, 'kv-big.bin'))).toBe(false);
     expect(fs.existsSync(path.join(dir, 'kv-big.bin.json'))).toBe(false);
+  });
+
+  test('el restore anota restoredPid/restoredAt y conserva el pid del aparcado', () => {
+    const dir = tempDir();
+    fs.writeFileSync(path.join(dir, 'kv-a.bin'), 'x');
+    writeSlotMeta(dir, 'kv-a.bin', {
+      model: 'modelo.gguf',
+      tokens: 1_200,
+      pid: 7,
+      savedAt: 1_700_000_000_000,
+    });
+
+    const meta = markSlotRestored(dir, 'kv-a.bin', { tokens: 1_196, pid: 42 });
+    expect(meta).toMatchObject({
+      model: 'modelo.gguf',
+      tokens: 1_196,
+      pid: 7,
+      savedAt: 1_700_000_000_000,
+      restoredPid: 42,
+    });
+    expect(meta.restoredAt).toBeGreaterThan(0);
+    // Persistido: el restore sobrevive a un reinicio de la app.
+    expect(readSlotMeta(dir, 'kv-a.bin')).toMatchObject({ pid: 7, restoredPid: 42, tokens: 1_196 });
+
+    // Sin metadatos previos no inventa `pid` ni `savedAt`.
+    const fresh = markSlotRestored(dir, 'kv-b.bin', { tokens: 10, pid: 42, model: 'modelo.gguf' });
+    expect(fresh).toMatchObject({ model: 'modelo.gguf', tokens: 10, restoredPid: 42 });
+    expect(fresh.pid).toBeUndefined();
+    expect(fresh.savedAt).toBeUndefined();
+  });
+
+  test('slotRestoreMarks publica restoredPid/restoredAt y no el pid del aparcado', () => {
+    const dir = tempDir();
+    writeSlotMeta(dir, 'kv-a.bin', {
+      model: 'modelo.gguf',
+      tokens: 1_200,
+      pid: 7,
+      savedAt: 1_700_000_000_000,
+    });
+    expect(slotRestoreMarks(readSlotMeta(dir, 'kv-a.bin'))).toEqual({});
+
+    markSlotRestored(dir, 'kv-a.bin', { tokens: 1_196, pid: 42 });
+    const marks = slotRestoreMarks(readSlotMeta(dir, 'kv-a.bin'));
+    expect(marks).toMatchObject({ restoredPid: 42 });
+    expect(marks.restoredAt).toBeGreaterThan(0);
+    // El pid del que aparcó sigue fuera de las marcas.
+    expect(Object.keys(marks).sort()).toEqual(['restoredAt', 'restoredPid']);
+    expect(slotRestoreMarks(null)).toEqual({});
   });
 
   test('vaciar el aparcado borra .bin, metadatos y temporales', () => {

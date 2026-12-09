@@ -175,11 +175,13 @@ import {
   KV_SLOTS_MAX_TOTAL_BYTES,
   clearSlotDir,
   conversationSlotFor,
+  markSlotRestored,
   pruneSlotFiles,
   readSlotMeta,
   removeSlotArtifacts,
   removeSlotFilesForModel,
   shouldParkKvSlot,
+  slotRestoreMarks,
   summarizeSlots,
   writeSlotMeta,
   type KvRuntimeStats,
@@ -4604,10 +4606,14 @@ function kvUsageMetrics(usage: any): Record<string, number> {
 function kvRuntimeStats(): KvRuntimeStats {
   const status = localLlamaRuntime.getStatus();
   const dir = localKvSlotsDir();
+  const live = status.pid ? activeKvSlots.get(status.pid) ?? null : null;
+  // Las marcas del restore se leen del `.json`: el mapa en memoria guarda el
+  // pid con el que se restauró, pero el archivo es lo que sobrevive a un reinicio.
+  const liveMeta = dir && live ? readSlotMeta(dir, live.file) : null;
   return {
     slotSavePath: dir,
     slots: dir ? summarizeSlots(dir) : { count: 0, bytes: 0 },
-    active: status.pid ? activeKvSlots.get(status.pid) ?? null : null,
+    active: live ? { ...live, ...slotRestoreMarks(liveMeta) } : null,
     lastRestore: lastKvRestore,
     lastPark: lastKvPark,
   };
@@ -4715,6 +4721,13 @@ async function restoreConversationSlot(
     return null;
   }
   const tokens = result.tokens ?? meta?.tokens ?? 0;
+  // El archivo conserva el `pid` del que lo aparcó; el restore sólo agrega el
+  // suyo, para que se vea quién lo restauró sin perder quién lo escribió.
+  markSlotRestored(slotSavePath, file, {
+    tokens,
+    pid,
+    ...(status.model ? { model: status.model } : {}),
+  });
   parkedKvSlots.set(file, { pid, tokens });
   activeKvSlots.set(pid, { file, tokens });
   lastKvRestore = { file, tokens, ms, at: Date.now() };
