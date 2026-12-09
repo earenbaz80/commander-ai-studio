@@ -288,7 +288,8 @@ export function writeSlotMeta(dir: string, name: string, meta: SlotMeta): void {
  * Anota un restore sobre los metadatos existentes: agrega `restoredPid` y
  * `restoredAt` y actualiza los tokens, pero conserva `pid` y `savedAt` del
  * runtime que aparcó el archivo. Sin metadatos previos no inventa esos dos:
- * sólo escribe lo que el restore sí sabe.
+ * sólo escribe lo que el restore sí sabe. Un restore sin tokens (0 o NaN) deja
+ * los que ya tenía el archivo: perderlos bajaría su valor en la poda.
  */
 export function markSlotRestored(
   dir: string,
@@ -297,9 +298,11 @@ export function markSlotRestored(
 ): SlotMeta {
   const current = readSlotMeta(dir, name);
   const model = current?.model ?? input.model;
+  const tokens =
+    Number.isFinite(input.tokens) && input.tokens > 0 ? Math.round(input.tokens) : current?.tokens;
   const meta: SlotMeta = {
     ...(model ? { model } : {}),
-    tokens: Math.max(0, Math.round(input.tokens)),
+    ...(tokens === undefined ? {} : { tokens }),
     ...(current?.pid === undefined ? {} : { pid: current.pid }),
     ...(current?.savedAt === undefined ? {} : { savedAt: current.savedAt }),
     restoredPid: Math.round(input.pid),

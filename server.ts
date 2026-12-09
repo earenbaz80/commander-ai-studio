@@ -4613,22 +4613,20 @@ function kvUsageMetrics(usage: any): Record<string, number> {
 function kvRuntimeStats(): KvRuntimeStats {
   const status = localLlamaRuntime.getStatus();
   const dir = localKvSlotsDir();
-  const live = status.pid
-    ? activeKvSlots.get(status.pid) ?? null
-    : localKvActiveSlotOverride
-      ? { file: localKvActiveSlotOverride, tokens: 0 }
-      : null;
+  const live = status.pid ? activeKvSlots.get(status.pid) ?? null : null;
+  // Sin motor cargado la prueba puede nombrar el slot que hace de activo.
+  const activeFile = live?.file ?? localKvActiveSlotOverride ?? null;
   // Las marcas del restore se leen del `.json`: el mapa en memoria guarda el
   // pid con el que se restauró, pero el archivo es lo que sobrevive a un reinicio.
-  const liveMeta = dir && live ? readSlotMeta(dir, live.file) : null;
+  const activeMeta = dir && activeFile ? readSlotMeta(dir, activeFile) : null;
   return {
     slotSavePath: dir,
     slots: dir ? summarizeSlots(dir) : { count: 0, bytes: 0 },
-    active: live
+    active: activeFile
       ? {
-          file: live.file,
-          tokens: live.tokens || liveMeta?.tokens || 0,
-          ...slotRestoreMarks(liveMeta),
+          file: activeFile,
+          tokens: live?.tokens || activeMeta?.tokens || 0,
+          ...slotRestoreMarks(activeMeta),
         }
       : null,
     lastRestore: lastKvRestore,

@@ -207,6 +207,11 @@ describe('slot KV por conversación', () => {
     expect(fresh).toMatchObject({ model: 'modelo.gguf', tokens: 10, restoredPid: 42 });
     expect(fresh.pid).toBeUndefined();
     expect(fresh.savedAt).toBeUndefined();
+
+    // Un restore sin tokens conserva los que ya tenía el archivo.
+    const zero = markSlotRestored(dir, 'kv-a.bin', { tokens: 0, pid: 43 });
+    expect(zero.tokens).toBe(1_196);
+    expect(zero.restoredPid).toBe(43);
   });
 
   test('slotRestoreMarks publica restoredPid/restoredAt y no el pid del aparcado', () => {
