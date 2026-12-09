@@ -216,9 +216,11 @@ los ajustes del panel (TOPE KV en GB) y se aplica al siguiente guardado sin
 reiniciar el motor, o se cambia en `.commander/local-runtime.json`. La línea de
 estado del runtime muestra el valor vigente. El umbral es 1 024 desde el 2026-12-09: un turno con menos de 1 024 tokens
 nuevos no reescribe el slot, a cambio de restaurar prefijos algo más viejos.
-Con el reinicio, el primer turno aparca si no hubo restore (el pid cambió);
-si el turno restauró, el slot queda marcado con el pid nuevo y el siguiente no
-reescribe por el cambio de proceso, sólo al pasar el umbral.
+Con el reinicio, el primer turno aparca por el cambio de pid si no hubo
+restore. Si ese turno restauró, el slot queda marcado con el pid nuevo y el
+siguiente no reescribe por cambio de proceso: en la medición de abajo el
+restore devolvió 2 355 tokens en 710 ms y el turno siguiente, con delta 26, no
+escribió el slot.
 
 **Medición real con el umbral en 1 024 (2026-12-09).** IQ3_XXS a 8K, `-ngl 48`,
 `--n-cpu-moe 48`, KV q8_0, sin draft, temp 0 y 24 tokens de salida, por
@@ -242,6 +244,7 @@ publica `/api/local-models/runtime`, no de una cuenta por token:
 - El save tras el reinicio no ocurrió por el cambio de pid: el restore dejó el
   slot a nombre del pid nuevo, así que el turno sólo se saltó el save por el
   delta 26. Sin restore, el primer turno tras el reinicio sí aparca.
+
 El tope se aplica en el acto: al guardarlo se poda con el valor nuevo y al
 arrancar el server se poda con el tope guardado, sin esperar a otro aparcado.
 Esa poda usa la carpeta por defecto (`.commander/kv-slots`) cuando no hay
