@@ -205,9 +205,9 @@ guardado. Medido por el chat, 8K y 24 tokens de salida:
 | T4 tras reiniciar, con restore (1 882 tok) | **5,27 s** | no (delta 21) |
 
 El reinicio mantiene la ganancia (~13 s menos) y los turnos cortos dejan de
-escribir. Coste residual: el tamaño por token no es fijo: 411 y 467 KB/tok en
-los dos saves de la tabla y 400–450 KB en la última medición, así que un slot de
-8K ocupa 3,3–3,8 GB y el tope de 8 GiB guarda dos conversaciones llenas.
+escribir. Coste residual: el tamaño crece 400–450 KB por token en redondo
+(411 y 467 KB/tok en los dos saves de la tabla), así que un slot de 8K ocupa
+3,3–3,7 GB y el tope de 8 GiB guarda dos conversaciones llenas.
 La poda ahora acota también el total: `maxTotalBytes`
 (`KV_SLOTS_MAX_TOTAL_BYTES`, 8 GiB por defecto) borra del archivo más viejo al
 más nuevo y en la poda por tamaño no toca el más reciente. Es un objetivo de
