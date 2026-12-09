@@ -43,6 +43,13 @@ before(async () => {
       raw += chunk;
     });
     req.on('end', () => {
+      // El server consulta `/metrics` antes de generar (tokens por paso y draft):
+      // no es un intento de chat y no debe contarse en `attempts`.
+      if (!String(req.url || '').includes('/chat/completions')) {
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        res.end('{}');
+        return;
+      }
       const payload = JSON.parse(raw || '{}');
       attempts.push(payload);
       const json = (status: number, body: unknown) => {
