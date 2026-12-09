@@ -534,6 +534,7 @@ estático por capa (hoy 7–8 de 48) y `-ot` sólo mueve tensores fijos.
 | 2026-12-08 | Perfil del paso y presupuesto de §7 | `llama-bench` ubatch/hilos/contexto + 2K/4K/8K sin draft | 80,8 ms y **11,9 GB/s efectivos** (no 101,5 ms ni 9,5 GB/s); stream 57,3 ms a 16,0 GB/s contra 16,4 de gather; cómputo y latencia 25,5 ms; offload: +6,5 % a 64 tok, +22 % a 2K, +15 % a 4K, +21 % a 8K |
 | 2026-12-09 | n-max 2 del JSON sembrado, re-medido | 198/128, fixture `57d216a8…`, 4 reps | 8,48 tok/s, 79,1 % (283/358), 2,24 tok/paso, paso 254–279 ms: la aceptación y los tok/paso repiten; el tok/s viejo (7,08) estaba bajo por carga |
 | 2026-12-09 | Counts de §8 con el corpus sin roadmap | `imatrix:counts`, 8 archivos, 14 bloques de 2048, sha256 `16244fcf…c3344` | 28 672 tokens por capa (286 720 asignaciones); k@68 % mediana **84** (min 27, max 186); top 29 % cubre 86,5 %; capa 0 60,3 % con 149 |
+| 2026-12-09 | Reparto de VRAM por capa (paso 1) | counts de §8, 7 152 expertos, óptimo por uso | 149/capa cubre 84,7 % global; el óptimo a los mismos 11,63 GiB cubre 85,9 % (+1,2 pt, ~0,6 ms/token): el sesgo por capa no paga un asignador propio, falta medir la localidad temporal |
 
 ## 7. Próximos pasos priorizados (Fase 1 y Fase 2)
 
@@ -570,11 +571,12 @@ Gather nativo de bloques de 1,665 MiB: 16,4 GB/s de lectura; copia secuencial:
    *Medido (§8, 2026-12-09):* el sesgo existe y es mayor que ese mínimo. Con el
    routing real de `llama-imatrix` sobre 28 672 tokens por capa (286 720
    asignaciones con top-10), la mediana son 84 expertos por capa para el 68 % y
-   los 149 que entran en 11,6 GiB cubren 86,5 %, no el 29 % de un reparto
-   uniforme. La capa 0 es la excepción: sus 149 cubren 60,3 % y necesita 186
-   para el 68 %. Falta la forma fina, no el sesgo:
-   asignar la VRAM por capa según su entropía y medir la localidad temporal
-   entre turnos de una conversación, que la cobertura estática no dice.
+   los 149 que entran en 11,6 GiB cubren 84,7 % en global, no el 29 % de un
+   reparto uniforme. La capa 0 es la excepción: sus 149 cubren 60,3 % y necesita
+   186 para el 68 %. El reparto fino ya está medido (§8.1): asignar la VRAM por
+   capa según el uso gana 1,2 puntos a los mismos 11,63 GiB (~0,6 ms por token),
+   así que no paga un asignador propio. Falta la localidad temporal entre turnos
+   de una conversación, que la cobertura estática no dice.
 
 2. **Explicar la brecha entre el motor y el gather de 16,4 GB/s.** Fase 1/2,
    perfil y ablaciones, un día.
@@ -777,13 +779,15 @@ columna es techo, no promesa (ver caveats).
 | Hit rate | Expertos/capa | VRAM de caché | Bytes desde RAM/token | Stream a 16 GB/s | Paso | Techo tok/s |
 |---:|---:|---:|---:|---:|---:|---:|
 | 0 % (hoy) | 0 | 0 | 919 MiB | 57 ms | 83 ms | 12,0 |
-| 68 % | 84 (mediana `k@68%`) | 6,6 GiB | 376 MiB | 24 ms | 50 ms | 20 |
-| 86,5 % | 149 (29,1 %) | 11,6 GiB | 228 MiB | 14 ms | 40 ms | 25 |
+| 68,9 % | 84 (mediana `k@68%`) | 6,6 GiB | 369 MiB | 23 ms | 49 ms | 20 |
+| 84,7 % | 149 (29,1 %) | 11,6 GiB | 242 MiB | 15 ms | 41 ms | 24 |
 | 100 % (teórico, no entra) | 512 | 39,6 GiB | 120 MiB | 8 ms | 34 ms | 29 |
 
 VRAM de referencia: 11,7 GiB libres con el draft cargado, de 16 GiB. Un experto son
 1,665 MiB, así que la caché de 149 expertos/capa queda en 11,6 GiB: entra, pero sin margen
-para metadatos de LRU ni para KV adicional.
+para metadatos de LRU ni para KV adicional. La fila de 149 usa la cobertura **global**
+con 149 en todas las capas, no la mediana por capa del top 29 % (86,5 %), y el
+techo baja a 24 tok/s (§8.1).
 
 **VRAM real con 8 capas y 8K** (nvidia-smi, 2026-12-09, `--n-cpu-moe 40`, sin draft, en
 3299): así queda respaldado con una medición total el margen de 2,5 GB del reparto.
@@ -813,9 +817,10 @@ los ~124 MiB de diferencia son el KV menor de 8K, lo que confirma que el reparto
 
 **Caveats que acotan la tabla:**
 
-- El reparto uniforme de 149 por capa castiga a la capa 0: sus 149 expertos cubren 60,3 %
-  y necesita 186 para el 68 %. La VRAM conviene asignarla por capa según la entropía del
-  routing, no en partes iguales.
+- El reparto uniforme castiga a la capa 0 (149 expertos = 60,3 % de su tráfico), pero el
+  óptimo por capa sólo gana **1,2 puntos** a igual VRAM (§8.1): mover la VRAM entre capas no
+  sube el techo de forma apreciable. La cobertura global con 149 por capa es 84,7 %, no la
+  mediana de 86,5 %; la tabla de §8 ya usa la global.
 - La cobertura es estática sobre 28 672 tokens mezclados del repo; la localidad
   temporal entre turnos de una misma conversación no está medida.
 - La columna de tok/s asume que un acierto es gratis, y medido no lo es del todo: mover una
@@ -838,3 +843,39 @@ atención. El "pierde a 198 tokens" que circuló antes salió de medir con los b
 fríos. El 8K de la tabla viene del arnés (12,54 → 15,16 tok/s) porque el brazo de
 `llama-bench` en `hit-vs-ram3.log` quedó contaminado por procesos huérfanos (148–158 ms
 por token); el 2K sí es de ese barrido y el 64 tok de su arm corto.
+
+### 8.1. Reparto de VRAM por capa (2026-12-09)
+
+Medición del paso 1 de §7 sobre los mismos counts de §8 (28 672 tokens por capa,
+sha256 del corpus `16244fcf…c3344`, reproducido con
+`npm run imatrix:counts -- --model <target.gguf>`). No cambia código: lee los
+`.counts` del GGUF de imatrix y compara dos formas de gastar la VRAM.
+
+Un experto cuesta 1,665 MiB, así que para un presupuesto fijo el reparto óptimo
+es tomar los expertos más usados del modelo sin mirar la capa (mochila entera: el
+que más tráfico cubre por byte). La tabla compara eso con k iguales por capa:
+
+| Reparto | Expertos | VRAM | Cobertura global | Desde RAM/token | Paso (sólo stream) |
+|---|---:|---:|---:|---:|---:|
+| uniforme, 149/capa | 7 152 | 11,63 GiB | 84,7 % | 242 MiB | 15 ms |
+| óptimo, mismos 11,63 GiB | 7 152 | 11,63 GiB | 85,9 % | 233 MiB | 15 ms |
+| uniforme, 84/capa | 4 032 | 6,56 GiB | 68,9 % | 369 MiB | 23 ms |
+| óptimo, mismos 6,56 GiB | 4 032 | 6,56 GiB | 69,5 % | 364 MiB | 23 ms |
+| óptimo para 68 % global | 3 823 | 6,22 GiB | 68,0 % | 376 MiB | 24 ms |
+
+El óptimo de 11,63 GiB reparte entre 87 y 212 expertos por capa (mediana 153):
+20 capas quedan por debajo de 149 y 26 por encima. Las capas 15, 16, 31, 32, 39,
+40, 43 y 47 necesitan sólo 96–111; la 0 pide 212 (73,0 % de su tráfico) y las
+1–2, 6–7, 12–13, 18, 22 y 34 pasan de 190.
+
+**Resultado:** el sesgo por capa existe, pero vale poco. A igual VRAM, el reparto
+óptimo gana 1,2 puntos de cobertura (84,7 → 85,9 %), o sea 9 MiB por token y
+~0,6 ms de stream: dentro del ruido de un paso de 80 ms. Para llegar al 68 % global
+el óptimo ahorra 0,34 GiB contra 84 uniformes (6,22 contra 6,56 GiB), y el
+uniforme de 84 ya llega a 68,9 %. Conclusión: no conviene un asignador por capa
+como pieza propia; lo que decide Fase 2 sigue siendo la localidad temporal entre
+turnos, que estos counts estáticos no miden.
+
+Nota: la cobertura de la tabla es **global** (tráfico de las 48 capas). La
+mediana por capa del top 29 % es 86,5 %, y por eso 149/capa rinde 84,7 % en
+global: la capa 0 y otras pocas tiran abajo la media.
