@@ -241,9 +241,6 @@ publica `/api/local-models/runtime`, no de una cuenta por token:
   tokens del slot.
 - Restore tras reiniciar: el turno reutilizó 2 328 de 2 357 tokens (98,8 %) y
   tardó 5,27 s contra 10,39 s de T3 y 16,83 s de T1. La ganancia sigue ahí.
-- El save tras el reinicio no ocurrió por el cambio de pid: el restore dejó el
-  slot a nombre del pid nuevo, así que el turno sólo se saltó el save por el
-  delta 26. Sin restore, el primer turno tras el reinicio sí aparca.
 
 El tope se aplica en el acto: al guardarlo se poda con el valor nuevo y al
 arrancar el server se poda con el tope guardado, sin esperar a otro aparcado.
