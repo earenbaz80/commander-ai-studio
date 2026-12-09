@@ -5016,11 +5016,16 @@ app.get('/api/local-models/runtime/proposal', (req, res) => {
     // Si hay un runtime cargado, su VRAM se libera al arrancar el nuevo modelo y
     // el reparto tiene que contar con ella (no se detiene nada para proponer).
     const reclaimVramMb = reclaimableRuntimeVramMb();
+    // Con draft configurado el tope de expertos en GPU baja de 9 a 8: el draft
+    // ocupa VRAM en el mismo arranque. Sale de los ajustes guardados, o de
+    // `?draft=1` cuando el panel ya sabe que lo va a montar.
+    const draft = req.query.draft === '1' || Boolean(lastLocalRuntimeTuning.specDraftModel);
     const proposal = proposeLocalRuntimeTuning({
       profile,
       hardware,
       ...(context > 0 ? { context } : {}),
       ...(reclaimVramMb ? { reclaimVramMb } : {}),
+      ...(draft ? { draft } : {}),
     });
     return res.json({
       success: true,

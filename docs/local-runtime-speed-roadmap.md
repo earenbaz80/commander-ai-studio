@@ -602,26 +602,27 @@ Gather nativo de bloques de 1,665 MiB: 16,4 GB/s de lectura; copia secuencial:
 
    | Capas en VRAM | `--n-cpu-moe` | VRAM libre | tok/s (mediana) | Reps |
    |---:|---:|---:|---:|---|
-   | 8 (el tope de la propuesta) | 40 | 2 921 MiB | 12,82 | 12,58 / 12,82 / 13,13 |
+   | 8 (el tope con draft) | 40 | 2 921 MiB | 12,82 | 12,58 / 12,82 / 13,13 |
    | **9** | 39 | 2 049 MiB | **14,55** | 14,55 / 14,77 / 13,66 |
    | 10 | 38 | 853 MiB | 10,84 | 8,88 / 10,84 / 11,23 |
    | 11 | 37 | 129 MiB | 13,45 | 13,50 / 12,19 / 13,45 |
 
    9 capas gana **+13,5 %** sobre 8 (12,82 → 14,55), más que la dispersión de
    las tres reps de 8 (4 %), pero deja 2 049 MiB libres: por debajo de la
-   reserva de 2 560 y sin lugar para el draft, así que el tope de 8 lo deja
-   afuera a propósito. 10 capas rinde menos que 8 (−15 %) con 853 MiB libres, y
+   2 560 y sin lugar para el draft, así que la propuesta lo permite sólo sin
+   draft. 10 capas rinde menos que 8 (−15 %) con 853 MiB libres, y
    11 sube a 13,45 con 129 MiB y reps dispersas: cabe, pero no es un punto para
    publicar. La curva no es monótona; el único punto útil que el tope deja sin
    usar es 9, y sólo en una corrida sin draft.
 
-   **Decisión (2026-12-09): el tope se queda en 8.** El 13,5 % se mide en el
-   decode, y en el turno real del agente eso son 24 tokens: 2,5 s con draft
-   contra 30–45 s de prefill, o sea ~0,3 s de ganancia por turno. El coste sí
-   es permanente: 9 capas dejan 2 049 MiB libres, por debajo de la reserva de
-   2 560, y el draft ya no entra; 10 capas con 853 MiB rinden 15 % menos. A
-   secuencia corta el offload ni siquiera pagaba (§7.2), así que los 9 no
-   compran nada fuera de 8K. El margen de 2,5 GB vale más que esos 0,3 s.
+   **Decisión (2026-12-09): 9 capas sin draft, 8 con draft.** El 13,5 % se mide
+   en el decode, y en el turno real del agente eso son 24 tokens: 2,5 s con
+   draft contra 30–45 s de prefill, o sea ~0,3 s por turno. Con draft el margen
+   pesa más: 9 capas dejan 2 049 MiB, el draft no entra, y 10 capas con 853 MiB
+   rinden 15 % menos, así que la propuesta se queda en 8. Sin draft esos 2 GB
+   quedan sin dueño y la propuesta sube a 9, con el aviso del tope en el panel.
+   A secuencia corta el offload ni siquiera pagaba, así que la ganancia es de 8K
+   para arriba.
 
    *Consistencia con la tabla de arriba:* las dos son 8K, sin draft y con el
    mismo fixture (`5f614268…`), pero de sesiones distintas; la primera no anotó
@@ -668,8 +669,9 @@ Gather nativo de bloques de 1,665 MiB: 16,4 GB/s de lectura; copia secuencial:
    pese más memoria o cómputo; el requisito es que 149 expertos por capa cubran
    ese 68 %. Ojo: el offload estático por capa ya se midió y gana donde hay contexto
    (+21 % a 8K, marginal a secuencia corta, §7.2). La propuesta automática ya no
-   llena la VRAM: se topa en 8 capas, porque con 12 la VRAM no alcanza para el
-   grafo completo, el prefill cae a 14 tok/s y la corrida no llega al decode
+   llena la VRAM: se topa en 9 capas sin draft y 8 con draft, porque con 12 la
+   VRAM no alcanza para el grafo completo, el prefill cae a 14 tok/s y la
+   corrida no llega al decode
    (§7.2). Aun así, 8 capas se llevan 7,6 de los 11,6 GiB que la caché necesita:
    el offload y la caché compiten por la misma VRAM, así que el prototipo tiene
    que mover también el cómputo —agrupar los expertos del batch en una pasada—
@@ -712,8 +714,8 @@ capas (−1,8 ms por capa) y sólo es marginal a secuencia corta. Lo que la tabl
 de §7.2 descarta no es el offload sino pasarse del presupuesto: 9 capas
 decodifican 13,5 % más rápido pero dejan 2 049 MiB libres, sin lugar para el
 draft; 10 bajan a 10,84 tok/s con 853 MiB y 11 entra con 129 MiB y reps
-dispersas. Por eso la propuesta se queda en 8: la última colocación que
-conserva la reserva de 2,5 GB.
+dispersas. Por eso la propuesta usa 8 con draft (la última colocación que
+conserva la reserva de 2,5 GB) y 9 cuando no hay draft.
 
 **Si hay que elegir dos:** el 1 y el 2. El 1 decide si Fase 2 existe; el 2 puede
 dar hasta 1,7× sin escribir motor. El 4 es el que más cambia la sensación de uso

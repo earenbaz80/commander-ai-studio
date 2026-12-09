@@ -247,16 +247,20 @@ export function estimateLoadedRuntimeVramMb(
 
 /**
  * Tope de capas con expertos en GPU cuando el MoE no entra entero. Medido en la
- * RTX 5060 Ti con el GGUF de 48 capas: con 12 capas la VRAM ya no alcanza para
- * el grafo completo (prefill a 14 tok/s y la corrida no llega al decode) y 8 es
- * el mejor punto medido (+21 % a 8K, −1,8 ms por capa en §7.2 del roadmap). Un
+ * RTX 5060 Ti con el GGUF de 48 capas a 8K: con 12 capas la VRAM ya no alcanza
+ * para el grafo completo (prefill a 14 tok/s y la corrida no llega al decode) y
+ * 9 es el mejor punto sin draft (+13,5 % sobre 8). Con draft cargado la VRAM
+ * del modelo entra igual, así que el tope baja a 8 para dejarle su hueco. Un
  * MoE que entra completo en VRAM no se toca.
  */
-const MAX_EXPERT_LAYERS_ON_GPU = 8;
+const MAX_EXPERT_LAYERS_ON_GPU = 9;
+const MAX_EXPERT_LAYERS_ON_GPU_WITH_DRAFT = 8;
 
-const EXPERT_LAYER_CAP_NOTE =
-  `Se acotan a ${MAX_EXPERT_LAYERS_ON_GPU} las capas con expertos en GPU aunque quepan más: ` +
-  'con 12 la VRAM no alcanza para el grafo completo (prefill a 14 tok/s y la corrida no llega al decode).';
+const expertLayerCapNote = (cap: number, draft: boolean): string =>
+  `Se acotan a ${cap} las capas con expertos en GPU aunque quepan más: ` +
+  (draft
+    ? 'con el draft cargado 9 capas dejan la VRAM justa y el draft no entra; con 12 el prefill cae a 14 tok/s.'
+    : 'con 12 el prefill cae a 14 tok/s y la corrida no llega al decode; 9 es el mejor punto medido a 8K.');
 
 /**
  * Capas de expertos que caben en la GPU una vez reservadas las densas, la caché
@@ -270,8 +274,10 @@ function moeExpertLayersOnGpu(input: {
   expertLayers: number;
   vramMb: number | undefined;
   context: number;
+  /** Tope aplicable a esta corrida: cambia si el draft está configurado. */
+  cap: number;
 }): { layers: number; capped: boolean } {
-  const { profile, expertLayers, vramMb, context } = input;
+  const { profile, expertLayers, vramMb, context, cap } = input;
   if (!vramMb || vramMb <= 0 || expertLayers <= 0) return { layers: 0, capped: false };
   const perLayerMb = (mb(profile.expertBytes) / expertLayers) * EXPERT_LAYER_VRAM_OVERHEAD;
   if (!(perLayerMb > 0)) return { layers: expertLayers, capped: false };
@@ -283,10 +289,10 @@ function moeExpertLayersOnGpu(input: {
     mb(profile.denseBytes);
   const fits = Math.max(0, Math.min(expertLayers, Math.floor(budgetMb / perLayerMb)));
   // Si entra todo, no hay tope: el problema aparece cuando hay que repartir.
-  if (fits >= expertLayers || fits <= MAX_EXPERT_LAYERS_ON_GPU) {
+  if (fits >= expertLayers || fits <= cap) {
     return { layers: fits, capped: false };
   }
-  return { layers: MAX_EXPERT_LAYERS_ON_GPU, capped: true };
+  return { layers: cap, capped: true };
 }
 
 /**
@@ -313,9 +319,17 @@ export function proposeLocalRuntimeTuning(input: {
    * las capas de expertos a RAM.
    */
   reclaimVramMb?: number;
+  /**
+   * Hay un draft configurado: ocupa VRAM en el mismo arranque, así que el tope
+   * de expertos en GPU baja de 9 a 8 para no dejarlo sin hueco.
+   */
+  draft?: boolean;
 }): LocalRuntimeProposal {
   const { profile, hardware } = input;
   const notes: string[] = [];
+  const expertCap = input.draft
+    ? MAX_EXPERT_LAYERS_ON_GPU_WITH_DRAFT
+    : MAX_EXPERT_LAYERS_ON_GPU;
   const measuredVramMb = hardware.vramFreeMb ?? hardware.vramTotalMb;
   const capacityVramMb = hardware.vramTotalMb ?? measuredVramMb;
   const reclaimVramMb = Math.max(0, Math.round(Number(input.reclaimVramMb) || 0));
@@ -390,9 +404,10 @@ export function proposeLocalRuntimeTuning(input: {
         expertLayers,
         vramMb,
         context,
+        cap: expertCap,
       });
       cpuMoeLayers = expertLayers - gpuExpertLayers;
-      if (cappedExpertLayers) notes.push(EXPERT_LAYER_CAP_NOTE);
+      if (cappedExpertLayers) notes.push(expertLayerCapNote(expertCap, Boolean(input.draft)));
       const denseMb = mb(profile.denseBytes);
       notes.push(
         `Los expertos (${gb(profile.expertBytes)}) no caben en ${ramTotalGb} GB de RAM ` +
@@ -416,9 +431,10 @@ export function proposeLocalRuntimeTuning(input: {
         expertLayers,
         vramMb,
         context,
+        cap: expertCap,
       });
       cpuMoeLayers = Math.max(0, expertLayers - gpuExpertLayers);
-      if (cappedExpertLayers) notes.push(EXPERT_LAYER_CAP_NOTE);
+      if (cappedExpertLayers) notes.push(expertLayerCapNote(expertCap, Boolean(input.draft)));
       if (cpuMoeLayers > 0) {
         notes.push(
           `Con ${Math.round(vramMb)} MB de VRAM libre y ${context} tokens de contexto entran ` +

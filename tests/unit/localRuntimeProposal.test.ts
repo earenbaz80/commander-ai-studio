@@ -61,21 +61,48 @@ describe('propuesta de ajustes del runtime', () => {
 
     // 10 240 MB libres - 2 560 de margen - 650 de buffers CUDA - 2 048 de densas:
     // 4 982 MB para expertos; 384 MB por capa con 10 % de buffers -> 11 capas
-    // caben, pero se acotan a 8 (con 12 el prefill se cae, §7.2) -> 40 en RAM.
-    expect(proposed.cpuMoeLayers).toBe(40);
+    // caben, pero sin draft se acotan a 9 (con 12 el prefill se cae, §7.2)
+    // -> 39 en RAM.
+    expect(proposed.cpuMoeLayers).toBe(39);
     expect(proposed.gpuLayers).toBe(48);
     expect(proposed.context).toBe(32_768);
     expect(proposed.cacheTypeK).toBe('q8_0');
     expect(proposed.cacheTypeV).toBe('q8_0');
     expect(proposed.jinja).toBe(true);
     expect(proposed.flashAttention).toBe(true);
-    expect(notes.join(' ')).toContain('--n-cpu-moe 40');
-    expect(notes.join(' ')).toContain('Se acotan a 8 las capas con expertos en GPU');
+    expect(notes.join(' ')).toContain('--n-cpu-moe 39');
+    expect(notes.join(' ')).toContain('Se acotan a 9 las capas con expertos en GPU');
   });
 
-  test('acota en 8 las capas con expertos en GPU cuando el hueco da para más', () => {
-    // GGUF real de 48 capas y 40 GiB de expertos: 8 597 MB de hueco / 939 MB
-    // por capa daría 9 capas, y la medición dice que 12 rompen el prefill.
+  test('acota en 9 las capas con expertos en GPU cuando el hueco da para más', () => {
+    // GGUF real de 48 capas y 40 GiB de expertos en una tarjeta de 24 GB: el
+    // hueco daría 17 capas, y la medición dice que 12 rompen el prefill.
+    const { proposed, notes } = proposeLocalRuntimeTuning({
+      profile: moeProfile({
+        architecture: 'qwen4exp',
+        expertCount: 512,
+        expertsUsed: 10,
+        tensorBytes: 44 * GiB,
+        expertBytes: 40 * GiB,
+        denseBytes: 4 * GiB,
+        headCountKv: 2,
+        keyLength: 256,
+        valueLength: 256,
+      }),
+      hardware: { vramTotalMb: 24_576, vramFreeMb: 24_576, ramTotalGb: 64, gpuCount: 1 },
+      context: 8_192,
+    });
+
+    expect(proposed.cpuMoeLayers).toBe(39);
+    const text = notes.join(' ');
+    expect(text).toContain('9 de 48 capas');
+    expect(text).toContain('--n-cpu-moe 39');
+    expect(text).toContain('Se acotan a 9 las capas con expertos en GPU');
+  });
+
+  test('con draft el tope baja a 8 capas y el aviso lo dice', () => {
+    // El draft ocupa VRAM en el mismo arranque: 9 capas dejan la GPU sin hueco
+    // para él, así que con draft se proponen 8 (40 en RAM).
     const { proposed, notes } = proposeLocalRuntimeTuning({
       profile: moeProfile({
         architecture: 'qwen4exp',
@@ -90,6 +117,7 @@ describe('propuesta de ajustes del runtime', () => {
       }),
       hardware: { vramTotalMb: 16_311, vramFreeMb: 16_311, ramTotalGb: 64, gpuCount: 1 },
       context: 8_192,
+      draft: true,
     });
 
     expect(proposed.cpuMoeLayers).toBe(40);
@@ -97,6 +125,7 @@ describe('propuesta de ajustes del runtime', () => {
     expect(text).toContain('8 de 48 capas');
     expect(text).toContain('--n-cpu-moe 40');
     expect(text).toContain('Se acotan a 8 las capas con expertos en GPU');
+    expect(text).toContain('draft');
   });
 
   test('un MoE más grande que la RAM arranca en streaming y llena la VRAM de expertos', () => {
