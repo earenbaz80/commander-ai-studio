@@ -246,28 +246,47 @@ export function estimateLoadedRuntimeVramMb(
 }
 
 /**
+ * Tope de capas con expertos en GPU cuando el MoE no entra entero. Medido en la
+ * RTX 5060 Ti con el GGUF de 48 capas: con 12 capas la VRAM ya no alcanza para
+ * el grafo completo (prefill a 14 tok/s y la corrida no llega al decode) y 8 es
+ * el mejor punto medido (+21 % a 8K, −1,8 ms por capa en §7.2 del roadmap). Un
+ * MoE que entra completo en VRAM no se toca.
+ */
+const MAX_EXPERT_LAYERS_ON_GPU = 8;
+
+const EXPERT_LAYER_CAP_NOTE =
+  `Se acotan a ${MAX_EXPERT_LAYERS_ON_GPU} las capas con expertos en GPU aunque quepan más: ` +
+  'con 12 la VRAM no alcanza para el grafo completo (prefill a 14 tok/s y la corrida no llega al decode).';
+
+/**
  * Capas de expertos que caben en la GPU una vez reservadas las densas, la caché
  * KV del contexto, el contexto CUDA y ~2,5 GB libres. Un MoE que no entra en
- * RAM también llena la VRAM así: mandarlo entero a CPU dejaba media GPU sin uso
- * y la mitad de los tokens por segundo que con 8 capas de expertos dentro.
+ * RAM también usa la VRAM así: mandarlo entero a CPU dejaba media GPU sin uso
+ * y la mitad de los tokens por segundo que con 8 capas de expertos dentro. Si
+ * el hueco da para más de `MAX_EXPERT_LAYERS_ON_GPU`, se acota y `capped` avisa.
  */
 function moeExpertLayersOnGpu(input: {
   profile: GgufProfile;
   expertLayers: number;
   vramMb: number | undefined;
   context: number;
-}): number {
+}): { layers: number; capped: boolean } {
   const { profile, expertLayers, vramMb, context } = input;
-  if (!vramMb || vramMb <= 0 || expertLayers <= 0) return 0;
+  if (!vramMb || vramMb <= 0 || expertLayers <= 0) return { layers: 0, capped: false };
   const perLayerMb = (mb(profile.expertBytes) / expertLayers) * EXPERT_LAYER_VRAM_OVERHEAD;
-  if (!(perLayerMb > 0)) return expertLayers;
+  if (!(perLayerMb > 0)) return { layers: expertLayers, capped: false };
   const budgetMb =
     vramMb -
     MOE_FREE_VRAM_MB -
     RUNTIME_VRAM_MB -
     estimateKvCacheMb(profile, context) -
     mb(profile.denseBytes);
-  return Math.max(0, Math.min(expertLayers, Math.floor(budgetMb / perLayerMb)));
+  const fits = Math.max(0, Math.min(expertLayers, Math.floor(budgetMb / perLayerMb)));
+  // Si entra todo, no hay tope: el problema aparece cuando hay que repartir.
+  if (fits >= expertLayers || fits <= MAX_EXPERT_LAYERS_ON_GPU) {
+    return { layers: fits, capped: false };
+  }
+  return { layers: MAX_EXPERT_LAYERS_ON_GPU, capped: true };
 }
 
 /**
@@ -366,8 +385,14 @@ export function proposeLocalRuntimeTuning(input: {
       // capas de expertos que quepan y sólo el resto queda por mmap.
       gpuLayers = profile.blockCount ?? 99;
       context = Math.min(context, STREAMING_CONTEXT);
-      const gpuExpertLayers = moeExpertLayersOnGpu({ profile, expertLayers, vramMb, context });
+      const { layers: gpuExpertLayers, capped: cappedExpertLayers } = moeExpertLayersOnGpu({
+        profile,
+        expertLayers,
+        vramMb,
+        context,
+      });
       cpuMoeLayers = expertLayers - gpuExpertLayers;
+      if (cappedExpertLayers) notes.push(EXPERT_LAYER_CAP_NOTE);
       const denseMb = mb(profile.denseBytes);
       notes.push(
         `Los expertos (${gb(profile.expertBytes)}) no caben en ${ramTotalGb} GB de RAM ` +
@@ -386,8 +411,14 @@ export function proposeLocalRuntimeTuning(input: {
       );
     } else if (vramMb !== undefined && vramMb > 0) {
       gpuLayers = profile.blockCount ?? 99;
-      const gpuExpertLayers = moeExpertLayersOnGpu({ profile, expertLayers, vramMb, context });
+      const { layers: gpuExpertLayers, capped: cappedExpertLayers } = moeExpertLayersOnGpu({
+        profile,
+        expertLayers,
+        vramMb,
+        context,
+      });
       cpuMoeLayers = Math.max(0, expertLayers - gpuExpertLayers);
+      if (cappedExpertLayers) notes.push(EXPERT_LAYER_CAP_NOTE);
       if (cpuMoeLayers > 0) {
         notes.push(
           `Con ${Math.round(vramMb)} MB de VRAM libre y ${context} tokens de contexto entran ` +

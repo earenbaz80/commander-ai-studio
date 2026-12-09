@@ -502,8 +502,8 @@ estático por capa (hoy 7–8 de 48) y `-ot` sólo mueve tensores fijos.
 
 Lista ordenada por valor esperado —impacto sobre el criterio de Fase 1 dividido
 por coste— con la evidencia de §1–§3.7 y del presupuesto medido el 2026-12-07.
-Ninguno está empezado salvo la ablación del paso 2, ejecutada el 2026-12-08
-(§7.2).
+Ninguno está empezado salvo el paso 1, medido en §8 el 2026-12-09, y la ablación
+del paso 2, ejecutada el 2026-12-08 (§7.2).
 
 **Presupuesto que sostiene el orden.** El GGUF es `qwen4exp` de 176,94 B de
 parámetros (A3B activos): 48 capas, 512 expertos, top-10, 1,665 MiB por experto,
@@ -529,7 +529,15 @@ Gather nativo de bloques de 1,665 MiB: 16,4 GB/s de lectura; copia secuencial:
    draft, que son el 29 % de los bytes de expertos o 149 expertos por capa de
    512. Una caché uniforme pediría 20,0 / 27,2 / 37,2 GiB para 50 / 68 / 93 %,
    así que el 68 % sólo se alcanza si el 29 % más usado lleva 2,3× su peso.
-   Falta medir ese sesgo con el routing real.
+
+   *Medido (§8, 2026-12-09):* el sesgo existe y es mayor que ese mínimo. Con el
+   routing real de `llama-imatrix` sobre 28 672 tokens por capa (286 720
+   asignaciones con top-10), la mediana son 84 expertos por capa para el 68 % y
+   los 149 que entran en 11,6 GiB cubren 86,5 %, no el 29 % de un reparto
+   uniforme. La capa 0 es la excepción: sus 149 cubren 60,3 % y necesita 186
+   para el 68 %. Falta la forma fina, no el sesgo:
+   asignar la VRAM por capa según su entropía y medir la localidad temporal
+   entre turnos de una conversación, que la cobertura estática no dice.
 
 2. **Explicar la brecha entre el motor y el gather de 16,4 GB/s.** Fase 1/2,
    perfil y ablaciones, un día.
@@ -643,12 +651,12 @@ del MoE en CPU, o en el offload, el coste de mover expertos sueltos a la GPU.
 **Si hay que elegir dos:** el 1 y el 2. El 1 decide si Fase 2 existe; el 2 puede
 dar hasta 1,7× sin escribir motor. El 4 es el que más cambia la sensación de uso
 y el 6 el más barato que mejora el caso real del agente.
-## 8. Presupuesto de Fase 2: bytes por token, VRAM y tok/s por hit rate (2026-12-08)
+## 8. Presupuesto de Fase 2: bytes por token, VRAM y tok/s por hit rate (perfil 2026-12-08, counts 2026-12-09)
 
 Los números salen de dos mediciones, no de estimación: el perfil del paso (919 MiB/token
 a 16,0 GB/s = 57 ms de stream, más ~26 ms de cómputo/latencia a batch 1) y el routing real
-contado con `llama-imatrix` sobre 327 680 pasos de token por capa de texto del repo
-(`npm run imatrix:counts -- --model <target.gguf>`, que arma el corpus desde el repo, corre `llama-imatrix` y parsea; `npm run imatrix:hist` sólo parsea un GGUF ya generado). El corpus deja afuera este mismo roadmap —crece con cada medición, así que movería los counts entre commits sin cambiar el modelo—: los counts de arriba se midieron con el roadmap todavía adentro y una corrida nueva da el mismo orden, no el mismo número; el script imprime el sha256 del corpus para fijar el input.
+contado con `llama-imatrix` sobre 28 672 tokens por capa (286 720 asignaciones con top-10) de texto del repo
+(`npm run imatrix:counts -- --model <target.gguf>`, que arma el corpus desde el repo, corre `llama-imatrix` y parsea; `npm run imatrix:hist` sólo parsea un GGUF ya generado). El corpus deja afuera este mismo roadmap —crece con cada medición, así que movería los counts entre commits sin cambiar el modelo—: los counts de abajo salen de una corrida del 2026-12-09 con ese corpus (8 archivos, 14 bloques de 2 048 tokens, `--n-cpu-moe 48`) y el sha256 del corpus, que el script imprime para fijar el input, es `16244fcf496cdcb804b97572b1093b5ba627dfa4acccfa9ba3f7eec75efc3344`.
 
 **Composición de los 919 MiB por token** (480 de 512 expertos, top-10):
 
@@ -664,8 +672,8 @@ columna es techo, no promesa (ver caveats).
 | Hit rate | Expertos/capa | VRAM de caché | Bytes desde RAM/token | Stream a 16 GB/s | Paso | Techo tok/s |
 |---:|---:|---:|---:|---:|---:|---:|
 | 0 % (hoy) | 0 | 0 | 919 MiB | 57 ms | 83 ms | 12,0 |
-| 68 % | 89 (mediana `k@68%`) | 7,0 GiB | 376 MiB | 24 ms | 50 ms | 20 |
-| 83,5 % | 149 (29,1 %) | 11,6 GiB | 252 MiB | 17 ms | 43 ms | 23 |
+| 68 % | 84 (mediana `k@68%`) | 6,6 GiB | 376 MiB | 24 ms | 50 ms | 20 |
+| 86,5 % | 149 (29,1 %) | 11,6 GiB | 228 MiB | 14 ms | 40 ms | 25 |
 | 100 % (teórico, no entra) | 512 | 39,6 GiB | 120 MiB | 8 ms | 34 ms | 29 |
 
 VRAM de referencia: 11,7 GiB libres con el draft cargado, de 16 GiB. Un experto son
@@ -674,11 +682,11 @@ para metadatos de LRU ni para KV adicional.
 
 **Caveats que acotan la tabla:**
 
-- El reparto uniforme de 149 por capa castiga a la capa 0: sus 149 expertos cubren 59,2 %
-  y necesita 191 para el 68 %. La VRAM conviene asignarla por capa según la entropía del
+- El reparto uniforme de 149 por capa castiga a la capa 0: sus 149 expertos cubren 60,3 %
+  y necesita 186 para el 68 %. La VRAM conviene asignarla por capa según la entropía del
   routing, no en partes iguales.
-- La cobertura es estática sobre 327K tokens mezclados; la localidad temporal entre turnos
-  de una misma conversación no está medida.
+- La cobertura es estática sobre 28 672 tokens mezclados del repo; la localidad
+  temporal entre turnos de una misma conversación no está medida.
 - La columna de tok/s asume que un acierto es gratis, y medido no lo es del todo: mover una
   capa a la VRAM cuesta menos que leer sus expertos de RAM en los tres largos, y el ahorro
   crece con el contexto (tabla abajo). Un acierto vale entre 0,6 y 1,8 ms por capa, no 0:
