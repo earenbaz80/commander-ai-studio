@@ -62,7 +62,7 @@ export function conversationSlotFor(input: ConversationRequest): string {
 }
 
 /** Tokens nuevos que justifican reescribir el slot (un save cuesta ~1 s y cientos de MB). */
-export const KV_PARK_MIN_NEW_TOKENS = 512;
+export const KV_PARK_MIN_NEW_TOKENS = 1024;
 
 export interface ShouldParkInput {
   /** Tokens que tiene el slot ahora (prompt + generado). */

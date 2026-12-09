@@ -193,7 +193,7 @@ estado del slot; la poda acota el disco.
 Aparcar cada turno reescribía cientos de MB (491 MB con 1 149 tokens) sin que el
 archivo aportara nada nuevo: `cache_prompt` ya reutiliza el prefijo dentro del
 mismo runtime. Ahora `shouldParkKvSlot` sólo guarda si cambió el runtime o si el
-slot creció al menos `KV_PARK_MIN_NEW_TOKENS` (512) tokens desde el último
+slot creció al menos `KV_PARK_MIN_NEW_TOKENS` (1 024) tokens desde el último
 guardado. Medido por el chat, 8K y 24 tokens de salida:
 
 | Turno | Latencia | ¿Reescribió el slot? |
@@ -214,8 +214,9 @@ tope, se conserva y el disco puede quedar por encima. El tope es configurable
 (`kvSlotsMaxBytes`, 1 MiB–1 TiB): se edita en
 los ajustes del panel (TOPE KV en GB) y se aplica al siguiente guardado sin
 reiniciar el motor, o se cambia en `.commander/local-runtime.json`. La línea de
-estado del runtime muestra el valor vigente. Subir el umbral a 1 024 reduciría a
-la mitad las escrituras a cambio de restaurar prefijos algo más viejos.
+estado del runtime muestra el valor vigente. El umbral es 1 024 desde el 2026-12-09: un turno con menos de 1 024 tokens
+nuevos no reescribe el slot, a cambio de restaurar prefijos algo más viejos.
+El caso del reinicio no cambia: un runtime distinto aparca siempre.
 El tope se aplica en el acto: al guardarlo se poda con el valor nuevo y al
 arrancar el server se poda con el tope guardado, sin esperar a otro aparcado.
 Esa poda usa la carpeta por defecto (`.commander/kv-slots`) cuando no hay
