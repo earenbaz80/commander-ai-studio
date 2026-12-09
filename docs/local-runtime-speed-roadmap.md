@@ -655,6 +655,19 @@ Gather nativo de bloques de 1,665 MiB: 16,4 GB/s de lectura; copia secuencial:
     *Por qué:* el modelo mapea 68,6 GiB sobre 64 GB de RAM, así que ~5 GiB viven
     en NVMe; si el working set no queda caliente, la varianza no se explica sola.
 
+    *Medido (2026-12-09, 8K con `--n-cpu-moe 48`, muestreo de 1 s):* el working
+    set sube de 6 586 a **41 054 MB** y la RAM libre baja de 47,6 a **11,3 GB**
+    después del primer prefill; el decode sale a 10,58 tok/s. A partir de ahí las
+    fallas duras son casi nulas: de 82 muestras, sólo 3 tuvieron lectura de disco
+    (máx. 26 MB/s, media 0,4) y `page reads` quedó en 3,4/s de media (máx. 95),
+    con 560–600 k/s de fallas suaves mientras mapea. El sobrepaso de ~5 GiB no
+    cuesta disco cuando la caché de página ya tiene el GGUF: se paga una vez, en
+    el primer prefill. La dispersión de tok/s no es un efecto de page faults.
+
+    *Pendiente:* la corrida con caché fría —limpiar la lista standby, que pide
+    elevación— para medir ese primer prefill con lecturas de disco reales, y la
+    misma prueba con el draft cargado, que deja ~10 GB libres.
+
 **Lo que no volvería a probar:** `ngram-mod`, `-ub 1024`, draft en CPU, MTP (el
 GGUF no trae cabezas y la cabeza suelta no se conecta por flag), un draft más
 grande, n-max ≥ 4 y el offload estático por capa (`--n-cpu-moe` < 48, §7.2).
@@ -692,6 +705,24 @@ columna es techo, no promesa (ver caveats).
 VRAM de referencia: 11,7 GiB libres con el draft cargado, de 16 GiB. Un experto son
 1,665 MiB, así que la caché de 149 expertos/capa queda en 11,6 GiB: entra, pero sin margen
 para metadatos de LRU ni para KV adicional.
+
+**VRAM real con 8 capas y 8K** (nvidia-smi, 2026-12-09, `--n-cpu-moe 40`, sin draft, en
+3299): así queda respaldado con una medición total el margen de 2,5 GB del reparto.
+
+| Medición | MiB |
+|---|---:|
+| VRAM total de la tarjeta | 16 311 |
+| Usada con el modelo cargado | 13 076 |
+| **Libre con el modelo cargado** | **2 977** |
+| Buffer de modelo CUDA0 (log del arranque) | 11 264,71 |
+| KV en GPU (102,0 + 25,5) | 127,5 |
+| Buffer de cómputo (log del arranque) | 575,79 |
+
+Los tres buffers suman 11 968 MiB; los ~1,1 GB restantes son contexto CUDA y runtime. El
+escritorio usaba 855 MiB antes de cargar, así que la carga real es de ~12 220 MiB: unos
+265 MB por debajo de los 12 486 que estima el reparto para esta config, y la reserva de
+2 560 MB deja ~400 MB de colchón. Una capa más (+950 MiB) dejaría 2 027 MiB, por debajo
+de la reserva.
 
 **Caveats que acotan la tabla:**
 
