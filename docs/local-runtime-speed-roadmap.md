@@ -540,14 +540,15 @@ estático por capa (hoy 7–8 de 48) y `-ot` sólo mueve tensores fijos.
 | 2026-12-09 | Caché con el prefijo repetido (paso 1) | 6 turnos acumulados, `imatrix:counts`, 2·t bloques de 2048 | con el prefijo del turno anterior, la caché caliente retiene **85,6 % del turno completo** y **83,1 % del mensaje nuevo**, contra 81,3 % sin prefijo; Jaccard 91,5 % (antes 69 %): repetir el prefijo sube el hit rate y el techo pasa a ser el presupuesto de 149 expertos |
 | 2026-12-09 | Mezcla de cuantización por tensor (paso 3) | `quant:budget`: `llama-quantize --dry-run` con los 1 224 tensores fijados a su tipo de origen | bytes/token −21,9 % (gate/up IQ2_XXS) a −32,1 % (IQ1_S) con down en Q2_0; archivo −14,3 a −20,9 %; atención ya en IQ4 y 0 bytes/token; down no admite bloque 256 (640 columnas); falta fuente BF16 para el eval |
 | 2026-12-10 | Mezcla IQ2_XXS/Q2_0 cuantizada y medida | `llama-quantize` con imatrix + `llama-bench` 8K, 3 reps, 48 capas en CPU, 2 corridas del mismo archivo | 65 003 374 944 B; primera corrida 3,61 tok/s (4,02/3,84/2,96) y segunda 11,17 (10,35/11,52/11,63), contra 9,58 del actual en esa sesión: el 4,06 atribuido al tipo era el page cache frío |
-| 2026-12-10 | Mezcla Q2_K/Q2_0 cuantizada y medida (paso 3) | mismo protocolo, 2 corridas del archivo y el actual al final | 70 665 685 376 B (34,5 min); 4,63 tok/s frío y 13,13 caliente (18,64/18,78/1,98) contra 12,50 del actual: +5 % de ganancia dentro de un 30 % de dispersión entre sesiones; **el paso 3 se cierra, la mezcla no paga** |
+| 2026-12-10 | Mezcla IQ1_S/Q2_0 cuantizada para confirmar los bytes (paso 3) | `llama-quantize` con imatrix y `mix-iq1s.txt`, 60,9 min | 59 970 210 144 B (57 192,0 MiB, +0,02 % sobre el dry-run) y 623,9 MiB/token (−32,1 %), frente a −20,9 % de archivo: la banda del 25–35 % se cumple en bytes por token, no en tamaño del archivo; experto 1,049 MiB |
+| 2026-12-10 | Mezcla Q2_K/Q2_0 cuantizada y medida (paso 3) | mismo protocolo, 2 corridas del archivo y el actual al final | 70 665 685 376 B (34,5 min); 4,63 tok/s frío y 13,13 caliente (18,64/18,78/1,98) contra 12,50 del actual: +5 % de ganancia dentro de un 30 % de dispersión entre sesiones; **el paso 3 se descarta, la mezcla no paga** |
 
 ## 7. Próximos pasos priorizados (Fase 1 y Fase 2)
 
 Lista ordenada por valor esperado —impacto sobre el criterio de Fase 1 dividido
 por coste— con la evidencia de §1–§3.7 y del presupuesto medido el 2026-12-07.
 Ninguno está empezado salvo el paso 1 (§8.1) y el paso 2 (§8.2), medidos el
-2026-12-09, el paso 3 (§8.3), medido y cerrado el 2026-12-10, y la ablación del
+2026-12-09, el paso 3 (§8.3), medido y descartado el 2026-12-10, y la ablación del
 offload del 2026-12-08 (§7.2).
 
 **Presupuesto que sostiene el orden.** El GGUF es `qwen4exp` de 176,94 B de
@@ -605,8 +606,9 @@ contra 16,4) y usa el 33 % del pico teórico.
    que queda son ~11 ms de cómputo y latencia de dependencia entre capas. La
    misma config midió 11,26 y 14,59 tok/s en dos corridas seguidas y esa
    diferencia no tiene causa medida, así que el 14,1 es el mejor caso y no la
-   tasa típica. El paso 2 se cierra: la palanca sigue en los bytes (cuantización,
-   caché) y en el prefill, no en el gather.
+   tasa típica. El paso 2 se cierra: la palanca sigue en la caché de expertos,
+   el prefill y el cómputo de batch 1, no en el gather ni en la cuantización
+   (paso 3, descartado).
 
    **La conclusión anterior ("el offload estático no sirve") era del prompt de
    198 tokens.** A 8K ese mismo reparto gana +21 %, y con 12 capas el prefill
@@ -687,10 +689,15 @@ contra 16,4) y usa el 33 % del pico teórico.
    punto ya ganaba (12,70 contra 12,38 en la rep final).
 
 
-3. **Mezcla de cuantización por tensor: expertos a IQ1/IQ2, down a Q2_0, atención IQ4.**
-   Fase 2, días.
-   *Por qué:* los expertos son 799 de los 919 MiB que se leen por token, así que
-   bajar sus bits es la palanca más barata que no toca el motor.
+3. **Cuantización por tensor: expertos a IQ1/IQ2, down a Q2_0, atención IQ4 —
+   descartada el 2026-12-10.** Fase 2, no se hace.
+   *Por qué parecía la palanca barata:* los expertos son 799 de los 919 MiB que se
+   leen por token, así que bajar sus bits no toca el motor.
+   *Por qué se descarta:* en bytes cumple (el archivo IQ1_S real deja 623,9 MiB por
+   token, −32,1 %), pero el tok/s no mejora fuera del ruido y la primera pasada tras
+   cargar el modelo es 3× peor. Las proyecciones de 15,5 y 16,0 tok/s de IQ1_M e
+   IQ1_S suponían que el paso lo fija la memoria; la medición caliente de IQ2_XXS
+   (11,2 tok/s contra 14,6 proyectados) desmiente ese modelo, así que no se sostienen.
 
    *Medido en bytes (§8.3, 2026-12-09, `npm run quant:budget`):* el techo depende del
    tensor. `ffn_down_exps` tiene 640 columnas y no admite los tipos de bloque 256
@@ -700,13 +707,15 @@ contra 16,4) y usa el 33 % del pico teórico.
    caen 28,3 % y con IQ1_S 32,1 %. Sólo IQ1_M e IQ1_S entran en el 25–35 % de la
    propuesta. El archivo baja 14,3–20,9 %, no 25 %: el 38 % del archivo es
    `per_layer_token_embd` y la mezcla no lo toca. La atención ya está en tipos IQ4
-   y vive en VRAM, así que pasarla a IQ4_XS ahorra 159 MiB de archivo y 0 bytes
-   por token. **Medido en tok/s (§8.3, 2026-12-10):** no paga. Con el archivo frío las
+   y vive en VRAM, así que pasarla a IQ4_XS ahorra 176 MiB de archivo y 0 bytes
+   por token. **Medido en bytes (§8.3, 2026-12-10):** el archivo IQ1_S real pesa
+   57 192,0 MiB y deja 623,9 MiB/token, −32,1 %; el archivo baja −20,9 % porque el PLE
+   no se toca. **Medido en tok/s (§8.3, 2026-12-10):** no paga. Con el archivo frío las
    mezclas dan 3,6–4,7 tok/s; con las páginas ya en cache, 11,2 (IQ2_XXS) y 13,1
    (Q2_K) contra 9,6 y 12,5 del actual en esas mismas sesiones. La dispersión entre
    sesiones del mismo archivo es del 30 %, igual o mayor que la ganancia, y la primera
-   pasada tras cargar el modelo es 3× peor. **El paso 3 se cierra:** los bytes bajan y
-   el tok/s no mejora fuera del ruido.
+   pasada tras cargar el modelo es 3× peor. **El paso 3 queda descartado:** los bytes
+   bajan y el tok/s no mejora fuera del ruido.
 
    *Bloqueo de calidad:* no hay fuente BF16 en el equipo (sólo `IQ3_S`,
    `IQ3_XXS` y el `mmproj`), y `llama-quantize` avisa que requantizar un tensor ya
@@ -1106,14 +1115,16 @@ Caveats:
   GB/s con 1 hilo y 12,7 con 8, más 24,9 de `memcpy`. La descomposición usa 16,4
   porque es el techo de ggml; la corrida caliente queda a 14 % de él.
 
-### 8.3. Mezcla de cuantización por tensor (paso 3, 2026-12-09)
+### 8.3. Mezcla de cuantización por tensor (paso 3, 2026-12-09; descartado el 2026-12-10)
 
 Medición del paso 3 de §7 sobre el target, en dos partes: primero el tamaño de cada
 mezcla con `llama-quantize --dry-run`, que usa la tabla de tipos de ggml, y después el
 tok/s real de la mezcla elegida, cuantizada y medida con `llama-bench`. Para que la
 diferencia de bytes sea atribuible al grupo, el archivo de tipos se genera desde la
 propia cabecera del GGUF con el tipo actual de los 1 224 tensores y sólo se cambia el
-grupo que se estudia. Reproducción: `npm run quant:budget -- --model <target.gguf>`.
+grupo que se estudia. Reproducción: `npm run quant:budget -- --model <target.gguf>` para
+los bytes, y `--baseline-ms 80,8 --stream-gbs 16,9` para la columna de paso y tok/s, que
+es proyección del modelo de §8. Capas, expertos y top-10 salen de la cabecera del GGUF.
 
 **Composición del archivo** (72 316 MiB, 3,43 BPW):
 
@@ -1127,8 +1138,9 @@ grupo que se estudia. Reproducción: `npm run quant:budget -- --model <target.gg
 | `token_embd` | 260 | 0,4 | `iq3_s` |
 | Router (`ffn_gate_inp`) | 120 | 0,2 | `bf16` |
 
-**Mezclas medidas.** Los MiB salen del dry-run; el paso y el tok/s son proyección del
-modelo de §8 (el tok/s medido está en la tabla siguiente):
+**Mezclas medidas.** Los MiB salen del dry-run. El paso y el tok/s son proyección del
+modelo de §8, y la medición caliente no las sostiene (la tabla siguiente tiene el tok/s
+medido, que es el que vale):
 
 | Mezcla | Archivo MiB | Δ archivo | Expertos MiB | MiB/token | Δ bytes | Paso (proy.) | tok/s (proy.) |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -1137,7 +1149,31 @@ modelo de §8 (el tok/s medido está en la tabla siguiente):
 | gate/up Q2_K, down Q2_0 | 67 382 | −6,8 % | 36 000 | 823,1 | −10,5 % | 74,8 | 13,4 |
 | gate/up IQ1_M, down Q2_0 | 58 982 | −18,4 % | 27 600 | 659,1 | −28,3 % | 64,7 | 15,5 |
 | gate/up IQ1_S, down Q2_0 | 57 182 | −20,9 % | 25 800 | 623,9 | −32,1 % | 62,5 | 16,0 |
-| IQ1_S + atención IQ4_XS | 57 022 | −21,1 % | 25 800 | 623,9 | −32,1 % | 62,5 | 16,0 |
+| IQ1_S + atención IQ4_XS | 57 005 | −21,2 % | 25 800 | 623,9 | −32,1 % | 62,5 | 16,0 |
+
+**Confirmación real del mix IQ1_S.** El dry-run predijo 57 181,5 MiB y −32,1 % de
+bytes por token; se cuantizó el archivo para ver si el número se sostiene. `llama-quantize`
+con la misma imatrix y los 1 224 tensores fijados (gate/up `iq1_s`, down `q2_0`) tardó
+3 652 862 ms (60,9 min) y salió con 59 970 210 144 B, **57 192,0 MiB**: 10 MiB sobre lo
+previsto (0,02 %), sin fallbacks. Los grupos salen del log del propio cuantizador:
+
+| Grupo | MiB | Tipo | Nota |
+|---|---:|---|---|
+| `ffn_gate_exps` | 7 500 | `iq1_s` (1,5625 bpw) | 156,25 MiB por capa |
+| `ffn_up_exps` | 7 500 | `iq1_s` | igual que gate |
+| `ffn_down_exps` | 10 800 | `q2_0` (2,25 bpw) | 225 MiB por capa |
+| **Expertos** | **25 800** | | **1,049 MiB por experto** (antes 1,665) |
+| Router | 120 | `bf16` | no comparte caché |
+| Atención | 968 | IQ4 | vive en VRAM: 0 bytes por token |
+| PLE | 27 466 | `iq4_nl` | no se toca |
+
+Con el routing de §8 (top-10 sobre 512 expertos, más el router) el archivo real da
+**623,9 MiB/token** contra 919,3 del actual: **−32,1 %**, dentro de la banda del 25–35 %.
+El archivo baja **−20,9 %**, no −32 %: el 38 % de sus bytes es PLE y la mezcla no lo toca.
+La atención ya está en IQ4; pasarla a `iq4_xs` sólo ahorra 176 MiB de archivo y 0 bytes por
+token. IQ1_S es el extremo de la banda; IQ1_M (−28,3 %, 58 981,5 MiB de dry-run) queda
+como proyección del mismo método, sin archivo propio. La calidad no está medida: no hay
+fuente BF16 en el equipo y el archivo se requantizó desde IQ3_XXS.
 
 **Tok/s medido.** Se cuantizaron dos mezclas y se midieron con `llama-bench` a 8K, 48
 capas MoE en CPU, `-t 8`, `-fa on`, 3 reps, dos corridas seguidas por archivo y el
@@ -1159,8 +1195,8 @@ eyección del cache).
 12,83) se leyó como coste del tipo en CPU. Era el archivo frío: la misma mezcla da
 11,17 en la segunda corrida. Esa conclusión queda sustituida por esta.
 
-**Candidato descartado: `per_layer_token_embd` en Q2_0.** La fila «hoy + PLE Q2_0
-(cae a Q4_0)» de la tabla sale de `quant:budget` y no mueve el archivo: 72 306,5 MiB,
+**Candidato descartado: `per_layer_token_embd` en Q2_0.** El dry-run del 2026-12-09
+(mix `ple` de `quant:budget`, retirado después) no mueve el archivo: 72 306,5 MiB,
 −0,0 %. El tensor mide `[160, 320 001 536]`, así que sus filas de 160 elementos no son
 múltiplo de 64: `Q2_0` se rechaza con `ncols 160 not divisible by 64` y el cuantizador
 cae a `Q4_0`, que pesa exactamente lo mismo que `iq4_nl` (18 bytes por bloque de 32).
@@ -1179,7 +1215,7 @@ entra en las 48.
   2026-12-10.
 - **La mezcla no paga de forma medible.** Con el archivo caliente la ganancia es +17 %
   (IQ2_XXS) y +5 % (Q2_K), y la misma config actual se movió 30 % entre sesiones (9,58
-  contra 12,50). El paso 3 se cierra: bajar bytes de los expertos no mueve el tok/s
+  contra 12,50). El paso 3 queda descartado: bajar bytes de los expertos no mueve el tok/s
   fuera del ruido, y la primera pasada tras cargar el modelo es 3× peor.
 - **El down no admite IQ1/IQ2.** `blk.N.ffn_down_exps.weight` es `[640, 2560, 512]`:
   las 640 columnas no son múltiplo de 256 y el cuantizador cae a un tipo de bloque 32
@@ -1191,10 +1227,11 @@ entra en las 48.
   los 40 925 de expertos.
 - **El 25–35 % es de bytes por token, no del archivo.** IQ2_XXS solo llega a −21,9 %;
   hacen falta IQ1_M (−28,3 %) o IQ1_S (−32,1 %). El archivo no baja del 21 % porque
-  `per_layer_token_embd` (26,8 GiB, 38 %) no se toca.
+  `per_layer_token_embd` (26,8 GiB, 38 %) no se toca. El archivo IQ1_S real lo confirma:
+  623,9 MiB/token (−32,1 %) y 57 192,0 MiB de archivo (−20,9 %).
 - **La atención no aporta.** Ya está en tipos IQ4 y el motor la deja en VRAM —sólo los
   expertos van a CPU con `--ncmoe`—, así que el tráfico de RAM no cambia (0 bytes por
-  token) y el archivo baja 159 MiB.
+  token) y el archivo baja 176 MiB con `iq4_xs`.
 - **La caché se abarata.** Con IQ1_S un experto mide 1,05 MiB en vez de 1,665: los 149
   por capa de §8 bajan de 11,63 a 7,33 GiB, o caben ~236 por capa en el mismo
   presupuesto.
