@@ -535,7 +535,7 @@ estático por capa (hoy 7–8 de 48) y `-ot` sólo mueve tensores fijos.
 | 2026-12-09 | n-max 2 del JSON sembrado, re-medido | 198/128, fixture `57d216a8…`, 4 reps | 8,48 tok/s, 79,1 % (283/358), 2,24 tok/paso, paso 254–279 ms: la aceptación y los tok/paso repiten; el tok/s viejo (7,08) estaba bajo por carga |
 | 2026-12-09 | Counts de §8 con el corpus sin roadmap | `imatrix:counts`, 8 archivos, 14 bloques de 2048, sha256 `16244fcf…c3344` | 28 672 tokens por capa (286 720 asignaciones); k@68 % mediana **84** (min 27, max 186); top 29 % cubre 86,5 %; capa 0 60,3 % con 149 |
 | 2026-12-09 | Reparto de VRAM por capa (paso 1) | counts de §8, 7 152 expertos, óptimo por uso | 149/capa cubre 84,7 % global; el óptimo a los mismos 11,63 GiB cubre 85,9 % (+1,2 pt, ~0,6 ms/token): el sesgo por capa no paga un asignador propio |
-| 2026-12-09 | Brecha con el gather (paso 2) | `llama-bench` tg 32, 48 capas MoE en CPU, ablaciones de hilos, prof., ubatch, fa, carga y offload | 11,3–14,6 tok/s según página caliente; paso caliente 68,5 ms = 14,1 GB/s, techo de RAM medido; offload 1,0–1,1 ms/capa; 16K sostenido en 12,6: sin banda perdida |
+| 2026-12-09 | Brecha con el gather (paso 2) | `llama-bench` tg 32, 48 capas MoE en CPU, ablaciones de hilos, prof., ubatch, fa, carga y offload | 11,3–14,6 tok/s según página caliente; paso caliente 68,5 ms = 14,1 GB/s, el mejor caso observado; offload 1,0–1,1 ms/capa; 16K en 12,6: sin banda perdida |
 | 2026-12-09 | Localidad temporal entre turnos (paso 1) | corpus de §8 partido en 6 turnos, `imatrix:counts`, 4 096 tok/capa por turno | caché del turno anterior retiene 81,3 %; perfil acumulado 84,5 %, estático 84,0 %, oráculo 86,2 %; Jaccard 69 %: la localidad existe pero adaptar por turno gana 0,5 pt, el paso 1 se cierra con la caché estática |
 | 2026-12-09 | Caché con el prefijo repetido (paso 1) | 6 turnos acumulados, `imatrix:counts`, 2·t bloques de 2048 | con el prefijo del turno anterior, la caché caliente retiene **85,6 % del turno completo** y **83,1 % del mensaje nuevo**, contra 81,3 % sin prefijo; Jaccard 91,5 % (antes 69 %): repetir el prefijo sube el hit rate y el techo pasa a ser el presupuesto de 149 expertos |
 
@@ -594,13 +594,14 @@ Gather nativo de bloques de 1,665 MiB: 16,4 GB/s de lectura; copia secuencial:
    el ajuste deja M = 57,3 ms (16,0 GB/s, contra 16,4 de gather) y C = 25,5 ms.
 
    *Medido (§8.2, 2026-12-09):* no hay banda perdida. Los hilos, el ubatch,
-   flash-attn y el modo de carga no mueven el paso más del ±10 %, y en la
-   corrida caliente el paso es 68,5 ms (14,1 GB/s efectivos), que es el techo de
-   RAM medido de la máquina. Lo que queda son 12–14 ms de cómputo y latencia de
-   dependencia entre capas, más el disco cuando los pesos no están en page
-   cache: la misma config midió 11,26 y 14,59 tok/s en dos corridas seguidas. El
-   paso 2 se cierra: la palanca sigue en los bytes (cuantización, caché) y en el
-   prefill, no en el gather.
+   flash-attn y el modo de carga no mueven el paso más del ±12 %, y en la
+   corrida caliente el paso es 68,5 ms (14,1 GB/s efectivos), por encima del
+   mejor caso de mi arnés de lectura (13,4 GB/s) y a 14 % del gather de 16,4. Lo
+   que queda son ~11 ms de cómputo y latencia de dependencia entre capas. La
+   misma config midió 11,26 y 14,59 tok/s en dos corridas seguidas y esa
+   diferencia no tiene causa medida, así que el 14,1 es el mejor caso y no la
+   tasa típica. El paso 2 se cierra: la palanca sigue en los bytes (cuantización,
+   caché) y en el prefill, no en el gather.
 
    **La conclusión anterior ("el offload estático no sirve") era del prompt de
    198 tokens.** A 8K ese mismo reparto gana +21 %, y con 12 capas el prefill
@@ -1013,13 +1014,13 @@ en CPU, `-fa on`, 8 hilos, 3–5 reps, sin draft, puerto 3299.
 | El mismo bloque residente desde 8 hilos | 5,9 |
 | `memcpy` de 8 MiB en RAM | 24,9 |
 
-El 16,4 GB/s de §7 es un gather con varios hilos que copia directo a los buffers
-de ggml; mi arnés pasa por una copia a un buffer de usuario y no lo reproduce:
-con 8 hilos y páginas en RAM se queda en 12,7 GB/s. Cuando los 8 hilos pelean
-por el mismo bloque baja a 5,9: el gather de ggml lee 10 bloques distintos por
-capa y no tiene ese problema, pero tampoco es gratis. Lo que fija esta tabla es
-el piso y el techo: disco 4–7 GB/s, RAM 12,7–13,4 GB/s, `memcpy` 24,9. El 16,4
-queda como referencia de techo de ggml, no como número reproducido.
+El 16,4 GB/s de §7 no se reproduce con este arnés: con 8 hilos y páginas en RAM
+se queda en 12,7 GB/s, y cuando los 8 hilos pelean por el mismo bloque baja a
+5,9. El gather de ggml lee bloques distintos en cada capa, así que el caso de
+pelea no le aplica, pero eso no explica la diferencia y no la medí. Lo que fija
+esta tabla es el piso y el techo: disco al azar 3,1–4,4 GB/s, secuencial 6,6,
+RAM 12,7–13,4, `memcpy` 24,9. El 16,4 queda como referencia de techo de ggml, no
+como número reproducido.
 
 **Ablaciones del paso** (tok/s mediano; el paso en ms sale de 1 000/tok/s):
 
@@ -1032,36 +1033,51 @@ queda como referencia de techo de ggml, no como número reproducido.
 | Modo de carga, 4K | mmap / dio / none | 11,38 / 10,89 / 8,19 |
 | Capas en VRAM, 8K | `-ncmoe` 48 / 44 / 40 | 11,26 / 11,88 / 12,47 |
 
-**Lo que dicen.** Hilos, ubatch, flash-attn y modo de carga no mueven el paso más
-allá del ±10 %, que es la dispersión de la máquina: el paso no está limitado por
-FLOP ni por el planificador. `-lm none` es 28 % más lento porque carga los
-70,6 GiB del archivo en RAM anónima y no entran en 64 GB: la corrida mira el
-disco. El offload por capa a 8K sí es monótono en la corrida limpia: cada capa
-movida ahorra 1,0–1,1 ms, y sus 19,15 MiB por token a 16,4 GB/s cuestan 1,2 ms,
-así que el camino de expertos en CPU cuesta lo que cuestan sus bytes.
+**Lo que dicen.** Las ablaciones de hilos, ubatch, flash-attn y modo de carga no
+mueven el paso más que la dispersión de la máquina (30 % entre dos corridas
+idénticas, abajo): quedan dentro de ±12 %, así que el
+paso no está limitado por FLOP ni por el planificador. En hilos, 12 quedó 11,6 %
+por encima de 8 a 4K, y §7 fijó 8 como óptimo a 198 tokens: la ablación no
+separa los dos valores. `-lm none` es 28 % más lento porque carga los 70,6 GiB
+del archivo en RAM anónima y no entran en 64 GB: la corrida mira el disco. El
+offload por capa a 8K, en la corrida fría, ahorra 1,0–1,1 ms por capa, y sus
+19,15 MiB por token a 16,4 GB/s cuestan 1,2 ms: el camino de expertos en CPU
+cuesta lo que cuestan sus bytes. En la corrida caliente esas mismas tres filas
+dieron 14,59 / 13,78 / 14,87, así que mover 4 capas no se distingue del ruido;
+§7 midió −1,8 ms por capa y +21 % a 8K en otra sesión, y las dos cifras no se
+suman porque el absoluto cambia 12–15 % entre sesiones.
 
-**Resultado:** la brecha no es banda perdida. La misma config (48 capas, 8K,
-8 hilos) midió **11,26 tok/s y 14,59 tok/s en dos corridas seguidas**: la primera
-lee del disco a 4–7 GB/s y la segunda encuentra la mayor parte de los expertos
-en page cache. En la corrida caliente el paso es 68,5 ms, o sea 963,9 MB por
-token a **14,1 GB/s**, que es el techo de RAM medido arriba. De esos 68,5 ms,
-~56 son stream a 16,4 GB/s y ~12–14 son cómputo y latencia de dependencia entre
-capas; los 80,8 ms de §7 dejan ~25 ms de cómputo e incluyen cache más fría. No
-queda una copia ni un bucle que sacar del camino de memoria.
+**Resultado:** la brecha no es banda perdida, pero la cifra caliente es un
+extremo, no un promedio. La misma config (48 capas, 8K, 8 hilos) midió
+**11,26 tok/s y 14,59 tok/s en dos corridas seguidas**, un 30 % de diferencia sin
+ablación de por medio. En la segunda el paso es 68,5 ms, o sea 963,9 MB por token
+a **14,1 GB/s**: por encima de los 13,4 GB/s que da mi propio arnés con 1 hilo y a
+14 % del 16,4 de ggml. De esos 68,5 ms, unos 57 son los de stream que fija el
+ajuste de §7 y ~11 quedan de cómputo y latencia de dependencia entre capas; con
+los 80,8 ms de §7 ese resto es ~24. Ninguna ablación de arriba mueve el paso más
+que la dispersión entre esas dos corridas, así que no aparece una copia ni un
+bucle que sacar del camino de memoria: lo que queda está en los bytes y en el
+prefill.
 
-La profundidad no mueve el paso: de 0 a 16K queda entre 11,7 y 14,4 tok/s (79,6
-ms a 16K con 5,8 GB de VRAM en uso), dentro de la misma dispersión. Un punto de
-16K que había dado 1,15 tok/s no se repitió al medirlo solo: era una corrida
-contaminada, no un efecto del contexto. Toda la curva es memoria, no atención.
+La profundidad no muestra tendencia en este rango: de 0 a 16K queda entre 11,7 y
+14,4 tok/s (79,6 ms a 16K con 5,8 GB de VRAM en uso). Ese 30 % es el mismo ancho
+que separa dos corridas idénticas, así que la medición no separa el coste de
+atención del de memoria; sólo dice que entre 0 y 16K no aparece un efecto mayor
+que el ruido.
 
 Caveats:
 
 - tg de 32 tokens con un prompt de `llama-bench`, sin draft. El tok/s absoluto
-  se mueve ±20 % con el estado del page cache, así que sólo se comparan filas
-  dentro de una misma corrida.
+  se mueve 30 % entre dos corridas idénticas de la misma config, así que sólo se
+  comparan filas dentro de una misma corrida y el 14,1 GB/s es el mejor caso
+  observado, no la tasa del motor.
 - El archivo del modelo (70,6 GiB) no entra en los 64 GB de RAM, así que ninguna
-  corrida mide el caso 100 % residente; el término de memoria mezcla RAM y disco
-  y el 14,1 GB/s es el mejor caso observado, no un promedio.
+  corrida mide el caso 100 % residente y el término de memoria mezcla RAM y
+  disco.
+- La diferencia entre la corrida de 11,26 y la de 14,59 tok/s no tiene causa
+  medida. §7.10 muestreó fallas de página durante el decode y no vio lectura de
+  disco (máx. 26 MB/s) en una corrida de 10,58 tok/s, así que atribuirla al page
+  cache no se sostiene: queda como dispersión sin explicar.
 - El 16,4 GB/s de §7 sigue sin reproducirse con este arnés: lo medido es 13,4
   GB/s con 1 hilo y 12,7 con 8, más 24,9 de `memcpy`. La descomposición usa 16,4
-  porque es el techo de ggml, y aun así el paso caliente ya lo roza.
+  porque es el techo de ggml; la corrida caliente queda a 14 % de él.
