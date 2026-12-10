@@ -531,7 +531,7 @@ estático por capa (hoy 7–8 de 48) y `-ot` sólo mueve tensores fijos.
 | 2026-12-07 | JSON sembrado y desde cero con n-max 1 | 198/128, 4 corridas cada uno | 89,3 % / 8,13 tok/s y 86,1 % / 7,34: la aceptación por posición sube pero no supera los 10,00 de n-max 3 |
 | 2026-12-08 | Colocación de expertos e hilos (`--n-cpu-moe`, `-t`) | 198/128, JSON sembrado, n-max 3 | 48 capas y `-t` 8 → 9,04 tok/s; 40 capas (8 en VRAM) 8,30 con buffers fríos; 36 capas 2,96 por desborde de VRAM; `-t` 6 7,42 y `-t` 16 5,08: a 198 tokens el offload no da ganancia (ver la fila siguiente) |
 | 2026-12-08 | Barrido de offload a secuencia de 8K | 8192 tok, sin draft, 3 reps | 48 capas 12,54 tok/s; 40 capas (8 en VRAM) 15,16 (+21 %, −1,8 ms por capa); 36 y 32 no terminan (prefill a 14 tok/s): la conclusión de §7.2 valía para el prompt de 198 tok |
-| 2026-12-08 | Perfil del paso y presupuesto de §7 | `llama-bench` ubatch/hilos/contexto + 2K/4K/8K sin draft | 80,8 ms y **11,9 GB/s efectivos** (no 101,5 ms ni 9,5 GB/s); stream 57,3 ms a 16,0 GB/s contra 16,4 de gather; cómputo y latencia 25,5 ms; offload: +6,5 % a 64 tok, +22 % a 2K, +15 % a 4K, +21 % a 8K |
+| 2026-12-08 | Perfil del paso y presupuesto de §7 | `llama-bench` ubatch/hilos/contexto + 2K/4K/8K sin draft | 80,8 ms y **11,9 GB/s efectivos** (no 101,5 ms ni 9,5 GB/s); stream 57,3 ms (919 MiB, 16,9 GB/s) sobre el gather de 16,4; cómputo y latencia 25,5 ms; offload: +6,5 % a 64 tok, +22 % a 2K, +15 % a 4K, +21 % a 8K |
 | 2026-12-09 | n-max 2 del JSON sembrado, re-medido | 198/128, fixture `57d216a8…`, 4 reps | 8,48 tok/s, 79,1 % (283/358), 2,24 tok/paso, paso 254–279 ms: la aceptación y los tok/paso repiten; el tok/s viejo (7,08) estaba bajo por carga |
 | 2026-12-09 | Counts de §8 con el corpus sin roadmap | `imatrix:counts`, 8 archivos, 14 bloques de 2048, sha256 `16244fcf…c3344` | 28 672 tokens por capa (286 720 asignaciones); k@68 % mediana **84** (min 27, max 186); top 29 % cubre 86,5 %; capa 0 60,3 % con 149 |
 | 2026-12-09 | Reparto de VRAM por capa (paso 1) | counts de §8, 7 152 expertos, óptimo por uso | 149/capa cubre 84,7 % global; el óptimo a los mismos 11,63 GiB cubre 85,9 % (+1,2 pt, ~0,6 ms/token): el sesgo por capa no paga un asignador propio |
@@ -552,16 +552,17 @@ parámetros (A3B activos): 48 capas, 512 expertos, top-10, 1,665 MiB por experto
 (799 MiB) más 120 MiB del router = **919 MiB**. Divididos por el paso medido hoy
 (**80,8 ms**) son **11,9 GB/s efectivos**, no los 9,5 GB/s que daba dividir por
 los 101,5 ms de la primera medición, que incluía arranque y repeticiones frías.
-De esos 80,8 ms, ~57 son stream de memoria —16,0 GB/s, contra 16,4 del gather
-nativo de bloques— y ~25 son cómputo y latencia a batch 1, donde caen los
-4,7 GFLOP a ~46 GFLOP/s efectivos. **La memoria ya corre a 16 GB/s**: no sobra
-una banda grande; lo que no son bytes es el cuarto de paso restante.
+De esos 80,8 ms, ~57 son stream de memoria —919 MiB en 57,3 ms, o sea 16,9 GB/s—
+y ~25 son cómputo y latencia a batch 1, donde caen los 4,7 GFLOP a ~46 GFLOP/s
+efectivos. **La memoria ya corre a 16,9 GB/s**, 3 % sobre el gather de 16,4 que
+§8.2 no reproduce: no sobra una banda grande; lo que no son bytes es el cuarto de
+paso restante.
 
 **Banda de RAM medida.** 2 × 32 GB SK Hynix a 3200 MT/s configurados (velocidad
 nominal, dual channel, 51,2 GB/s teóricos): no hay margen de XMP ni de BIOS.
 Gather nativo de bloques de 1,665 MiB: 16,4 GB/s de lectura; copia secuencial:
-12,3 GB/s contando lectura y escritura. El motor usa el 58 % del gather y el
-19 % del pico teórico.
+12,3 GB/s contando lectura y escritura. El stream del motor roza ese gather (16,9
+contra 16,4) y usa el 33 % del pico teórico.
 
 1. **Cuantificar el techo de la caché: hit rate y VRAM del conjunto caliente.**
    Fase 2, sin código, un día.
@@ -587,11 +588,11 @@ Gather nativo de bloques de 1,665 MiB: 16,4 GB/s de lectura; copia secuencial:
    perfil y ablaciones, un día.
    *Por qué:* sigue siendo el margen más barato, pero ya no es "banda perdida":
    el perfil del 2026-12-08 (barrido de ubatch, curva de hilos y overrides)
-   mostró que la memoria ya corre a ~16 GB/s. El 9,5 GB/s era una tasa efectiva
+   mostró que la memoria ya corre a 16,9 GB/s. El 9,5 GB/s era una tasa efectiva
    que dividía los 919 MiB por un paso de 101,5 ms que hoy mide 80,8 ms
    (11,9 GB/s): de ese paso, ~57 ms son stream y ~25 ms cómputo y latencia de
    batch 1. *Evidencia:* con `-ub 1` el paso es 82,8 ms y con `-ub 64` 26,4 ms;
-   el ajuste deja M = 57,3 ms (16,0 GB/s, contra 16,4 de gather) y C = 25,5 ms.
+   el ajuste deja M = 57,3 ms (919 MiB, o sea 16,9 GB/s) y C = 25,5 ms, que con M dan los 82,8 ms de `-ub 1`: 2 ms por encima de la mediana de 80,8.
 
    *Medido (§8.2, 2026-12-09):* no hay banda perdida. Los hilos, el ubatch,
    flash-attn y el modo de carga no mueven el paso más del ±12 %, y en la
@@ -776,7 +777,7 @@ y el 6 el más barato que mejora el caso real del agente.
 ## 8. Presupuesto de Fase 2: bytes por token, VRAM y tok/s por hit rate (perfil 2026-12-08, counts 2026-12-09)
 
 Los números salen de dos mediciones, no de estimación: el perfil del paso (919 MiB/token
-a 16,0 GB/s = 57 ms de stream, más ~26 ms de cómputo/latencia a batch 1) y el routing real
+a 16,9 GB/s = 57 ms de stream, más ~24 ms de cómputo/latencia a batch 1, o sea 80,8 ms medidos) y el routing real
 contado con `llama-imatrix` sobre 28 672 tokens por capa (286 720 asignaciones con top-10) de texto del repo
 (`npm run imatrix:counts -- --model <target.gguf>`, que arma el corpus desde el repo, corre `llama-imatrix` y parsea; `npm run imatrix:hist` sólo parsea un GGUF ya generado). El corpus deja afuera este mismo roadmap —crece con cada medición, así que movería los counts entre commits sin cambiar el modelo—: los counts de abajo salen de una corrida del 2026-12-09 con ese corpus (8 archivos, 14 bloques de 2 048 tokens, `--n-cpu-moe 48`) y el sha256 del corpus, que el script imprime para fijar el input, es `16244fcf496cdcb804b97572b1093b5ba627dfa4acccfa9ba3f7eec75efc3344`.
 
@@ -788,15 +789,15 @@ contado con `llama-imatrix` sobre 28 672 tokens por capa (286 720 asignaciones c
 | Router (`ffn_gate_inp`) | 120,0 | no |
 | **Total** | **919,2** | |
 
-**Hit rate → VRAM → tok/s.** El paso se modela como `stream(bytes) + 26 ms`; la última
-columna es techo, no promesa (ver caveats).
+**Hit rate → VRAM → tok/s.** El paso se modela como `stream(bytes) + 24 ms`; la última
+columna es techo, no promesa (ver caveats). El sumando es lo que queda al restar el stream al paso medido de §7 (80,8 − 57,3 = 23,5 ms), no el C = 25,5 ms del ajuste, que corresponde a los 82,8 ms de `-ub 1`; y la tasa es 16,9 GB/s, porque 919,2 MiB en 57,3 ms no dan 16,0 (ese 16,0 sale de dividir 919,2 MB, no MiB). La fila de 0 % usa ese paso medido, redondeado a 81 ms.
 
-| Hit rate | Expertos/capa | VRAM de caché | Bytes desde RAM/token | Stream a 16 GB/s | Paso | Techo tok/s |
+| Hit rate | Expertos/capa | VRAM de caché | Bytes desde RAM/token | Stream a 16,9 GB/s | Paso | Techo tok/s |
 |---:|---:|---:|---:|---:|---:|---:|
-| 0 % (hoy) | 0 | 0 | 919 MiB | 57 ms | 83 ms | 12,0 |
-| 68,9 % | 84 (mediana `k@68%`) | 6,6 GiB | 369 MiB | 23 ms | 49 ms | 20 |
-| 84,7 % | 149 (29,1 %) | 11,6 GiB | 242 MiB | 15 ms | 41 ms | 24 |
-| 100 % (teórico, no entra) | 512 | 39,6 GiB | 120 MiB | 8 ms | 34 ms | 29 |
+| 0 % (hoy) | 0 | 0 | 919 MiB | 57 ms | 81 ms | 12,4 |
+| 68,9 % | 84 (mediana `k@68%`) | 6,6 GiB | 369 MiB | 23 ms | 47 ms | 21 |
+| 84,7 % | 149 (29,1 %) | 11,6 GiB | 242 MiB | 15 ms | 39 ms | 26 |
+| 100 % (teórico, no entra) | 512 | 39,6 GiB | 120 MiB | 8 ms | 32 ms | 31 |
 
 VRAM de referencia: 11,7 GiB libres con el draft cargado, de 16 GiB. Un experto son
 1,665 MiB, así que la caché de 149 expertos/capa queda en 11,6 GiB: entra, pero sin margen
