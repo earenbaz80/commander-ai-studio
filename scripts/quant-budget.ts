@@ -52,6 +52,7 @@ interface Mix {
 const MIXES: Mix[] = [
   { id: 'hoy', label: 'hoy (tipos del archivo)' },
   { id: 'iq2', label: 'gate/up IQ2_XXS, down Q2_0', gate: 'iq2_xxs', up: 'iq2_xxs', down: 'q2_0' },
+  { id: 'q2k', label: 'gate/up Q2_K, down Q2_0', gate: 'q2_k', up: 'q2_k', down: 'q2_0' },
   { id: 'iq1m', label: 'gate/up IQ1_M, down Q2_0', gate: 'iq1_m', up: 'iq1_m', down: 'q2_0' },
   { id: 'iq1s', label: 'gate/up IQ1_S, down Q2_0', gate: 'iq1_s', up: 'iq1_s', down: 'q2_0' },
   { id: 'iq1s-attn', label: 'IQ1_S arriba + atención IQ4_XS', gate: 'iq1_s', up: 'iq1_s', down: 'q2_0', attn: 'iq4_xs' },
