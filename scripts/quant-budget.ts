@@ -46,6 +46,7 @@ interface Mix {
   up?: string;
   down?: string;
   attn?: string;
+  ple?: string;
 }
 
 const MIXES: Mix[] = [
@@ -54,6 +55,7 @@ const MIXES: Mix[] = [
   { id: 'iq1m', label: 'gate/up IQ1_M, down Q2_0', gate: 'iq1_m', up: 'iq1_m', down: 'q2_0' },
   { id: 'iq1s', label: 'gate/up IQ1_S, down Q2_0', gate: 'iq1_s', up: 'iq1_s', down: 'q2_0' },
   { id: 'iq1s-attn', label: 'IQ1_S arriba + atención IQ4_XS', gate: 'iq1_s', up: 'iq1_s', down: 'q2_0', attn: 'iq4_xs' },
+  { id: 'ple', label: 'hoy + PLE Q2_0 (cae a Q4_0)', ple: 'q2_0' },
 ];
 
 const TENSOR_RE =
@@ -110,6 +112,7 @@ function applyMix(rows: TensorRow[], mix: Mix): string {
         if (mix.up && GROUP_RE.up.test(row.name)) type = mix.up;
         if (mix.down && GROUP_RE.down.test(row.name)) type = mix.down;
         if (mix.attn && GROUP_RE.attn.test(row.name)) type = mix.attn;
+        if (mix.ple && GROUP_RE.ple.test(row.name)) type = mix.ple;
         return `${row.name}=${type}`;
       })
       .join('\n') + '\n'

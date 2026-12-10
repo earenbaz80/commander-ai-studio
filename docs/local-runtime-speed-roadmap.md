@@ -1146,6 +1146,18 @@ Cuantizar a IQ2_XXS lo hace **3,2 veces más lento**, no 1,2 veces más rápido:
 proyección de 14,6 tok/s suponía que el paso lo fija la memoria, y con este tipo lo
 fija el cómputo.
 
+**Candidato descartado: `per_layer_token_embd` en Q2_0.** La fila «hoy + PLE Q2_0
+(cae a Q4_0)» de la tabla sale de `quant:budget` y no mueve el archivo: 72 306,5 MiB,
+−0,0 %. El tensor mide `[160, 320 001 536]`, así que sus filas de 160 elementos no son
+múltiplo de 64: `Q2_0` se rechaza con `ncols 160 not divisible by 64` y el cuantizador
+cae a `Q4_0`, que pesa exactamente lo mismo que `iq4_nl` (18 bytes por bloque de 32).
+`Q1_0` pide bloque 128 y se rechaza sin reemplazo. El ahorro con Q2_0 es **0 MiB**, no
+los ~12 GiB que suponía el caveat anterior. Frente a los expertos, el riesgo ni se
+plantea: no hay tipo más chico que entre en esas filas, y bajar PLE pediría cambiar la
+geometría del tensor, no su cuantización. Si algún día se pudiera, el riesgo sería
+mayor que el de los expertos, porque cada token usa una fila en cada capa y el error
+entra en las 48.
+
 **Lo que dicen:**
 
 - **IQ2_XXS en CPU cuesta más de lo que ahorra.** Con el archivo cuantizado, los bytes
@@ -1179,7 +1191,6 @@ fija el cómputo.
   `llama-bench`, con el mismo fixture.
 - El archivo IQ2_XXS se requantizó desde IQ3_XXS con una imatrix del corpus del repo:
   sirve para medir tok/s, no calidad. Una mezcla desde BF16 y su eval siguen pendientes.
-- El siguiente ahorro de archivo no está en la atención sino en
-  `per_layer_token_embd`: 26,8 GiB en `iq4_nl`, con filas de 160, también limitado a
-  bloque 32/64. Bajarlo a `Q2_0` ahorraría ~12 GiB, pero es una tabla de embeddings y
-  el riesgo de calidad es mayor que el de los expertos.
+- El ahorro de archivo no está en la atención ni en `per_layer_token_embd`: esas filas
+  de 160 sólo admiten tipos de bloque 32, y `Q2_0` cae a `Q4_0` sin cambiar el tamaño
+  (medido arriba). Queda el prefill y la calidad de las mezclas de expertos.
