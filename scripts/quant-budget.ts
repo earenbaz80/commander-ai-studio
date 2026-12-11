@@ -151,6 +151,11 @@ function main(): void {
     throw new Error('--baseline-ms y --stream-gbs piden números válidos');
   }
   if (typesOut && !mixId) throw new Error(`--types-out pide --mix; ids: ${MIXES.map((item) => item.id).join(', ')}`);
+  // Con --mix se corre un solo dry-run además del control, no los seis.
+  const selectedMixes = mixId ? MIXES.filter((candidate) => candidate.id === mixId) : MIXES;
+  if (mixId && selectedMixes.length === 0) {
+    throw new Error(`--mix desconocido: ${mixId}; ids: ${MIXES.map((item) => item.id).join(', ')}`);
+  }
 
   const dir = mkdtempSync(path.join(os.tmpdir(), 'quant-budget-'));
   try {
@@ -161,8 +166,7 @@ function main(): void {
     const head = header(sourceOutput);
 
     if (typesOut) {
-      const mix = MIXES.find((candidate) => candidate.id === mixId);
-      if (!mix) throw new Error(`--mix desconocido: ${mixId}; ids: ${MIXES.map((item) => item.id).join(', ')}`);
+      const mix = selectedMixes[0];
       writeFileSync(typesOut, typeFile(source, mix));
       console.log(`tipos de «${mix.label}» en ${typesOut}`);
     }
@@ -185,7 +189,7 @@ function main(): void {
       dense ? expertMib + routerMib : (used * expertMib) / experts + routerMib;
     const sourceTokenMib = perToken(sourceExpertsMib);
 
-    const results = MIXES.map((mix) => {
+    const results = selectedMixes.map((mix) => {
       const typesFile = path.join(dir, `mix-${mix.id}.txt`);
       writeFileSync(typesFile, typeFile(source, mix));
       const rows = parseRows(runDryRun(bin, model, baseType, typesFile));
