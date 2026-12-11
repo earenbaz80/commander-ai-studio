@@ -717,10 +717,11 @@ contra 16,4) y usa el 33 % del pico teórico.
    pasada tras cargar el modelo es 3× peor. **El paso 3 queda descartado:** los bytes
    bajan y el tok/s no mejora fuera del ruido.
 
-   *Bloqueo de calidad:* no hay fuente BF16 en el equipo (sólo `IQ3_S`,
-   `IQ3_XXS` y el `mmproj`), y `llama-quantize` avisa que requantizar un tensor ya
-   cuantizado degrada; IQ1/IQ2 además piden imatrix. El eval corto sigue pendiente
-   hasta tener los shards BF16.
+   *Calidad:* medida por perplejidad contra el archivo actual (§8.3, 2026-12-10): la
+   mezcla Q2_K/Q2_0 pierde **+11,8 %** (2,6936 → 3,0124 en 10 240 tokens de TypeScript).
+   Comparar contra el modelo original sigue pendiente: no hay fuente BF16 en el equipo
+   (sólo `IQ3_S`, `IQ3_XXS` y el `mmproj`), y `llama-quantize` avisa que requantizar un
+   tensor ya cuantizado degrada; IQ1/IQ2 además piden imatrix.
 
 
 4. **Prefill, que domina el turno del agente.** Fase 1/2, días.
@@ -1190,6 +1191,15 @@ esas mismas sesiones, así que la dispersión entre sesiones (30 %) es mayor que
 ganancia (+17 % con IQ2_XXS, +5 % con Q2_K). Muestras: 4,02 / 3,84 / 2,96 y 10,35 /
 11,52 / 11,63; 4,67 / 4,72 / 4,50 y 18,64 / 18,78 / 1,98 (la última cayó por una
 eyección del cache).
+
+**Calidad medida: perplejidad (2026-12-10).** `llama-perplexity` sobre 10 240 tokens de
+TypeScript del repo (5 bloques de 2048, mismo texto y banderas que el bench: `-c 2048
+-b 2048 -ub 512 -ngl 99 -ncmoe 48 -t 8 -fa on`): el archivo actual da **PPL 2,6936 ±
+0,0781** y el mix Q2_K/Q2_0 **3,0124 ± 0,0893**, o sea **+11,8 % de perplejidad** (0,16
+bits por token). Los cinco bloques suben: 3,4278 / 3,2341 / 2,8451 / 2,9129 / 2,6936
+contra 3,8471 / 3,6959 / 3,2354 / 3,2763 / 3,0124. Es la pérdida frente al archivo
+actual, no frente al modelo original: los dos comparten el origen IQ3_XXS y no hay fuente
+BF16. IQ1_S no se midió; con menos bits (1,5625 bpw arriba) la pérdida esperada es mayor.
 
 **Corrección del 2026-12-10.** La primera medición del IQ2_XXS (4,06 tok/s contra
 12,83) se leyó como coste del tipo en CPU. Era el archivo frío: la misma mezcla da
