@@ -1198,6 +1198,23 @@ ganancia (+17 % con IQ2_XXS, +5 % con Q2_K). Muestras: 4,02 / 3,84 / 2,96 y 10,3
 11,52 / 11,63; 4,67 / 4,72 / 4,50 y 18,64 / 18,78 / 1,98 (la última cayó por una
 eyección del cache).
 
+**Curva de calentamiento (2026-12-15).** Para ver cuántas corridas hacen falta
+hasta la velocidad caliente se copió el archivo actual (los dos shards, 74 062 500
+KB) a otro disco (D:, recién escrita) y se corrieron 8 `llama-bench` seguidos, cada
+uno en su proceso, con `-ngl 99 -ncmoe 48 -p 0 -n 16 -d 8192 -r 1 -t 8 -fa on -b 2048
+-ub 512`. Tok/s (`avg_ts`) por corrida: **3,68 / 15,20 / 16,00 / 16,04 / 15,25 /
+14,86 / 14,18 / 13,75**. La primera corrida tardó 1 291 s (21,5 min, casi todo
+carga) y las demás 47–50 s. El salto está en la segunda corrida: una vez pagada la
+primera, la segunda ya da 15,20 y de ahí en adelante se mueve entre 13,75 y 16,04
+sin repetir un valor. La bajada desde 16,04 (corrida 4) hasta 13,75 (corrida 8) no
+tiene causa medida. Entonces: **hace falta una corrida para calentar**, y la
+velocidad caliente es una meseta de 13,7–16,0 tok/s, no un número único. Es una
+curva de 8 puntos, no dos corridas; la copia se escribió en otro disco y la primera
+corrida pagó además el escaneo del archivo nuevo, así que lo que vale es la meseta,
+no el valor frío. Esta serie es del archivo actual (IQ3_XXS), no de las mezclas de
+la tabla; sus 13,7–16,0 calientes quedan dentro del mismo ancho de sesión que el
+9,58–12,50 que dio el actual en las sesiones anteriores.
+
 **Calidad medida: perplejidad (2026-12-10).** `llama-perplexity` sobre 10 240 tokens de
 TypeScript del repo (5 bloques de 2048, mismo texto y banderas que el bench: `-c 2048
 -b 2048 -ub 512 -ngl 99 -ncmoe 48 -t 8 -fa on`): el archivo actual da **PPL 2,6936 ±
@@ -1227,10 +1244,11 @@ entra en las 48.
 **Lo que dicen:**
 
 - **El page cache domina estas mezclas.** Un archivo recién escrito corre a 3,6–4,7
-  tok/s hasta que sus páginas entran en memoria; después sube a 11,2–13,1. Cuántas
-  corridas hacen falta para llegar a la velocidad caliente no se midió: son dos
-  corridas por archivo, no una curva. Comparar mezclas con el archivo frío mide el
-  disco, no el tipo: así salió el 4,06 del 2026-12-10.
+  tok/s hasta que sus páginas entran en memoria; después sube a 11,2–13,1. Y es una
+  curva, no dos corridas: en la serie de 8 corridas sobre el archivo actual (arriba)
+  la primera da 3,68, la segunda ya da 15,20 y la meseta va de 13,75 a 16,04. Basta
+  una corrida para calentar. Comparar mezclas con el archivo frío mide el disco, no
+  el tipo: así salió el 4,06 del 2026-12-10.
 - **La mezcla no paga de forma medible.** Con el archivo caliente la ganancia es +17 %
   (IQ2_XXS) y +5 % (Q2_K), y la misma config actual se movió 30 % entre sesiones (9,58
   contra 12,50). El paso 3 queda descartado: bajar bytes de los expertos no mueve el tok/s
