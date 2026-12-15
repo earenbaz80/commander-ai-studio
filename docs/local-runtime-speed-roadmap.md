@@ -1215,6 +1215,15 @@ no el valor frío. Esta serie es del archivo actual (IQ3_XXS), no de las mezclas
 la tabla; sus 13,7–16,0 calientes quedan dentro del mismo ancho de sesión que el
 9,58–12,50 que dio el actual en las sesiones anteriores.
 
+**Control sobre el original en G: (2026-12-15).** La misma serie de 8 corridas
+sobre el archivo original en G:, sin copiar y ya leído antes, da **15,83 / 15,98 /
+15,83 / 15,89 / 16,63 / 16,00 / 15,65 / 0,99** tok/s. Las corridas 1–7 duran 46–59 s
+y no tienen salto: la primera ya está en la meseta, sin el 3,68 de la copia nueva.
+El salto de la segunda corrida es de la copia recién escrita, no del bench. La
+corrida 8 tardó 88 s y cayó a 0,99 (16,2 s por token) por una eyección de cache,
+como el 1,98 de la tabla de mezclas. Queda sin separar cuánto pone el archivo nuevo
+y cuánto el disco D:, más lento que G:.
+
 **Calidad medida: perplejidad (2026-12-10).** `llama-perplexity` sobre 10 240 tokens de
 TypeScript del repo (5 bloques de 2048, mismo texto y banderas que el bench: `-c 2048
 -b 2048 -ub 512 -ngl 99 -ncmoe 48 -t 8 -fa on`): el archivo actual da **PPL 2,6936 ±
